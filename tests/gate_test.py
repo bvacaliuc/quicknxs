@@ -291,11 +291,9 @@ def test_gate_prints_its_facts_and_leg_times(tmp_path):
 
 
 def test_host_error_is_not_a_verdict(tmp_path):
-    """T14 (B10): an input or output error on the mount is reported as a host error with the directory, and the
-    gate exits non-zero without a verdict on the subject."""
+    """T14 (B10): a leg's host error is printed as such, and the gate exits non-zero without a verdict on the
+    subject; an error is the host's by its number, or, with no number, by a probe of the directory."""
     import errno
-
-    from gate import runner
 
     legs = _legs(tmp_path / "legs", ("first", 10, "pass"), ("second", 20, "host"))
     status, text = _run_gate(_context(tmp_path), legs)
@@ -303,11 +301,14 @@ def test_host_error_is_not_a_verdict(tmp_path):
     line = _leg_line(text, "second")
     assert line.startswith("leg second: HOST ERROR") and "/made/up/mount/directory" in line and "FAIL" not in line
     assert "no verdict" in text.splitlines()[-1]
-    error = OSError(errno.EIO, "Input/output error", "/made/up/mount/run.nxs.h5")
-    assert isinstance(runner.host_error(error, "/made/up/mount"), runner.HostError)
-    assert runner.host_error(FileNotFoundError(errno.ENOENT, "missing", "/made/up/mount/run.nxs.h5"),
-                             "/made/up/mount") is None
-    assert runner.host_error(OSError(errno.EIO, "Input/output error", "/elsewhere/file"), "/made/up/mount") is None
+    from gate import rows
+
+    eio = {"type": "OSError", "oserror": True, "errno": errno.EIO}
+    assert rows.classify(eio, str(tmp_path)) == "host"
+    assert rows.classify(dict(eio, errno=errno.ENOENT), str(tmp_path)) == "failed"
+    assert rows.classify(dict(eio, errno=None), str(tmp_path)) == "failed"                 # the directory answers
+    assert rows.classify(dict(eio, errno=None), str(tmp_path / "absent")) == "host"        # it does not
+    assert rows.classify({"type": "ValueError", "oserror": False, "errno": None}, str(tmp_path / "absent")) == "failed"
 
 
 def test_gate_fails_if_it_changed_the_tree(tmp_path):
@@ -644,18 +645,20 @@ def test_reference_setup_check(tmp_path):
 
 
 def test_ground_truth_rows_run_under_the_reference_build_conditions(monkeypatch):
-    """B3: every row is reduced in a fresh worker process under the reference build's run conditions -- the
-    non-interactive plotting backend and one thread for each numerical library -- whatever the seat's environment
-    says, and the gate's own environment is left as it was."""
-    from gate import truth
+    """B3: the rows are reduced in worker processes started for the leg, never in the gate's own process, and a worker
+    reduces more than one row; under the reference build's run conditions -- the non-interactive plotting backend and
+    one thread for each numerical library -- whatever the seat's environment says; the gate's own environment is left
+    as it was."""
+    from gate import rows
 
     monkeypatch.setenv("OPENBLAS_NUM_THREADS", "8")
     monkeypatch.delenv("MKL_NUM_THREADS", raising=False)
-    with truth.run_conditions():
-        for name, value in truth.RUN_CONDITIONS.items():
+    with rows.run_conditions():
+        for name, value in rows.RUN_CONDITIONS.items():
             assert os.environ[name] == value
-        seen = truth.in_workers(truth.worker_conditions, jobs=1, tasks=[None])[0]
-    assert seen["conditions"] == truth.RUN_CONDITIONS and seen["pid"] != os.getpid(), seen
+        seen = [payload for _status, payload, _pid in rows.map_bounded(rows.worker_conditions, 1, [None] * 3, 60)]
+    assert all(one["conditions"] == rows.RUN_CONDITIONS for one in seen), seen
+    assert len({one["pid"] for one in seen}) == 1 and seen[0]["pid"] != os.getpid(), seen
     assert os.environ["OPENBLAS_NUM_THREADS"] == "8" and "MKL_NUM_THREADS" not in os.environ
 
 
@@ -749,3 +752,187 @@ def test_gate_reads_the_library_commit_from_the_copy(tmp_path):
     known = {label: value for label, value, _problem in runner.facts(ctx)}
     assert known["library commit (quicknxs/liqref_engine)"] == commit, known
     assert known["copy against upstream"].startswith("2 files equal"), known
+
+
+# ------------------------------------------------------------------------------------------------ the rows machinery
+ROWS_MODULE = '''"""Made-up row reductions for tests/gate_test.py; each reads what to do from its made-up recipe."""
+import json
+import os
+import time
+
+
+def _spec(row):
+    with open(row.recipe) as handle:
+        return json.load(handle)
+
+
+def raising(row):
+    spec = _spec(row).get("raise")
+    if not spec:
+        return "identical", None
+    if spec["kind"] == "value":
+        raise ValueError(spec["message"])
+    if spec.get("filename"):
+        raise OSError(spec["errno"], spec["message"], spec["filename"])
+    if spec["errno"] is None:
+        raise OSError(spec["message"])
+    raise OSError(spec["errno"], spec["message"])
+
+
+def sleeping(row):
+    if _spec(row).get("sleep"):
+        time.sleep(3600)
+    return "identical", None
+
+
+def recording(row):
+    spec = _spec(row)
+    names = ("MPLBACKEND", "OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS")
+    with open(os.path.join(spec["log"], "row-%d.json" % row.number), "w") as handle:
+        json.dump({"pid": os.getpid(), "scratch": row.scratch, "scratch_exists": os.path.isdir(row.scratch),
+                   "conditions": {name: os.environ.get(name) for name in names}}, handle)
+    return spec.get("outcome", "identical"), spec.get("detail")
+'''
+
+
+@pytest.fixture(scope="session")
+def made_up_rows(tmp_path_factory):
+    """The module of made-up row reductions, importable by the spawned workers (its directory is on the path they
+    inherit)."""
+    import importlib
+
+    directory = tmp_path_factory.mktemp("made-up-rows")
+    (directory / "gate_made_up_rows.py").write_text(ROWS_MODULE)
+    sys.path.insert(0, str(directory))
+    return importlib.import_module("gate_made_up_rows")
+
+
+def _rows_context(tmp_path, specs, **fields):
+    """A gate context whose made-up reference has one manifest row per spec (each recipe made up, with the spec's
+    keys), a cache with a direct-beam directory, and a mount with one experiment's nexus directory."""
+    import json
+
+    ctx = _context(tmp_path / "gate", **fields)
+    reference = tmp_path / "rows-reference"
+    recipes = reference / "reference" / "recipes"
+    recipes.mkdir(parents=True)
+    lines = ["ipts\tsequence\trecipe"]
+    for number, spec in enumerate(specs, 1):
+        recipe = dict({"ipts": "IPTS-" + LEAK_EXPERIMENT}, **spec)
+        (recipes / ("row-%d.json" % number)).write_text(json.dumps(recipe))
+        lines.append("%s\t%d\trecipes/row-%d.json" % (recipe["ipts"], number, number))
+    (reference / "reference" / "manifest.tsv").write_text("\n".join(lines) + "\n")
+    os.makedirs(os.path.join(ctx.cache, "direct-beam"))
+    mount = tmp_path / "rows-mount"
+    (mount / "REF_L" / ("IPTS-" + LEAK_EXPERIMENT) / "nexus").mkdir(parents=True)
+    ctx.reference, ctx.data_root = str(reference), str(mount)
+    return ctx
+
+
+def _no_token(text):
+    return not any(token in text for token in (LEAK_EXPERIMENT, LEAK_BASE_EXPERIMENT) + LEAK_RUNS)
+
+
+def test_host_error_whatever_the_error_carries(tmp_path, made_up_rows):
+    """T24 (B10, items 1 and A): raised inside the leg's workers -- a host's number with and without a file name,
+    another number, no number with the row's directory answering and with it absent: host, host, failed, failed,
+    host. A host error makes the gate exit non-zero with no verdict; its text names the mount and the manifest rows
+    and holds no experiment, run or directory of an experiment."""
+    import errno
+
+    from gate import rows, runner
+
+    run_file = "/made/up/REF_L/IPTS-%s/nexus/REF_L_%s.nxs.h5" % (LEAK_EXPERIMENT, LEAK_RUNS[0])
+    specs = [{"raise": {"kind": "os", "errno": errno.EIO, "message": "Input/output error", "filename": run_file}},
+             {"raise": {"kind": "os", "errno": errno.EIO, "message": "Unable to read %s" % run_file}},
+             {"raise": {"kind": "os", "errno": errno.EACCES, "message": "denied", "filename": run_file}},
+             {"raise": {"kind": "os", "errno": None, "message": "file read failed: %s" % run_file}},
+             {"ipts": "IPTS-" + LEAK_BASE_EXPERIMENT,
+              "raise": {"kind": "os", "errno": None, "message": "file read failed: %s" % run_file}}]
+    ctx = _rows_context(tmp_path, specs)
+    mount, outcomes = rows.run(ctx, made_up_rows.raising)
+    assert [outcome for _number, outcome, _detail in outcomes] == ["host", "host", "failed", "failed", "host"], outcomes
+    assert all(_no_token(detail or "") for _number, _outcome, detail in outcomes), outcomes
+    with pytest.raises(runner.HostError) as raised:
+        rows.result(mount, outcomes)
+    text = str(raised.value)
+    assert mount in text and "manifest row 1" in text and "manifest row 5" in text and _no_token(text), text
+    legs = tmp_path / "legs"
+    legs.mkdir()
+    (legs / "made_up_rows_leg.py").write_text(
+        "NAME = 'made-up-rows'\nORDER = 10\n\n\ndef run(ctx):\n    import gate_made_up_rows\n"
+        "    from gate import rows\n    return rows.leg(ctx, gate_made_up_rows.raising)\n")
+    status, text = _run_gate(ctx, legs)
+    assert status == runner.EXIT_HOST and "no verdict" in text.splitlines()[-1], text
+    line = _leg_line(text, "made-up-rows")
+    assert line.startswith("leg made-up-rows: HOST ERROR") and mount in line and _no_token(line), line
+
+
+def test_absent_mount_and_erroring_mount_differ(tmp_path, monkeypatch):
+    """T25 (B10, item 1): an absent mount is a leg that cannot run; a mount that errors when read, or does not answer,
+    is a host error."""
+    from gate import rows, runner
+
+    ctx = _rows_context(tmp_path, [{}])
+    ctx.data_root = str(tmp_path / "absent")
+    with pytest.raises(runner.CannotRun):
+        rows.preconditions(ctx)
+    ctx = _rows_context(tmp_path / "again", [{}])
+    for state in ("error", "silent"):
+        monkeypatch.setattr(rows, "probe", lambda path, bound=None, state=state: state)
+        with pytest.raises(runner.HostError):
+            rows.preconditions(ctx)
+
+
+def test_row_failure_text_holds_no_experiment_or_run(tmp_path, made_up_rows):
+    """T32 (B3, item 7c): a row whose reduction raises with an experiment, a run and a sequence in its message is
+    reported without them."""
+    from gate import rows
+
+    message = "could not read /SNS/REF_L/IPTS-%s/nexus/REF_L_%s.nxs.h5 (sequence %s)" % (
+        LEAK_EXPERIMENT, LEAK_RUNS[0], LEAK_RUNS[1])
+    ctx = _rows_context(tmp_path, [{"raise": {"kind": "value", "message": message}}])
+    _mount, outcomes = rows.run(ctx, made_up_rows.raising)
+    (number, outcome, detail), = outcomes
+    assert outcome == "failed" and detail.startswith("manifest row 1: ValueError") and _no_token(detail), detail
+
+
+def test_a_row_that_does_not_end_is_ended(tmp_path, made_up_rows):
+    """T34 (B10, F): a row reduction that does not return, under a short bound: the leg ends within the bound and a
+    margin, no worker process is left, the row is named; with the probe answering it is a failed row that says it did
+    not end, with the probe silent a host error."""
+    import multiprocessing
+    import time
+
+    from gate import rows
+
+    ctx = _rows_context(tmp_path, [{"sleep": True}, {}])
+    started = time.monotonic()
+    _mount, outcomes = rows.run(ctx, made_up_rows.sleeping, bound=3)
+    assert time.monotonic() - started < 3 + 40
+    assert multiprocessing.active_children() == []
+    assert outcomes[0][1] == "failed" and "manifest row 1" in outcomes[0][2] and "did not end" in outcomes[0][2]
+    assert outcomes[1][1] == "identical"
+    _mount, outcomes = rows.run(ctx, made_up_rows.sleeping, probe_fn=lambda path, bound=None: "silent", bound=3)
+    assert outcomes[0][1] == "host" and "did not end" in outcomes[0][2], outcomes
+    assert multiprocessing.active_children() == []
+
+
+def test_a_later_leg_can_use_the_rows_machinery(tmp_path, made_up_rows):
+    """T36 (B3, D): the machinery run with a made-up row reduction gives that reduction's outcomes, in workers, under
+    the run conditions, with the scratch directory gone afterwards."""
+    import json
+
+    from gate import rows
+
+    log = tmp_path / "log"
+    log.mkdir()
+    ctx = _rows_context(tmp_path, [{"log": str(log)}, {"log": str(log), "outcome": "mismatch",
+                                                         "detail": "manifest row 2: combined file: made up"}])
+    result = rows.leg(ctx, made_up_rows.recording)
+    assert not result.passed and result.summary == "2 manifest rows: 1 identical, 1 mismatch", result.summary
+    assert result.details == ["manifest row 2: combined file: made up"], result.details
+    for number in (1, 2):
+        seen = json.loads((log / ("row-%d.json" % number)).read_text())
+        assert seen["pid"] != os.getpid() and seen["conditions"] == rows.RUN_CONDITIONS, seen
+        assert seen["scratch_exists"] and not os.path.exists(seen["scratch"]), seen
