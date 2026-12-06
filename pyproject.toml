@@ -32,6 +32,7 @@ include = ["quicknxs*"]
 [tool.setuptools.package-data]
 # The copied library's data files travel with it (quicknxs/liqref_engine/README.md).
 "quicknxs.liqref_engine.lr_reduction" = ["settings.json", "LICENSE"]
+"quicknxs.liqref_engine" = ["README.md"]
 
 [tool.pixi.workspace]
 platforms = ["linux-64"]
