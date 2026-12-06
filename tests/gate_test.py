@@ -167,10 +167,11 @@ def _legs(directory, *legs):
     return directory
 
 
-def _facility(tmp_path, release="3.1.0", python="3.11.0", numpy="1.26.4"):
-    """A made-up facility interpreter: prints the release, its Python and its numpy, whatever it is asked."""
+def _facility(tmp_path, release="3.1.0", python="3.11.0", numpy="1.26.4", openblas="0.3.99"):
+    """A made-up facility interpreter: prints the release, its Python, its numpy and its OpenBLAS, whatever it is
+    asked."""
     script = tmp_path / "facility-python"
-    script.write_text("#!/bin/sh\necho %s\necho %s\necho %s\n" % (release, python, numpy))
+    script.write_text("#!/bin/sh\necho %s\necho %s\necho %s\necho %s\n" % (release, python, numpy, openblas))
     script.chmod(0o755)
     return str(script)
 
@@ -249,11 +250,13 @@ def test_no_verdict_when_releases_differ(tmp_path):
 
 
 def test_gate_prints_its_facts_and_leg_times(tmp_path):
-    """T8 (B2): the four facts and both environments' interpreter and numpy, in order; a wall time on each leg's
-    line; an unreadable upstream tip is printed as such and the legs still run."""
+    """T8 (B2): the four facts and both environments' interpreter, numpy and OpenBLAS, in order; a wall time on each
+    leg's line; an unreadable upstream tip is printed as such and the legs still run."""
     import platform
 
     import numpy
+
+    from gate import runner
 
     url, tip = _upstream(tmp_path)
     legs = _legs(tmp_path / "legs", ("first", 10, "pass"), ("second", 20, "fail"))
@@ -265,8 +268,9 @@ def test_gate_prints_its_facts_and_leg_times(tmp_path):
                       "upstream exp", "this environment", "facility environment"], text
     assert lines[1].endswith("3.1.0") and lines[2].endswith("3.1.0")
     assert lines[3].endswith("a" * 40) and lines[4].endswith(tip)
-    assert lines[5].endswith("python %s, numpy %s" % (platform.python_version(), numpy.__version__))
-    assert lines[6].endswith("python 3.11.7, numpy 1.26.9")
+    assert lines[5].endswith("python %s, numpy %s, openblas %s" % (platform.python_version(), numpy.__version__,
+                                                                    runner.openblas_version()))
+    assert lines[6].endswith("python 3.11.7, numpy 1.26.9, openblas 0.3.99")
     for name in ("first", "second"):
         assert re.search(r"\(\d+\.\d s\)", _leg_line(text, name)), text
     other = tmp_path / "other"
