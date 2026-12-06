@@ -12,7 +12,10 @@ run where the list names one, by the file itself for a sample file, and not at a
 specular and off-specular data are exported as QuickNXS's per-state and combined ASCII files into
 ``<out>/<case>/``, with ``OUTCOME.txt`` beside them: the files exported, or the exception raised.
 ``<out>/record.json`` names the commit, the tree of ``quicknxs/``, the lock file's hash, the
-environment, the host and the date.
+environment, the host and the date. QuickNXS writes each input's absolute path into the headers it exports; the
+record writes the clone's directory there as ``<clone>`` and drops the trailing spaces of those files' comment lines
+(the header pads its "File" column to the longest path), so that a record does not depend on where the clone is (two
+records of one tree from clones in different directories compare equal).
 
 ``compare`` lists every difference between two records, by file and line: a file present in one record
 only, a line that differs, a line one file has and the other has not. The two header lines that carry
@@ -110,6 +113,26 @@ def reduce_case(case, out):
     return sorted(os.path.basename(path) for path in exporter.exported_files_data)
 
 
+CLONE = "<clone>"
+
+
+def _without_clone(directory, inputs):
+    """Write every exported file of ``directory`` again with the inputs' directory replaced by CLONE: QuickNXS writes
+    the absolute path of each input into its headers, and a record must not depend on where the clone is."""
+    prefix = os.path.abspath(inputs).rstrip(os.sep) + os.sep
+    for name in os.listdir(directory):
+        path = os.path.join(directory, name)
+        with open(path, encoding="utf-8", errors="surrogateescape") as handle:
+            text = handle.read()
+        if prefix in text:
+            # The header pads the "File" column to the longest path, so a header line's trailing spaces depend on the
+            # clone's path too: they are dropped from the comment lines of such a file; data lines are not touched.
+            lines = text.replace(prefix, CLONE + os.sep).split("\n")
+            lines = [line.rstrip(" ") if line.startswith("#") else line for line in lines]
+            with open(path, "w", encoding="utf-8", errors="surrogateescape") as handle:
+                handle.write("\n".join(lines))
+
+
 def _git(*args):
     result = subprocess.run(("git", "-C", REPO) + args, capture_output=True, text=True)
     return result.stdout.strip() if result.returncode == 0 else "unavailable: " + result.stderr.strip()
@@ -141,12 +164,13 @@ def provenance():
     }
 
 
-def record(out, reference, data_root=DATA_ROOT):
-    """Record every case into ``out``, which must not exist yet. Returns the number of cases that raised."""
+def record(out, reference, data_root=DATA_ROOT, inputs=REPO):
+    """Record every case into ``out``, which must not exist yet; the sample files are read from ``inputs``/tests.
+    Returns the number of cases that raised."""
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     os.makedirs(out)
     raised, summary = 0, {}
-    for case in cases(reference, data_root):
+    for case in cases(reference, data_root, inputs):
         directory = os.path.join(out, case.name)
         os.makedirs(directory)
         try:
@@ -158,6 +182,7 @@ def record(out, reference, data_root=DATA_ROOT):
             traceback.print_exc()
         with open(os.path.join(directory, OUTCOME), "w", encoding="utf-8") as handle:
             handle.write(outcome)
+        _without_clone(directory, inputs)
         summary[case.name] = outcome.splitlines()[0]
         print("%-28s %s" % (case.name, summary[case.name]))
     meta = provenance()
@@ -213,6 +238,7 @@ def main(argv=None):
     one.add_argument("--out", required=True)
     one.add_argument("--reference", default=os.environ.get("QUICKNXS_LIQREF_REFERENCE"))
     one.add_argument("--data-root", default=DATA_ROOT)
+    one.add_argument("--inputs", default=REPO, help="the directory whose tests/ holds the sample files (this clone)")
     two = commands.add_parser("compare", help="list every difference between two records")
     two.add_argument("a")
     two.add_argument("b")
@@ -223,7 +249,7 @@ def main(argv=None):
         if os.path.realpath(args.out).startswith(os.path.realpath(REPO) + os.sep) and \
                 not os.path.realpath(args.out).startswith(os.path.realpath(_git("rev-parse", "--absolute-git-dir"))):
             parser.error("the record goes outside the repository's working tree")
-        raised = record(args.out, args.reference, args.data_root)
+        raised = record(args.out, args.reference, args.data_root, args.inputs)
         print("record: %s (%d cases raised)" % (args.out, raised))
         return 0
     differences = compare(args.a, args.b)
