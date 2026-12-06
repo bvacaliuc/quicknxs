@@ -6,9 +6,10 @@ branch (added lines of tracked files; untracked files that are not ignored, whol
 the merge base, and the branch's name. Tokens are matched in context, not as bare strings:
 
 - an experiment of the reference, written ``IPTS-<n>`` (or ``IPTS_<n>``, ``IPTS <n>``, any case);
-- a run of the reference where it stands as a run: in a raw file name (``REF_L_<n>``, ``REF_M_<n>``, ``REFL_<n>``),
-  in a list of runs (beside another number of five or six digits), or as a run setting (after ``run``,
-  ``runs``, ``run_number``, ``run_array``, ``db_runs`` and the like) -- never as any number of five or six digits;
+- a run of the reference (a number of four digits or more) where it stands as a run: in a raw file name
+  (``REF_L_<n>``, ``REF_M_<n>``, ``REFL_<n>``), in a list of runs (beside another number of five or six digits),
+  or as a run setting (after ``run``, ``runs``, ``run_number``, ``run_array``, ``db_runs`` and the like) -- never
+  as any number of five or six digits;
 - a direct-beam file name of the reference, except names whose only digits are their angle (``A1_DB.txt``);
 - a hash of the reference at the length it is recorded (a run of hex digits of exactly that length).
 
@@ -37,10 +38,13 @@ _SETTING_LEFT = re.compile(
 _HEX = re.compile(r"(?<![0-9a-fA-F])[0-9a-fA-F]{12,}(?![0-9a-fA-F])")
 
 
+MIN_RUN_DIGITS = 4  # a run number shorter than this names no run (QuickNXS names an export by run 0)
+
+
 class Tokens(object):
     def __init__(self, experiments=(), runs=(), beams=(), hashes=()):
         self.experiments = {str(int(value)) for value in experiments}
-        self.runs = {str(int(value)) for value in runs}
+        self.runs = {str(int(value)) for value in runs if len(str(int(value))) >= MIN_RUN_DIGITS}
         self.beams = {name for name in beams if not angle_only(name)}
         self.hashes = {value.lower() for value in hashes}
 
@@ -53,7 +57,7 @@ class Tokens(object):
             experiments.update(match.group(1) for match in _EXPERIMENT.finditer(text or ""))
 
         def numbers(text):
-            runs.update(re.findall(r"\d+", str(text or "")))
+            runs.update(re.findall(r"\d+", "" if text is None else str(text)))
 
         base = os.path.join(reference, "reference")
         with open(os.path.join(base, "manifest.tsv"), encoding="utf-8") as handle:
