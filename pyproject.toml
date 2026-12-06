@@ -47,6 +47,9 @@ qtconsole = ">=5"
 ipykernel = "*"
 sympy = "*"
 orsopy = "==1.2.1"
+# The BLAS of the facility's new-workflow environment: the reference is reproduced at nine digits with it and
+# not with 0.3.30 (doc/liqref-engine-environment.md).
+libopenblas = "0.3.34.*"
 
 [tool.pixi.pypi-dependencies]
 quicknxs-v1 = { path = ".", editable = true }
