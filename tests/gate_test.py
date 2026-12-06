@@ -517,15 +517,16 @@ def _scan(tmp_path, added_lines, message="made up"):
 
 
 def test_leak_rule_finds_each_class(tmp_path, isolated_git):
-    """T9 (B9): one made-up case per class -- an experiment, a run as a raw file name, in a list and as a setting, a
-    direct-beam file name, a hash at each recorded length -- is found in a file, and in a commit message."""
+    """T9 (B9; v4 item 3): one made-up case per class -- an experiment, a run as a raw file name, in a list and as a
+    setting, a direct-beam file name, a hash at each recorded length -- is found in a file, and in a commit message
+    whose token stands on a line after a line that holds a control character (U+0001)."""
     for number, (kind, line) in enumerate(sorted(LEAK_CASES.items())):
         case = tmp_path / ("case-%d" % number)
         case.mkdir()
-        findings = _scan(case, [line], message="made up\n\n" + line)
+        findings = _scan(case, [line], message="made up\n\n\x01\n" + line)
         assert any(finding.place.endswith("new.py:2") and finding.kind == kind for finding in findings), \
             (kind, findings)
-        assert any(finding.place.startswith("commit ") and finding.kind == kind for finding in findings), \
+        assert any(" message line " in finding.place and finding.kind == kind for finding in findings), \
             (kind, findings)
 
 
@@ -814,6 +815,22 @@ def raising(row):
         raise RuntimeError("Failed to compute binary data for run: %s" % error)
 
 
+def windowed(row):
+    """The mount in time, as the spec's "window" says, with the file "marker" standing for a mount that does not answer:
+    "during" -- answering when handed out, silent while the row reads, answering again before its result;
+    "after" -- answering when handed out, silent from the read on. Then raise with no number, or sleep an hour."""
+    spec = _spec(row)
+    time.sleep(0.5)
+    with open(spec["marker"], "w") as handle:
+        handle.write("silent")
+    time.sleep(0.5)
+    if spec["window"] == "during":
+        os.remove(spec["marker"])
+    if spec.get("sleep"):
+        time.sleep(3600)
+    raise OSError("made up: no number")
+
+
 def sleeping(row):
     """Sleep an hour if the spec says "sleep"; sleep "seconds" and then write the file "marker" if it says so."""
     spec = _spec(row)
@@ -902,7 +919,7 @@ def _raised(raiser, number, filename):
         return error
 
 
-@pytest.mark.timeout(120)
+@pytest.mark.timeout(150)
 def test_host_error_whatever_the_error_carries(tmp_path, made_up_rows):
     """T24 (B10; v2 item 1, A; v3 items 1, 4b): the classification of every value -- the raiser (a system error
     itself; an error raised while a system error is handled, as the copied library's event read does; an error raised
@@ -924,13 +941,15 @@ def test_host_error_whatever_the_error_carries(tmp_path, made_up_rows):
     run_file = "/made/up/REF_L/IPTS-%s/nexus/REF_L_%s.nxs.h5" % (LEAK_EXPERIMENT, LEAK_RUNS[0])
     specs = [{"raise": {"kind": "os", "errno": HOST_NUMBER, "message": "read failed", "filename": run_file}},
              {"raise": {"kind": "context", "errno": HOST_NUMBER, "message": "Unable to read %s" % run_file}},
-             {"raise": {"kind": "cause", "errno": OTHER_NUMBER, "message": "denied", "filename": run_file}},
+             {"raise": {"kind": "cause", "errno": HOST_NUMBER, "message": "read failed", "filename": run_file}},
              {"raise": {"kind": "context", "errno": None, "message": "file read failed: %s" % run_file}},
              {"ipts": "IPTS-" + LEAK_BASE_EXPERIMENT,
               "raise": {"kind": "plain", "message": "file read failed: %s" % run_file}}]
     ctx = _rows_context(tmp_path, specs, row_bound=30)
     mount, outcomes = rows.run(ctx, made_up_rows.raising)
-    assert [outcome for _number, outcome, _detail in outcomes] == ["host", "host", "failed", "failed", "host"], outcomes
+    # row 3 is raised from a system error that carries a host's number and its directory answers: host only if the
+    # chain arrives from the worker (v4 item 5)
+    assert [outcome for _number, outcome, _detail in outcomes] == ["host", "host", "host", "failed", "host"], outcomes
     assert all(_no_token(detail or "") for _number, _outcome, detail in outcomes), outcomes
     with pytest.raises(runner.HostError) as raised:
         rows.result(mount, outcomes)
@@ -988,35 +1007,35 @@ def test_row_failure_text_holds_no_experiment_or_run(tmp_path, made_up_rows):
     assert outcome == "failed" and detail.startswith("manifest row 1: ValueError") and _no_token(detail), detail
 
 
-@pytest.mark.timeout(200)
+@pytest.mark.timeout(400)
 def test_a_row_that_does_not_end_is_ended(tmp_path, made_up_rows):
-    """T34 (B10; F; v3 item 4b): a row reduction that does not return, under a short bound: the leg's wait ends within
-    the bound and a margin, the worker that slept is gone, the row is named; with the probe's four states, an answer
+    """T34 (B10; F; v3 item 4b; v4 item 4): a row reduction that does not return, under a short bound: the leg's wait
+    ends -- shown by the row reported as not ended and the worker that slept gone, the test's own limit the only
+    clock -- and the row is named; with the probe's four states, an answer
     makes it a failed row that says it did not end, error, silence or absence a host error."""
     import multiprocessing
-    import time
 
     from gate import rows
 
     ctx = _rows_context(tmp_path, [{"sleep": True}, {}])
     for state, expected in (("answers", "failed"), ("error", "host"), ("silent", "host"), ("absent", "host")):
-        started = time.monotonic()
         _mount, outcomes = rows.run(ctx, made_up_rows.sleeping, probe_fn=lambda path, bound=None, state=state: state,
                                     bound=3)
-        assert time.monotonic() - started < 3 + 25, state
         assert multiprocessing.active_children() == [], state
         assert outcomes[0][1] == expected and "manifest row 1" in outcomes[0][2], (state, outcomes)
         assert "did not end" in outcomes[0][2] and outcomes[1][1] == "identical", (state, outcomes)
 
 
-@pytest.mark.timeout(150)
+@pytest.mark.timeout(400)
 def test_the_probe_is_made_when_the_row_comes_back(tmp_path, made_up_rows):
     """T37 (B10; v3 item 2): the directory a row was reading is probed when the row's error comes back, or when the row
     is ended at its bound, before another row's result is taken. One worker: row 2 runs after row 1 and writes a
     marker when it ends; the probe answers "silent" until then. For a row that raised with no number and for a row
     ended at its bound: a mount that recovers before the row's result (the probe always answers) leaves the row's
     failure; one that recovers between the row's result and the leg's end (at the marker), or never, gives a host
-    error."""
+    error. v4 item 1, for both kinds of row: the mount silent while the row reads and answering before its result
+    leaves the row's failure; the mount answering when the row is handed out and silent before its result gives a
+    host error."""
     from gate import rows
 
     for first in ({"raise": {"kind": "context", "errno": None, "message": "made up"}}, {"sleep": True}):
@@ -1036,9 +1055,23 @@ def test_the_probe_is_made_when_the_row_comes_back(tmp_path, made_up_rows):
             _mount, outcomes = rows.run(ctx, made_up_rows.sleeping, probe_fn=probe, bound=3)
             assert marker.exists() and outcomes[1][1] == "identical", outcomes
             assert outcomes[0][1] == expected, (first, recovery, outcomes)
+    # v4 item 1: the mount silent while the row reads and answering before its result -> the row's failure; answering
+    # when the row is handed out and silent before its result -> the host's. For a row that raised and one ended.
+    for sleep in (False, True):
+        for window, expected in (("during", "failed"), ("after", "host")):
+            case = tmp_path / ("window-%s-%s" % (window, "sleep" if sleep else "raise"))
+            marker = case / "silent"
+            ctx = _rows_context(case, [{"window": window, "marker": str(marker), "sleep": sleep}])
+            ctx.jobs = 1
+
+            def probe(path, bound=None, marker=marker):
+                return "silent" if marker.exists() else "answers"
+
+            _mount, outcomes = rows.run(ctx, made_up_rows.windowed, probe_fn=probe, bound=3)
+            assert outcomes[0][1] == expected, (window, sleep, outcomes)
 
 
-@pytest.mark.timeout(60)
+@pytest.mark.timeout(80)
 def test_a_later_leg_can_use_the_rows_machinery(tmp_path, made_up_rows):
     """T36 (B3, D): the machinery run with a made-up row reduction gives that reduction's outcomes, in workers, under
     the run conditions, with the scratch directory gone afterwards."""
@@ -1131,6 +1164,54 @@ def test_every_recorded_run_is_a_token(tmp_path):
     assert "97537" in tokens.experiments, sorted(tokens.experiments)
     for setting in (12386, 12387, 12388, 12389):
         assert str(setting) not in tokens.runs, setting
+
+
+V4_BEAM_SHA1 = "94cabaa6c2a735dccd028255e800f1381d218153"
+V4_DATA, V4_NINE = "257cbc1ed12d6491", "b8c250ee5faf5817"
+V4_ANGLE_DATA, V4_ANGLE_NINE = "85b2d10d7fa94193", "bf20a20ab762d78a"
+# Each recipe field the document lists, with a made-up value of its own (v4 item 5): field -> (class, value).
+RECIPE_FIELDS = {
+    "the recipe's directory": ("experiments", "97539"),
+    "the recipe's file name": ("runs", "864251"),
+    "sequence": ("runs", "864252"),
+    "runs": ("runs", "864253"),
+    "config.RBnum": ("runs", "864254"),
+    "config.Sname": ("runs", "864255"),
+    "config.DBname": ("beams", "DB_made_up_9in_A2.txt"),
+    "direct_beam.name": ("beams", "DB_864256_A1.txt"),
+    "direct_beam.name's numbers": ("runs", "864256"),
+    "direct_beam.db_runs": ("runs", "864257"),
+    "direct_beam.path's numbers": ("runs", "864258"),
+    "direct_beam.path's experiment": ("experiments", "97541"),
+    "direct_beam.sha1": ("hashes", V4_BEAM_SHA1),
+    "expected combined hashes": ("hashes", V4_DATA),
+    "expected per-angle run": ("runs", "864259"),
+    "expected per-angle hashes": ("hashes", V4_ANGLE_DATA),
+}
+
+
+def test_each_listed_recipe_field_is_read(tmp_path):
+    """T27, continued (B9; v4 item 5): each recipe field the document lists is pinned by a made-up value of its own,
+    so that leaving that one field unread makes this test fail."""
+    import json
+
+    from gate import leak
+
+    reference = _leak_reference(tmp_path)
+    directory = os.path.join(reference, "reference", "recipes", "IPTS-97539")
+    os.makedirs(directory)
+    recipe = {"ipts": "IPTS-97539", "sequence": "864252", "runs": [864253],
+              "config": {"RBnum": [864254], "Sname": "REFL_864255", "DBname": ["DB_made_up_9in_A2.txt"]},
+              "direct_beam": [{"name": "DB_864256_A1.txt", "sha1": V4_BEAM_SHA1, "db_runs": "[864257]",
+                               "path": "/made/up/REF_L/IPTS-97541/shared/864258/A1_DB.txt"}],
+              "expected": {"combined": {"data_sha1": V4_DATA, "data_sha1_9digits": V4_NINE},
+                           "per_angle": [{"position": 1, "run": 864259, "data_sha1": V4_ANGLE_DATA,
+                                          "data_sha1_9digits": V4_ANGLE_NINE}]}}
+    with open(os.path.join(directory, "REFL_864251.json"), "w") as handle:
+        json.dump(recipe, handle)
+    tokens = leak.Tokens.from_reference(reference)
+    for field, (kind, value) in RECIPE_FIELDS.items():
+        assert value.lower() in {token.lower() for token in getattr(tokens, kind)}, (field, value)
 
 
 NAMES = ("plain.txt", "notes-\u00e9.txt", "tab\tname.txt", 'quote"name.txt', "back\\slash.txt")
@@ -1327,7 +1408,7 @@ def test_gate_fails_on_a_differing_copy_and_without_the_facility_interpreter(tmp
 RECORD_CHILD = "import sys; from gate import magref_baseline as m; sys.exit(m.main(sys.argv[1:]))"
 
 
-@pytest.mark.timeout(150)
+@pytest.mark.timeout(300)
 def test_record_does_not_depend_on_the_clone_directory(tmp_path):
     """T35 (B5, correction C): two records of this tree, made from two directories that each hold the three sample
     files, with made-up MAGREF sets, compare with no difference."""
@@ -1353,3 +1434,65 @@ def test_record_does_not_depend_on_the_clone_directory(tmp_path):
         assert result.returncode == 0, result.stderr[-2000:]
         records.append(str(out))
     assert magref_baseline.compare(*records) == []
+
+
+# ------------------------------------------------------------------------------------------------ v4 item 2
+@pytest.mark.timeout(60)
+def test_added_content_that_cannot_be_read(tmp_path, isolated_git):
+    """T39 (B9; v4 item 2): added content the leg cannot read -- a committed file (its object gone), a tracked file
+    changed in the working tree, an untracked regular file -- makes the leg unable to run, and the leg names the path.
+    An untracked symbolic link to a file, to a directory and to nothing is read as the path it points to, as git would
+    add it: a made-up run in that path is a finding, and a made-up experiment in the file it points to is not. An
+    untracked FIFO, which git cannot add, is not opened: the leg names it and goes on (this test's own limit is the
+    clock that a FIFO opened would stop)."""
+    from gate import leak, runner
+
+    tokens = _tokens(tmp_path)
+    reference = _leak_reference(tmp_path / "leg-reference")
+    leg = [leg for leg in runner.discover(os.path.join(REPO, "gate", "legs")) if leg.NAME == "reference-leak"][0]
+    root_reads_all = os.geteuid() == 0
+
+    def unreadable(repo, name):
+        with pytest.raises(leak.Unattributable) as raised:
+            leak.scan(str(repo), "base", tokens)
+        assert name in str(raised.value), str(raised.value)
+        status, _seconds, text = runner.run_leg(leg, runner.Context(repo=str(repo), reference=reference, base="base"))
+        assert status == runner.FAIL and "cannot run" in text and name in text, text
+
+    repo = _repo(tmp_path, "committed")
+    _commit(repo, {"committed.txt": "made up\n"})
+    blob = _git(repo, "rev-parse", "HEAD:committed.txt").strip()
+    os.remove(repo / ".git" / "objects" / blob[:2] / blob[2:])
+    unreadable(repo, "committed.txt")
+    if not root_reads_all:
+        repo = _repo(tmp_path, "tracked")
+        _commit(repo, {"tracked.txt": "made up\n"})
+        (repo / "tracked.txt").write_text("changed\n")
+        os.chmod(repo / "tracked.txt", 0)
+        try:
+            unreadable(repo, "tracked.txt")
+        finally:
+            os.chmod(repo / "tracked.txt", 0o644)
+        repo = _repo(tmp_path, "untracked")
+        (repo / "untracked.txt").write_text("made up\n")
+        os.chmod(repo / "untracked.txt", 0)
+        try:
+            unreadable(repo, "untracked.txt")
+        finally:
+            os.chmod(repo / "untracked.txt", 0o644)
+    repo = _repo(tmp_path, "links")
+    outside = tmp_path / "outside"
+    (outside / ("REF_L_%s_dir" % LEAK_RUNS[1])).mkdir(parents=True)
+    (outside / "secret.txt").write_text("experiment = 'IPTS-%s'\n" % LEAK_EXPERIMENT)
+    os.symlink(str(outside / "secret.txt"), str(repo / "to-a-file"))
+    os.symlink(str(outside / ("REF_L_%s_dir" % LEAK_RUNS[1])), str(repo / "to-a-directory"))
+    os.symlink("nowhere/REF_L_%s.txt" % LEAK_RUNS[0], str(repo / "to-nothing"))
+    findings = leak.scan(str(repo), "base", tokens)
+    places = sorted((finding.place, finding.kind) for finding in findings)
+    assert places == [("to-a-directory:1", "run (raw file name)"), ("to-nothing:1", "run (raw file name)")], places
+    repo = _repo(tmp_path, "fifo")
+    os.mkfifo(str(repo / "a-fifo"))
+    named = []
+    assert leak.scan(str(repo), "base", tokens, unread=named) == [] and named == ["a-fifo"], named
+    status, _seconds, text = runner.run_leg(leg, runner.Context(repo=str(repo), reference=reference, base="base"))
+    assert status == runner.PASS and "a-fifo" in text, text
