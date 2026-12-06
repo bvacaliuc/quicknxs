@@ -64,7 +64,7 @@ the OpenBLAS constraint moved `libopenblas` 0.3.30 → 0.3.34 and, with it, the 
 
 | Criterion | Observation |
 |---|---|
-| (a) `pixi install --locked` exits 0 from an empty cache with a pixi below 0.68 on an analysis node, the lock stays format 6, and the repository's CI installs the same lock | the copy form: see the commit that records it (the analysis node from empty caches, and the CI's `test` job). The source form: exit 0 on the analysis node from empty caches, and the CI refused (above) |
+| (a) `pixi install --locked` exits 0 from an empty cache with a pixi below 0.68 on an analysis node, the lock stays format 6, and the repository's CI installs the same lock | the copy form: exit 0 on the analysis node in a clean worktree with empty `PIXI_CACHE_DIR`, `RATTLER_CACHE_DIR` and `UV_CACHE_DIR`; `head -1 pixi.lock` prints `version: 6`; the repository's CI installed the same lock and its `test` job passed (309 passed, 18 skipped, on 2026-12-06). The source form: exit 0 on the analysis node from empty caches, and the CI refused (above) |
 | (b) the new workflow's modules import | `tests/gate_test.py::test_library_modules_import` passes: they import as `lr_reduction.*` from the copy, and the library's own reader finds its `settings.json` |
 | (c) the existing suite passes with warnings as errors and lists no fewer tests than the base | the gate's `suite` leg passes; the base lists 298 tests; this branch lists the base's and those of `tests/gate_test.py` |
 | (d) the `ground-truth` leg passes on every row of the reference's manifest | 45 rows, 45 identical |
