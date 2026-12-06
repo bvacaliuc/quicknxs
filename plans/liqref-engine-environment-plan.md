@@ -1,8 +1,8 @@
 # Plan: `liqref-engine-environment` — the environment that carries the LIQREF library is decided and locked, the gate exists, and the MAGREF baseline is recorded before any source edit
 
 **Campaign:** `liqref` · **Leaf:** `liqref-engine-environment` (K1; refs `triage/liqref-engine-environment`, `feature/liqref-engine-environment`, `qa/liqref-engine-environment`) ·
-**Status:** dispatched 2026-12-05 as v1, attempt 1 of 3: the charter's backlog holds this work item's row, marked by the maintainer ·
-**Base:** `feature/liqref` @ `fbd8672`, cut from the base (no feature branch is open, so there is nothing to stack on) ·
+**Status:** v2 dispatched 2026-12-06, attempt 2 of 3: v1 passed the gate and was rejected at the review gate (the `todo.md` at the feature branch's tip `60a4a9a`) ·
+**Base:** `feature/liqref` @ `fbd8672`; v2 continues on `feature/liqref-engine-environment` @ `60a4a9a`, the existing branch with the rejection's `todo.md` on top ·
 **PR:** draft into `feature/liqref` on the fork; only the human merges; no auto-merge ·
 **Requirements:** R14; R2 as far as the baseline · **Review domains:** design (block), test (block), numerical (block), security (block, on the private reference only) ·
 **Gate:** `pixi run gate` from the repository root. This work item creates it.
@@ -42,6 +42,39 @@ What needs more is in the campaign's ledger, named here by file.
   next form is tried; the workflow is not edited (section 5, rows 9 and 17).
 - `quicknxs_v1.egg-info/PKG-INFO`: the install rewrites its version line; it is restored, never committed.
 - Any change to the library, and any file of the campaign's reference.
+
+## What v2 asks (attempt 2 of 3)
+
+v1 at `13f9f22` passed the gate, rebuilt independently on another node (the suite, 45 identical, no leak), and
+was rejected at the review gate on seven items, each against a clause of this plan. The reproductions are in
+`todo.md` at the feature branch's tip `60a4a9a`; they are part of this work order, and each one is run again
+after the fix and gives the opposite result. Everything of v1 that is not named here stands as built.
+
+**The seven items of the rejection.** "Vary" is what the guard must vary; a guard that holds one shape only is
+the defect that let v1 through.
+
+| # | Clause | What is asked (behaviour) | Vary | Tests | Mutations |
+|---|---|---|---|---|---|
+| 1 | B10 | an error raised while a row is reduced is a host error when its number is one of the host's, with or without a file name on it; an error with no number is one only if a bounded probe of the mount fails at that moment; anything else stays the subject's. A mount that is absent is a leg that cannot run; a mount that errors when read is a host error | the file name present and absent; the number one of the host's, another, none; raised inside a worker of the ground-truth leg, not only handed to the function | T24, T25 | M23, M24 |
+| 2 | B9 | every added line of every changed or untracked file is read whatever the file is called and however the seat's git is configured; a line the leg cannot attribute to a path makes it unable to run, never pass | the name: plain, non-ASCII, with a tab, with a quote; the configuration: no prefix, mnemonic prefix, quoted paths off | T26 | M25 |
+| 3 | B9 | every run number a recipe or a table records is a token, whatever the shape of the field | a list of numbers, a list of strings, one string of numbers; T9's made-up reference carries the shape the exported recipes have | T27; T9 | M26 |
+| 4 | B9 | each added, renamed or untracked path is a place of its own, matched as a line is; a reported place never shows a token | the token in a file's name, in a directory's, in both; a text file, a binary one, an untracked one | T28 | M27 |
+| 5 | acceptance 2 | the document and the test's description say what the code does: the rows are reduced in worker processes started for the leg, never in the gate's own; a worker reduces more than one row | — | the sentence read against `in_workers` | — |
+| 6 | acceptance 2 | the sentence of commit `16735df` about the ninth-decimal case is corrected in a later commit's body and in the mutation ledger; history is not rewritten | — | read | — |
+| 7 | section 7, acceptance 6 | each of the five mutations of the rejection's table goes red: the suite leg on a suite that fails; the suite leg on a project whose first warning filter is not `error`; a row's failure whose message holds an experiment and a run; a gate run whose copy differs from upstream, and one with no facility interpreter; the BLAS library's line. The mutation ledger's frame lists them | — | T30 to T33; T8 | M29 to M33 |
+
+**Five corrections of this plan's own**, which the review brought out. They are asked now because this work
+item is not changed again once it is merged.
+
+| # | Clause | What was wrong in the plan | What is asked | Tests | Mutations |
+|---|---|---|---|---|---|
+| A | B10 | "with the path's directory": that directory names an experiment, and the gate's output is public text | a host error names the mount and the manifest row, never a directory of an experiment | T24 | M23 |
+| B | B9 | "the diff of the working tree": a token added in one commit and removed in a later one stays in the published history and passed | the leg reads what every commit since the base adds, and names the commit | T29 | M28 |
+| C | B5 | a record held the clone's own path, so two seats' records of one tree differed | a record does not depend on where the clone is | T35 | M34 |
+| D | B3 | the leg's preconditions, scratch directory, workers and tally were written for one reduction; the leg for the program's own path would have copied them | they are one function that takes the row's reduction as its argument | T36 | M35 |
+| E | B4 | T3 is satisfied where a plug-in starts a display, without the fix | the listing child runs with the virtual-display plug-in off | T3 | M3 |
+
+Not asked: the rejection's advisories. They go into the draft request's body as the review gate wrote them.
 
 ## 1. Request and symptom
 
@@ -83,15 +116,15 @@ and reproduces the reference's numbers.
 | # | Behaviour |
 |---|---|
 | B1 | **The library's form is decided by trying, in this order, and the first form that meets every criterion is taken.** *The source form*: `lr_reduction` as a git dependency of the environment at the full commit id of upstream `exp`'s tip on the day of the build, with `sympy` beside it. *The copy form*, which is the simple form of the work document: the library's `__init__.py`, the nine modules of V5, `settings.json` and the library's licence file, byte for byte as they are at the commit named in one constant, under `quicknxs/liqref_engine/lr_reduction/`, with a notice of their origin beside them. The modules name each other as `lr_reduction` (V15), so `quicknxs.liqref_engine`, when imported, makes the copy importable under that name; if a `lr_reduction` from another place is already loaded in the process, it raises an error that names both places. A test that needs no network holds every copied file to the git blob id recorded for it; the gate's first lines hold the recorded ids to upstream at that commit and say so if upstream cannot be read. The copied files are held to their source and not to the subject's style: they are excluded from the lint, and a warning one of them raises on import gets one entry in the suite's warning filter that names that module, never a broader one. **The library's conda package is not a form**: it brings Mantid, which stays out of this effort (B11). **Versions are not fixed.** The environment starts from the subject's lock. Where the solve needs it, the version constraints of the other dependencies are changed. Where criterion (c) or (d) fails with the versions the solve gave, versions are moved toward those of the facility's new-workflow environment, which the gate prints: numpy and scipy to its minor versions first, the interpreter second. Each change is written in the document with the criterion that asked for it. **Criteria, each observed and recorded:** (a) `pixi install --locked` exits 0 from an empty cache with a pixi below 0.68 on an analysis node, the lock stays format 6, and the repository's CI installs the same lock; (b) the modules of V5 import in the environment; (c) the existing suite passes with warnings as errors and lists no fewer tests than the base; (d) the `ground-truth` leg passes on every row of the reference's manifest (B3); (e) the two MAGREF baselines of B5 are compared and every difference is reported. A form that fails a criterion is recorded with the command and its output, and the next is tried. A form that was not tried is written as not tried. If neither form meets the criteria, the work stops with a decision request and what was observed. |
-| B2 | **`pixi run gate` is one command with no argument.** It prints first, one per line: the release installed in the facility's new-workflow environment; the release the expected numbers were built under; the commit of the library the environment holds (the lock's, or in the copy form the constant's); the tip of upstream `exp`; then the interpreter and the numpy of this environment and of the facility's. Its legs are the files of `gate/legs/`: it runs every leg it finds there, in the order each declares, and prints for each its name, its verdict and its wall time. A later work item adds a leg by adding a file and changes no existing one. It exits 0 only if every leg passed. **A leg that cannot run is a failure and says why**; it is never printed as passed or as skipped. If the installed release is not the one the expected numbers were built under, the gate gives no verdict: it exits non-zero and says that the expected numbers are to be rebuilt. If the tip of `exp` cannot be read, that line says so and the legs still run. |
-| B3 | **The `ground-truth` leg holds the environment to the reference.** For every row of the manifest it reduces the row's recipe through `reduce_from_file` in this environment, into a scratch directory outside the repository and outside `/SNS`, with every path setting explicit and the direct-beam files taken from the copies the seat's cache verified. It compares the data block of the combined file and of each angle's file with the recipe's hash at nine significant digits, by the reference's rule (comment and blank lines left out; each value written as `%.9e`). Identical and equal to nine digits pass. Anything else fails and names the manifest row and which file, never an experiment, a sequence or a run. Before it compares, the leg hashes a made-up file with its own function and with the reference's script and fails if the two differ. This leg calls the library and stays as it is: when the program's own LIQREF path exists, that path gets a leg of its own, so that a difference shows whether the environment or the program made it. Library output on standard output is not printed; figures are closed. |
-| B4 | **Tests need no display and draw on none.** With `QT_QPA_PLATFORM`, `DISPLAY` and `WAYLAND_DISPLAY` unset, `pixi run test --collect-only -q` lists the tests and exits 0. A value of `QT_QPA_PLATFORM` that is set is respected. |
-| B5 | **The MAGREF baseline is recorded twice, outside the repository.** A recorder reduces and exports, without a display, the sets `magref-specular` and `magref-declared-correct` of the reference's list of test runs and the three sample files under `tests/`, and writes every output into a directory under the seat's cache with a record of the commit, the tree of `quicknxs/`, the lock file's hash, the host and the date. Record 1: at `fbd8672` in the base's locked environment. Record 2: in the chosen environment, with the tree of `quicknxs/` still the one of V14. A comparison of two records leaves out the two header lines of V11 and nothing else, and lists every other difference by file and line. Recording the same thing twice in one environment gives no difference; that is shown before either record is trusted. No output and no hash of an output enters the repository; the two records' file lists and the comparison go to the ledger. |
+| B2 | **`pixi run gate` is one command with no argument.** It prints first, one per line: the release installed in the facility's new-workflow environment; the release the expected numbers were built under; the commit of the library the environment holds (the lock's, or in the copy form the constant's); the tip of upstream `exp`; then the interpreter, the numpy and the BLAS library of this environment and of the facility's. Its legs are the files of `gate/legs/`: it runs every leg it finds there, in the order each declares, and prints for each its name, its verdict and its wall time. A later work item adds a leg by adding a file and changes no existing one. It exits 0 only if every leg passed. **A leg that cannot run is a failure and says why**; it is never printed as passed or as skipped. If the installed release is not the one the expected numbers were built under, the gate gives no verdict: it exits non-zero and says that the expected numbers are to be rebuilt. If the tip of `exp` cannot be read, that line says so and the legs still run. |
+| B3 | **The `ground-truth` leg holds the environment to the reference.** For every row of the manifest it reduces the row's recipe through `reduce_from_file` in this environment, into a scratch directory outside the repository and outside `/SNS`, with every path setting explicit and the direct-beam files taken from the copies the seat's cache verified. It compares the data block of the combined file and of each angle's file with the recipe's hash at nine significant digits, by the reference's rule (comment and blank lines left out; each value written as `%.9e`). Identical and equal to nine digits pass. Anything else fails and names the manifest row and which file, never an experiment, a sequence or a run. Before it compares, the leg hashes a made-up file with its own function and with the reference's script and fails if the two differ. This leg calls the library and stays as it is: when the program's own LIQREF path exists, that path gets a leg of its own, so that a difference shows whether the environment or the program made it. The leg's machinery (its preconditions, its scratch directory, its workers, its tally) is one function that takes the row's reduction as its argument, so that the later leg uses it with a reduction of its own and copies none of it. The rows are reduced in worker processes started for the leg, never in the gate's own process, under the conditions the reference's own rebuild sets: the non-interactive backend and one thread for each numerical library. A row's failure never holds an experiment, a sequence or a run, whatever raised it. Library output on standard output is not printed; figures are closed. |
+| B4 | **Tests need no display and draw on none.** With `QT_QPA_PLATFORM`, `DISPLAY` and `WAYLAND_DISPLAY` unset, `pixi run test --collect-only -q` lists the tests and exits 0. A value of `QT_QPA_PLATFORM` that is set is respected. The pin holds without a display that a plug-in starts. |
+| B5 | **The MAGREF baseline is recorded twice, outside the repository.** A recorder reduces and exports, without a display, the sets `magref-specular` and `magref-declared-correct` of the reference's list of test runs and the three sample files under `tests/`, and writes every output into a directory under the seat's cache with a record of the commit, the tree of `quicknxs/`, the lock file's hash, the host and the date. Record 1: at `fbd8672` in the base's locked environment. Record 2: in the chosen environment, with the tree of `quicknxs/` still the one of V14. A comparison of two records leaves out the two header lines of V11 and nothing else, and lists every other difference by file and line. Recording the same thing twice in one environment gives no difference; that is shown before either record is trusted. A record does not depend on where the clone is: two records of one tree in one environment, made from clones in different directories, compare equal. No output and no hash of an output enters the repository; the two records' file lists and the comparison go to the ledger. |
 | B6 | **How a seat prepares its two directories is one documented command.** The subject names the reference only by `QUICKNXS_LIQREF_REFERENCE` and the rebuilt numbers only by `QUICKNXS_LIQREF_CACHE`. `pixi run liqref-reference` checks both: the reference directory holds the manifest and its recipes, the cache holds a build record and the expected files, and the reference's own `verify --quick` passes; it prints the tally and the release the numbers were built under, and no row's experiment. The document says where the two variables point and that the commands that fill them are in the campaign's reference. The facility's interpreter is read from `QUICKNXS_LIQREF_FACILITY_PYTHON`; no path of the facility's installation is written in the repository (D-3). |
 | B7 | **The version derivation ignores the protocol's tags and can be run.** `[tool.versioningit.vcs]` gets `match = ["v[0-9]*"]`; `versioningit` is in the environment; `pixi run show-version` prints a version. With lightweight and annotated `qa/…` and `review/…` tags on HEAD and one commit behind it, the derivation gives a version and does not raise. |
 | B8 | **What pixi creates under `.pixi/` is ignored, and the tracked configuration stays visible.** `git check-ignore .pixi/envs` matches; `.pixi/config.toml` stays tracked and is not matched. |
-| B9 | **The `reference-leak` leg checks what a branch adds over the campaign's base**: the diff of the working tree against the merge base with the base branch, and the messages of the commits since it. It fails on an experiment of the reference written as `IPTS-<n>`; a run of the reference where it stands as a run (a raw file name, a list of runs, a run setting), not on any number of five or six digits; a direct-beam file name of the reference, except names that give only an angle; a hash of the reference at the lengths it is recorded. It reports the file and line, or the commit, and the class of what it found, not the value. The tokens come from the exported reference at run time: the manifest, the recipes and the list of test runs. What the base already holds does not fail it (V13). The rule is shown on a made-up reference in a scratch repository, one case for each class and each exception. |
-| B10 | **A failure of the host is told apart from a failure of the subject.** An input or output error while a leg reads the facility mount is reported as a host error with the path's directory, and the gate exits non-zero without a verdict on the subject. The gate takes `git status --porcelain` before its first leg and after its last and fails if they differ: the gate itself writes nothing into the working tree. |
+| B9 | **The `reference-leak` leg checks what a branch adds over the campaign's base**: what each commit since the merge base with the base branch adds, what the working tree adds beyond them, tracked or not, the name of every path added or renamed, and the messages of those commits. Every added line is read whatever the file is called and however the seat's git is configured; a line the leg cannot attribute to a path makes it unable to run. It fails on an experiment of the reference written as `IPTS-<n>`; a run of the reference where it stands as a run (a raw file name, a list of runs, a run setting), not on any number of five or six digits; a direct-beam file name of the reference, except names that give only an angle; a hash of the reference at the lengths it is recorded. It reports the file and line, or the commit, and the class of what it found, not the value; a path that holds a token is printed with the token left out. The tokens come from the exported reference at run time: the manifest, the recipes and the list of test runs; every run number they record is a token, whatever the shape of the field that holds it. What the base already holds does not fail it (V13). The rule is shown on a made-up reference in a scratch repository, one case for each class and each exception. |
+| B10 | **A failure of the host is told apart from a failure of the subject.** An input or output error while a leg reads the facility mount is a host error, and the gate exits non-zero without a verdict on the subject. What makes it one is the error's number, with or without a file name on it; an error that carries no number is one only if a bounded probe of the mount fails at that moment; anything else stays the subject's. A mount that is absent is a leg that cannot run; a mount that errors when read is a host error. A host error names the mount and the manifest row, never a directory of an experiment. The gate takes `git status --porcelain` before its first leg and after its last and fails if they differ: the gate itself writes nothing into the working tree. |
 | B11 | **Mantid is not in the environment.** No form, no dependency and no later change brings it in: the lock file names no `mantid` package, and the environment cannot import one. |
 | B12 | **`orsopy` is in the environment.** A later work item writes ORSO files with it; it enters here because the environment is frozen once this work item is merged. Its version is that of the analysis nodes' Refl1D environment, or the nearest the solve allows, written in the document. |
 
@@ -153,12 +186,12 @@ Order of work, one commit or more per step, RED before GREEN where a test can be
 |---|---|
 | T1 `test_library_modules_import` | B1(b): the modules of V5 import under the library's own name; the commit of the library is reported (in the copy form, the constant); the library's own reader finds its `settings.json` |
 | T2 `test_library_import_loads_no_mantid` | B11: in a fresh interpreter, after importing the modules of V5, `mantid` is not among the loaded modules |
-| T3 `test_listing_needs_no_display` | B4: a child process with the three variables unset lists the tests and exits 0 |
+| T3 `test_listing_needs_no_display` | B4: a child process with the three variables unset and the virtual-display plug-in off (`-p no:xvfb`) lists the tests and exits 0 |
 | T4 `test_nine_digit_comparison` | B3: on made-up files, identical passes; a change in the twelfth significant digit passes as equal to nine digits; a change in the ninth fails and names the row and the file; a missing file fails; a self-check that disagrees with a made-up second hash function fails the leg |
 | T5 `test_gate_fails_when_a_leg_fails` | B2: with made-up legs, one failing leg makes the exit status non-zero and the other legs still run and are printed |
 | T6 `test_leg_that_cannot_run_is_a_failure` | B2: a missing reference directory, a missing cache and a missing mount each give a failure that names what is missing; the word for a pass never appears on that leg's line |
 | T7 `test_no_verdict_when_releases_differ` | B2: a build record naming another release than the installed one gives a non-zero exit and the rebuild message, and no leg verdict |
-| T8 `test_gate_prints_its_facts_and_leg_times` | B2: the four lines and the two environments' interpreter and numpy, in order, and a wall time on each leg's line; an unreadable upstream tip is printed as such |
+| T8 `test_gate_prints_its_facts_and_leg_times` | B2: the four lines and the two environments' interpreter and numpy, in order, and a wall time on each leg's line; an unreadable upstream tip is printed as such; the BLAS library of each environment beside its numpy, the expected value taken from the lock file and not from the function under test |
 | T9 `test_leak_rule_finds_each_class` | B9: one made-up case per class (experiment, run in each of its three contexts, direct-beam name, hash at each length), in a file and in a commit message |
 | T10 `test_leak_rule_exceptions` | B9: a five-digit number that is no run of the reference; an angle-only direct-beam name; a token the base already holds; none fails |
 | T11 `test_leak_report_gives_place_and_class_not_value` | B9 |
@@ -174,6 +207,18 @@ Order of work, one commit or more per step, RED before GREEN where a test can be
 | T21 `test_gate_runs_the_legs_it_finds` | B2: the three legs of this work item are found, in their order; a made-up leg file added to a scratch copy of `gate/legs/` is run with no other file changed; a leg file that does not load is a failure of the gate, not a leg left out |
 | T22 `test_copied_files_equal_their_source` (copy form) | B1: every copied file has the git blob id recorded for it at the commit the constant names; no file is in the copy that has no recorded id, and none is missing |
 | T23 `test_the_copy_is_what_lr_reduction_means` (copy form) | B1: in a child process, after `quicknxs.liqref_engine` is imported, `lr_reduction` is the copy; with a made-up `lr_reduction` from another place already loaded, the import raises and names both places |
+| T24 `test_host_error_whatever_the_error_carries` | B10 (item 1, A): errors with and without a file name; with a host's number, another number, none; raised inside a worker of the ground-truth leg. A host's number gives a host error and a non-zero exit with no verdict; another number stays a failed row; the text names the mount and the manifest row and holds no experiment |
+| T25 `test_absent_mount_and_erroring_mount_differ` | B10 (item 1): an absent mount is a leg that cannot run; a mount that raises when read is a host error |
+| T26 `test_leak_scan_reads_every_name_and_configuration` | B9 (item 2): a made-up token in files named plainly, with a non-ASCII letter, with a tab, with a quote; under each of the three configurations; each is found. A line that cannot be attributed makes the leg unable to run. The scratch repositories of the leak tests do not read the user's or the system's git configuration |
+| T27 `test_every_recorded_run_is_a_token` | B9 (item 3): the direct-beam runs of a made-up recipe as a list of numbers, a list of strings and one string of numbers: each run is a token |
+| T28 `test_paths_are_places_and_reports_show_no_token` | B9 (item 4): a made-up run in a file's name, in a directory's, in both; the file text, binary, untracked: each is a finding of its own, and no printed place holds the token |
+| T29 `test_leak_scan_reads_every_commit` | B9 (B): a made-up token added in one commit and removed in the next is a finding that names the commit |
+| T30 `test_suite_leg_fails_on_a_failing_suite` | B1(c), B2 (item 7a): the suite leg on a made-up project whose one test fails does not pass |
+| T31 `test_suite_leg_requires_warnings_as_errors` | B1(c) (item 7b): the suite leg on a made-up project whose first warning filter is not `error` does not pass |
+| T32 `test_row_failure_text_holds_no_experiment_or_run` | B3 (item 7c): a row whose reduction raises with an experiment and a run in its message is reported without them |
+| T33 `test_gate_fails_on_a_differing_copy_and_without_the_facility_interpreter` | B1, B2, D-3 (item 7d): each makes the gate exit non-zero and say why |
+| T35 `test_record_does_not_depend_on_the_clone_directory` | B5 (C): two records of this tree made from two directories, with the three sample files and made-up MAGREF sets, compare with no difference |
+| T36 `test_a_later_leg_can_use_the_rows_machinery` | B3 (D): the machinery run with a made-up row reduction gives that reduction's outcomes, in workers, under the run conditions, with the scratch directory gone afterwards |
 
 Tests that start a child process give it a timeout below the suite's 90 seconds. No test of the suite reads
 the facility mount or the reference: the repository's CI has neither. What needs them is a leg of the gate.
@@ -208,6 +253,19 @@ finding. The frame is enumerated first: every helper this branch introduces, one
 | M20 | B2 | T21 | the list of legs written into the entry instead of found; a leg file that does not load passed over | T21, both ways |
 | M21 | B1 (copy form) | T22 | one byte of a copied file changed; a file added to the copy; a file removed | T22, each |
 | M22 | B1 (copy form) | T23 | the check for another `lr_reduction` removed | T23 |
+| M23 | B10 | T24 | the file name required again; the host's numbers emptied; the experiment's directory printed | T24, each |
+| M24 | B10 | T25 | the mount's precondition made to read an error as absence | T25 |
+| M25 | B9 | T26 | the parsing of quoted names removed; a line without a path skipped instead of refused | T26, both |
+| M26 | B9 | T27, T9 | a string of numbers read character by character again | T27, T9 |
+| M27 | B9 | T28 | paths no longer matched; the token left in a printed path | T28, both |
+| M28 | B9 | T29 | only the final tree read | T29 |
+| M29 | B1(c), B2 | T30 | the suite leg returns a pass whatever the suite's exit status | T30 |
+| M30 | B1(c) | T31 | the check of the warning filter returns true | T31 |
+| M31 | B3 | T32 | the redaction of a row's failure removed | T32 |
+| M32 | B1, B2 | T33 | a differing copy, or a missing facility interpreter, no longer counted as a problem | T33, each |
+| M33 | B2 | T8 | the BLAS library's version made to read "unknown" always | T8 |
+| M34 | B5 | T35 | the clone's path left in a record | T35 |
+| M35 | B3 | T36 | the machinery made to call the library's reduction whatever it is given | T36 |
 
 Shown on the facility, by the Developer and again by the Integrator, and written with the verdict: the
 `ground-truth` leg fails on a deliberately broken input (one expected hash of a copy of the reference in a
@@ -244,6 +302,10 @@ scratch directory changed; the leg names that row), and passes on the reference 
 11. In the copy form the pull request's body says that the copied files are the library's, under the library's
     licence, which is copied with them, and that the subject carries no licence file of its own: whether the
     two fit is the maintainer's to confirm before the merge.
+12. v2: each reproduction of the rejection's `todo.md` is run again at the new tip and gives the opposite
+    result, written in the commit body that answers it; the two sentences of items 5 and 6 are corrected; no
+    `todo.md` is in the tree at the `qa/` tag; the mutation ledger's frame lists the rows of items 1 to 4 and 7
+    and of the corrections A to E.
 
 ## 9. Learnings relied on
 
@@ -292,6 +354,12 @@ protocol's tags unless it matches release tags only.
   base, before any work of this campaign. This work item edits no existing file of the package, so its
   criterion is that it adds no finding (acceptance 3 and 7). Who mends the two lines is not this work
   item's to say.
+- **D-10 — workers are started for the leg and reduce more than one row (item 5).** The reference's own
+  rebuild does the same, and the numbers were identical with one worker and with four. The sentence is
+  corrected, not the pool.
+- **D-11 — the bottom layer is corrected now, not later.** The corrections A to E are not in the rejection;
+  they are this plan's own faults that the review showed. Once this work item is merged, each would be a work
+  item of its own with its own gate, and two of them (C, D) are what the next two work items build on.
 - **D-9 — the copy keeps the library's name and the library's licence.** The modules are not rewritten to
   import each other differently: a copy that is not byte for byte its source cannot be held to it. The
   library's licence file travels with the copy; the question of the subject's own licence is the
@@ -318,7 +386,14 @@ protocol's tags unless it matches release tags only.
 | version derivation | B7 | T16, T17 | M16 |
 | `.pixi/` ignored | B8 | T18 | M17 |
 | nothing of the reference added | B9 | T9, T10, T11; the `reference-leak` leg on this branch | M10, M11, M12 |
-| host errors apart; the tree untouched | B10 | T14, T15 | M15 |
+| host errors apart, whatever the error carries; no experiment in their text; the tree untouched | B10 | T14, T15, T24, T25 | M15, M23, M24 |
+| the leak leg reads every name, every configuration, every commit, every path; every recorded run is a token | B9 | T26, T27, T28, T29 | M25, M26, M27, M28 |
+| the suite leg fails on a failing suite and on warnings not turned into errors | B1(c), B2 | T30, T31 | M29, M30 |
+| a row's failure holds no experiment or run | B3 | T32 | M31 |
+| a differing copy or no facility interpreter fails the gate | B1, B2, D-3 | T33 | M32 |
+| a record does not depend on the clone's directory | B5 | T35 | M34 |
+| the rows' machinery serves a later leg | B3 | T36 | M35 |
+| the document, the descriptions and the commit bodies say what the code does | acceptance 2, 12 | items 5 and 6, read | — |
 
 ## Revision history
 
@@ -348,3 +423,20 @@ protocol's tags unless it matches release tags only.
   lint and the warning filter, the licence: B1, T22, T23, M21, M22, D-9, acceptance 11). The lint that is red
   at the base is no longer asked of this work item beyond adding nothing to it (acceptance 3 and 7, D-8).
   Still v1, attempt 1 of 3: nothing was gated.
+
+### v2 — 2026-12-06 (A-16), attempt 2 of 3
+
+The review gate rejected v1 at `13f9f22` (`review/liqref-engine-environment` @ `60a4a9a`; the canonical record is
+`todo.md` at that commit; the gate itself passed, rebuilt independently). Cause: seven items, each against a
+clause of this plan. B10: a host fault on the library's reads became a verdict, because the error carried no
+file name. B9, three times: files whose names git quotes were not read; the direct-beam runs of the recipes
+never became tokens; an added file's name was never matched and a path was printed as it was. Acceptance 2,
+twice: a sentence of the document and one of a commit body did not hold. Section 7: five mutations left the
+suite green. v2 asks those seven as behaviours with what each guard must vary ("What v2 asks"), and five
+corrections of this plan's own that the review brought out: no experiment in a host error's text; every
+commit read by the leak leg; a record that does not depend on the clone's directory; the rows' machinery as
+one function for a later leg; T3 without a plug-in's display. Clauses B2, B3, B4, B5, B9 and B10 are reworded in
+place; T3 and T8 amended; T24 to T33, T35, T36 and M23 to M35 added; acceptance 12, D-10, D-11. The advisories of
+the rejection are not asked. Type domains, as the rejection enumerates them for B10: the error's number an
+integer or none, its file name a string or none, the raiser the library, the HDF5 reader or the system; for
+B9: a field of runs a list of numbers, a list of strings or one string; a path plain or quoted by git.
