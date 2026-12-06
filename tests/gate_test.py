@@ -988,8 +988,10 @@ def _tokens(tmp_path):
 
 
 def test_every_recorded_run_is_a_token(tmp_path):
-    """T27 (B9, item 3): the direct-beam runs of a recipe as a list of numbers, a list of strings and one string of
-    numbers: each run is a token."""
+    """T27 (B9, item 3, as amended at build): the direct-beam runs of a recipe as a list of numbers, a list of strings
+    and one string of numbers: each run is a token; so is a run that only a made-up table of known failures records
+    (in a cell of several), a run in a table the leg was not written for whose column is named for runs, and an
+    experiment that only the path of a made-up direct-beam file names."""
     import json
 
     from gate import leak
@@ -1000,12 +1002,20 @@ def test_every_recorded_run_is_a_token(tmp_path):
         data = json.load(handle)
     data["direct_beam"] = [{"name": "A1_DB.txt", "sha1": LEAK_SHA1, "db_runs": [864211, 864212]},
                            {"name": "A2_DB.txt", "sha1": LEAK_SHA1, "db_runs": ["864213", "864214"]},
-                           {"name": "A3_DB.txt", "sha1": LEAK_SHA1, "db_runs": "[864215 864216]"}]
+                           {"name": "A3_DB.txt", "sha1": LEAK_SHA1, "db_runs": "[864215 864216]",
+                            "path": "/made/up/REF_L/IPTS-97537/shared/A3_DB.txt"}]
     with open(recipe, "w") as handle:
         json.dump(data, handle)
+    tables = os.path.join(reference, "reference")
+    with open(os.path.join(tables, "known-failures.tsv"), "w") as handle:
+        handle.write("ipts\tsequence\truns\tstored_written\terror\n"
+                     "IPTS-%s\t864221\t864221,864222\t2026-01-01\tmade up\n" % LEAK_EXPERIMENT)
+    with open(os.path.join(tables, "a-table-added-later.tsv"), "w") as handle:
+        handle.write("what\trerun_runs\nmade up\t864223 864224\n")
     tokens = leak.Tokens.from_reference(reference)
-    for run in range(864211, 864217):
+    for run in list(range(864211, 864217)) + [864221, 864222, 864223, 864224]:
         assert str(run) in tokens.runs, (run, sorted(tokens.runs))
+    assert "97537" in tokens.experiments, sorted(tokens.experiments)
 
 
 NAMES = ("plain.txt", "notes-\u00e9.txt", "tab\tname.txt", 'quote"name.txt')
