@@ -1,8 +1,8 @@
 # Plan: `liqref-engine-environment` — the environment that carries the LIQREF library is decided and locked, the gate exists, and the MAGREF baseline is recorded before any source edit
 
 **Campaign:** `liqref` · **Leaf:** `liqref-engine-environment` (K1; refs `triage/liqref-engine-environment`, `feature/liqref-engine-environment`, `qa/liqref-engine-environment`) ·
-**Status:** v3 dispatched 2026-12-06, attempt 3 of 3, the last: v1 and v2 each passed the gate and were rejected at the review gate (the `todo.md` at the feature branch's tips `60a4a9a` and `065e979`) ·
-**Base:** `feature/liqref` @ `fbd8672`; v3 continues on `feature/liqref-engine-environment` @ `065e979`, the existing branch with the second rejection's `todo.md` on top ·
+**Status:** v4 dispatched 2026-12-06: attempt 4, the one extension of the cap of three, granted by the maintainer. v1, v2 and v3 each passed the gate and were rejected at the review gate (the `todo.md` at the feature branch's tips `60a4a9a`, `065e979` and `47109a3`) ·
+**Base:** `feature/liqref` @ `fbd8672`; v4 continues on `feature/liqref-engine-environment` @ `47109a3`, the existing branch with the third rejection's `todo.md` on top ·
 **PR:** draft into `feature/liqref` on the fork; only the human merges; no auto-merge ·
 **Requirements:** R14; R2 as far as the baseline · **Review domains:** design (block), test (block), numerical (block), security (block, on the private reference only) ·
 **Gate:** `pixi run gate` from the repository root. This work item creates it.
@@ -42,6 +42,28 @@ What needs more is in the campaign's ledger, named here by file.
   next form is tried; the workflow is not edited (section 5, rows 9 and 17).
 - `quicknxs_v1.egg-info/PKG-INFO`: the install rewrites its version line; it is restored, never committed.
 - Any change to the library, and any file of the campaign's reference.
+
+## What v4 asks (attempt 4: the one extension of the cap, granted by the maintainer)
+
+v3 at `37af210` passed the gate, rebuilt independently, and was rejected at the review gate on three items
+(`todo.md` at the feature branch's tip `47109a3`). The cap of three attempts was reached and the work item was
+escalated (`plans/liqref-engine-environment-escalate.md`); the maintainer granted one more attempt, narrow. What
+that `todo.md` lists as right in v3 stands and is not redone. Where this section and the earlier ones differ,
+this section holds.
+
+v4 asks the three items, and two things beside them that the same review named and that would be the next to
+block: the tests' margins on a loaded node, and two pins that do not tell their case apart. Nothing else.
+
+| # | Clause | What is asked (behaviour) | Values | Tests | Mutations |
+|---|---|---|---|---|---|
+| 1 | B10, acceptance 13 | T37 takes the value it did not take: the mount recovering before the row's result. (a) The mount does not answer while the row reads, and answers before the row's result comes back: the row's failure stands. (b) The mount answers when the row is handed out, and fails before the row's result: the host's | (a) and (b), each for a row that raised with no number and for a row ended at its bound | T37 | M42 |
+| 2 | B9, acceptance 2 | added content that cannot be read makes the leg unable to run, and the leg says which path: a committed file, a tracked file changed in the working tree, an untracked regular file. An untracked symbolic link is read as git would add it, as the path it points to, not through it. An untracked path that git cannot add (a FIFO, a socket, a device) is not opened: the leg names it and goes on. The document and the description in the code say this and no more | the three kinds of content that cannot be read; a link to a file, to a directory and to nothing; a FIFO | T39 | M43 |
+| 3 | B9 | the whole of each commit's message is read, whatever characters it holds | a message whose token stands on a line after a line that holds the control character of the rejection's reproduction | T9 | M44 |
+| 4 | section 6 | no test asserts an elapsed time: T34 shows that the wait ended by the row being reported as not ended and by the worker that slept being gone; its own limit is the only clock. Each test that starts worker processes or makes a record has a limit of at least ten times its time alone; the mutation ledger gives both numbers | — | T24, T34 to T37, T39, and any other that does | — |
+| 5 | section 7 | two pins tell their case apart: T24's case that is raised inside a worker from a system error carries one of the host's numbers, with a probe that answers, so that it is a host error only if the chain arrives; T27 pins each recipe field the document lists, one made-up number in each | as named | T24, T27 | M45 |
+
+Not asked: the rejection's other advisories. They stay on the ledger's list for the maintainer
+(`todo-k1-gate-known-limits.md`) and go into the draft request's body as the review gate wrote them.
 
 ## What v3 asks (attempt 3 of 3, the last)
 
@@ -189,7 +211,7 @@ and reproduces the reference's numbers.
 | B6 | **How a seat prepares its two directories is one documented command.** The subject names the reference only by `QUICKNXS_LIQREF_REFERENCE` and the rebuilt numbers only by `QUICKNXS_LIQREF_CACHE`. `pixi run liqref-reference` checks both: the reference directory holds the manifest and its recipes, the cache holds a build record and the expected files, and the reference's own `verify --quick` passes; it prints the tally and the release the numbers were built under, and no row's experiment. The document says where the two variables point and that the commands that fill them are in the campaign's reference. The facility's interpreter is read from `QUICKNXS_LIQREF_FACILITY_PYTHON`; no path of the facility's installation is written in the repository (D-3). |
 | B7 | **The version derivation ignores the protocol's tags and can be run.** `[tool.versioningit.vcs]` gets `match = ["v[0-9]*"]`; `versioningit` is in the environment; `pixi run show-version` prints a version. With lightweight and annotated `qa/…` and `review/…` tags on HEAD and one commit behind it, the derivation gives a version and does not raise. |
 | B8 | **What pixi creates under `.pixi/` is ignored, and the tracked configuration stays visible.** `git check-ignore .pixi/envs` matches; `.pixi/config.toml` stays tracked and is not matched. |
-| B9 | **The `reference-leak` leg checks what a branch adds over the campaign's base**: what each commit since the merge base with the base branch adds (a merge commit for what it adds beyond its parents), what the working tree adds beyond them, tracked or not, the name of every path added or renamed, and the messages of those commits. Every added line is read as text (UTF-8; a file that git holds as binary, byte for byte), whatever the file is called; a token in another encoding or inside compressed content is not seen. What is read does not depend on the seat's git configuration or attributes in six respects: the prefixes a diff prints, the quoting of names, a textconv driver, an external diff driver, an attribute that marks a path as binary or as having no diff, and rename detection. A line the leg cannot attribute to a path makes it unable to run. It fails on an experiment of the reference written as `IPTS-<n>`; a run of the reference where it stands as a run (a raw file name, a list of runs, a run setting), not on any number of five or six digits; a direct-beam file name of the reference, except names that give only an angle; a hash of the reference at the lengths it is recorded. It reports the file and line, or the commit, and the class of what it found, not the value; a path that holds a token is printed with the token left out. The tokens come from the exported reference at run time: its recipes and every table of it, the tables read by their columns' names so that one added later is read too. Every experiment, direct-beam file name and hash they record is a token, and every run number: in a table, in the columns named for runs, for a sequence and for files; in a recipe, in the fields the document lists; whatever the shape of the field. The numbers of settings are not runs. What the base already holds does not fail it (V13). The rule is shown on a made-up reference in a scratch repository, one case for each class and each exception. |
+| B9 | **The `reference-leak` leg checks what a branch adds over the campaign's base**: what each commit since the merge base with the base branch adds (a merge commit for what it adds beyond its parents), what the working tree adds beyond them, tracked or not, the name of every path added or renamed, and the whole of each of those commits' messages, whatever characters they hold. Every added line is read as text (UTF-8; a file that git holds as binary, byte for byte), whatever the file is called; a token in another encoding or inside compressed content is not seen. What is read does not depend on the seat's git configuration or attributes in six respects: the prefixes a diff prints, the quoting of names, a textconv driver, an external diff driver, an attribute that marks a path as binary or as having no diff, and rename detection. A line the leg cannot attribute to a path, and added content it cannot read (a committed file, a tracked file changed in the working tree, an untracked regular file), make it unable to run. An untracked symbolic link is read as the path it points to; an untracked path that git cannot add is named and not opened. It fails on an experiment of the reference written as `IPTS-<n>`; a run of the reference where it stands as a run (a raw file name, a list of runs, a run setting), not on any number of five or six digits; a direct-beam file name of the reference, except names that give only an angle; a hash of the reference at the lengths it is recorded. It reports the file and line, or the commit, and the class of what it found, not the value; a path that holds a token is printed with the token left out. The tokens come from the exported reference at run time: its recipes and every table of it, the tables read by their columns' names so that one added later is read too. Every experiment, direct-beam file name and hash they record is a token, and every run number: in a table, in the columns named for runs, for a sequence and for files; in a recipe, in the fields the document lists; whatever the shape of the field. The numbers of settings are not runs. What the base already holds does not fail it (V13). The rule is shown on a made-up reference in a scratch repository, one case for each class and each exception. |
 | B10 | **A failure of the host is told apart from a failure of the subject.** An input or output error while a leg reads the facility mount is a host error, and the gate exits non-zero without a verdict on the subject. An error that a row raises is read with everything it was raised from, its causes and its contexts. It is the host's if any error of that chain is a system error that carries one of the host's numbers, with or without a file name on it. If no error of the chain carries a number, the directory that row was reading is probed, with a bound, and any state but an answer makes the error the host's. A chain that carries another number stays the subject's. A row's reduction that has not ended after a bound (stated in the document, far above the slowest row measured) is ended by the leg: its wait ends and the worker is told to stop; the same probe decides whether that is a host error or a failed row that says it did not end. The probe is made when the row's error comes back or when the row is ended, before another row's result is taken, and its state stays with the row. A worker held in a read that the system does not interrupt cannot be stopped by the gate; the document says so. A mount that is absent is a leg that cannot run; a mount that errors when read is a host error. A host error names the mount and the manifest row, never a directory of an experiment. The gate takes `git status --porcelain` before its first leg and after its last and fails if they differ: the gate itself writes nothing into the working tree. |
 | B11 | **Mantid is not in the environment.** No form, no dependency and no later change brings it in: the lock file names no `mantid` package, and the environment cannot import one. |
 | B12 | **`orsopy` is in the environment.** A later work item writes ORSO files with it; it enters here because the environment is frozen once this work item is merged. Its version is that of the analysis nodes' Refl1D environment, or the nearest the solve allows, written in the document. |
@@ -260,7 +282,7 @@ Order of work, one commit or more per step, RED before GREEN where a test can be
 | T6 `test_leg_that_cannot_run_is_a_failure` | B2: a missing reference directory, a missing cache and a missing mount each give a failure that names what is missing; the word for a pass never appears on that leg's line |
 | T7 `test_no_verdict_when_releases_differ` | B2: a build record naming another release than the installed one gives a non-zero exit and the rebuild message, and no leg verdict |
 | T8 `test_gate_prints_its_facts_and_leg_times` | B2: the four lines and the two environments' interpreter and numpy, in order, and a wall time on each leg's line; an unreadable upstream tip is printed as such; the BLAS library of each environment beside its numpy, the expected value taken from the lock file and not from the function under test |
-| T9 `test_leak_rule_finds_each_class` | B9: one made-up case per class (experiment, run in each of its three contexts, direct-beam name, hash at each length), in a file and in a commit message |
+| T9 `test_leak_rule_finds_each_class` | B9: one made-up case per class (experiment, run in each of its three contexts, direct-beam name, hash at each length), in a file and in a commit message; the message's token stands on a line after a line that holds a control character (v4 item 3) |
 | T10 `test_leak_rule_exceptions` | B9: a five-digit number that is no run of the reference; an angle-only direct-beam name; a token the base already holds; none fails |
 | T11 `test_leak_report_gives_place_and_class_not_value` | B9 |
 | T12 `test_baseline_comparison` | B5: two made-up records that differ only in the two header lines compare equal; any other differing line is listed with file and line; a file present in one record only is listed |
@@ -275,21 +297,22 @@ Order of work, one commit or more per step, RED before GREEN where a test can be
 | T21 `test_gate_runs_the_legs_it_finds` | B2: the three legs of this work item are found, in their order; a made-up leg file added to a scratch copy of `gate/legs/` is run with no other file changed; a leg file that does not load is a failure of the gate, not a leg left out |
 | T22 `test_copied_files_equal_their_source` (copy form) | B1: every copied file has the git blob id recorded for it at the commit the constant names; no file is in the copy that has no recorded id, and none is missing |
 | T23 `test_the_copy_is_what_lr_reduction_means` (copy form) | B1: in a child process, after `quicknxs.liqref_engine` is imported, `lr_reduction` is the copy; with a made-up `lr_reduction` from another place already loaded, the import raises and names both places |
-| T24 `test_host_error_whatever_the_error_carries` | B10 (item 1 of v2, A; v3 items 1, 4b): the classification on every value of v3's item 1: the raiser (a system error; an error of another type raised while a system error is handled, as the copied library's event read does; an error raised from a system error; an error with nothing behind it), the number (one of the host's, another, none), the file name (on it, not on it), and the probe's four states where it is asked. One case of each raiser is raised inside a worker of the leg. A host's number anywhere in the chain gives a host error and a non-zero exit with no verdict; another number stays a failed row; no number follows the probe; the text names the mount and the manifest row and holds no experiment |
+| T24 `test_host_error_whatever_the_error_carries` | B10 (item 1 of v2, A; v3 items 1, 4b): the classification on every value of v3's item 1: the raiser (a system error; an error of another type raised while a system error is handled, as the copied library's event read does; an error raised from a system error; an error with nothing behind it), the number (one of the host's, another, none), the file name (on it, not on it), and the probe's four states where it is asked. One case of each raiser is raised inside a worker of the leg. A host's number anywhere in the chain gives a host error and a non-zero exit with no verdict; another number stays a failed row; no number follows the probe; the text names the mount and the manifest row and holds no experiment. The case raised inside a worker from a system error carries one of the host's numbers, with a probe that answers (v4 item 5) |
 | T25 `test_absent_mount_and_erroring_mount_differ` | B10 (item 1 of v2; v3 item 4a): through the real probe, an absent mount is a leg that cannot run, and a directory that raises when it is read, made for real (a directory without permissions), is a host error |
 | T26 `test_leak_scan_reads_every_name_and_configuration` | B9 (item 2 of v2; v3 items 3, 4c): a made-up token in committed files, and in untracked ones, named plainly, with a non-ASCII letter, with a tab, with a double quote, with a backslash: each is found. A made-up token in a committed file under each of the six respects of v3's item 3, set in the scratch repository's own configuration or attributes: found each time. A line that cannot be attributed makes the leg unable to run. The scratch repositories of the leak tests do not read the user's or the system's git configuration. The test's description says what it commits |
-| T27 `test_every_recorded_run_is_a_token` | B9 (item 3 of v2; v3 item 5): the direct-beam runs of a made-up recipe as a list of numbers, a list of strings and one string of numbers; in made-up tables, a cell of one number, of several separated by commas and by spaces, of pairs of a position and a run, of a file's name with numbers in it, of a path; in a table the leg was written for and in one added later whose column is named for runs, for a sequence or for files: each run is a token. An experiment that only the path of a made-up direct-beam file names is a token. The number of a setting is not |
+| T27 `test_every_recorded_run_is_a_token` | B9 (item 3 of v2; v3 item 5): the direct-beam runs of a made-up recipe as a list of numbers, a list of strings and one string of numbers; in made-up tables, a cell of one number, of several separated by commas and by spaces, of pairs of a position and a run, of a file's name with numbers in it, of a path; in a table the leg was written for and in one added later whose column is named for runs, for a sequence or for files: each run is a token. An experiment that only the path of a made-up direct-beam file names is a token. The number of a setting is not. Each recipe field the document lists is pinned by a made-up number of its own (v4 item 5) |
 | T28 `test_paths_are_places_and_reports_show_no_token` | B9 (item 4 of v2; v3 item 4d): a made-up run in a file's name, in a directory's, in both; the file text, binary, untracked: the places found are exactly the ones made, the untracked one among them, and no printed place holds the token |
 | T29 `test_leak_scan_reads_every_commit` | B9 (B): a made-up token added in one commit and removed in the next is a finding that names the commit; so is one that a merge commit adds itself |
 | T30 `test_suite_leg_fails_on_a_failing_suite` | B1(c), B2 (item 7a): the suite leg on a made-up project whose one test fails does not pass |
 | T31 `test_suite_leg_requires_warnings_as_errors` | B1(c) (item 7b): the suite leg on a made-up project whose first warning filter is not `error` does not pass |
 | T32 `test_row_failure_text_holds_no_experiment_or_run` | B3 (item 7c): a row whose reduction raises with an experiment and a run in its message is reported without them |
 | T33 `test_gate_fails_on_a_differing_copy_and_without_the_facility_interpreter` | B1, B2, D-3 (item 7d): each makes the gate exit non-zero and say why |
-| T34 `test_a_row_that_does_not_end_is_ended` | B10 (F; v3 item 4b): a made-up row reduction that does not return, under a short bound: the leg's wait ends within the bound and a margin, the worker that slept is gone, and the rows that did not end are named by manifest row; the probe's four states: with an answer it is a failed row, with error, silent or absent a host error |
+| T34 `test_a_row_that_does_not_end_is_ended` | B10 (F; v3 item 4b): a made-up row reduction that does not return, under a short bound: the leg's wait ends, with the test's own limit as the only clock (v4 item 4), the worker that slept is gone, and the rows that did not end are named by manifest row; the probe's four states: with an answer it is a failed row, with error, silent or absent a host error |
 | T35 `test_record_does_not_depend_on_the_clone_directory` | B5 (C): two records of this tree made from two directories, with the three sample files and made-up MAGREF sets, compare with no difference |
 | T36 `test_a_later_leg_can_use_the_rows_machinery` | B3 (D): the machinery run with a made-up row reduction gives that reduction's outcomes, in workers, under the run conditions, with the scratch directory gone afterwards |
-| T37 `test_the_probe_is_made_when_the_row_comes_back` | B10 (v3 item 2): with a probe whose answer changes in time, for a row that raised with no number and for a row ended at its bound: a mount that recovers before the row's result leaves the row's failure; one that recovers between the row's result and the leg's end, or never, gives a host error |
+| T37 `test_the_probe_is_made_when_the_row_comes_back` | B10 (v3 item 2): with a probe whose answer changes in time, for a row that raised with no number and for a row ended at its bound: a mount that recovers before the row's result leaves the row's failure; one that recovers between the row's result and the leg's end, or never, gives a host error. v4 item 1, each for both kinds of row: the mount silent while the row reads and answering before its result leaves the row's failure; the mount answering when the row is handed out and failing before its result gives a host error |
 | T38 `test_a_renamed_path_is_a_place` | B9 (v3 item 4e): a commit that renames a file to a name that holds a made-up run is a finding that names the commit and shows the name without the token |
+| T39 `test_added_content_that_cannot_be_read` | B9 (v4 item 2): a committed file whose content cannot be read, a tracked file changed in the working tree that cannot be read, an untracked regular file that cannot be read: each makes the leg unable to run and is named. An untracked symbolic link to a file, to a directory and to nothing is read as the path it points to: a made-up token in that path is a finding, and one in the file it points to is not. An untracked FIFO is not opened: the leg names it and ends |
 
 A child process that a test starts has a bound, its own or the one the gate gives it; where that bound is
 longer than the suite's 90 seconds, the suite's limit is what ends a test that hangs (v1 asked for every such
@@ -345,6 +368,10 @@ finding. The frame is enumerated first: every helper this branch introduces, one
 | M39 | B9 | T26 | each of the six respects given back to the seat's configuration, one at a time | T26, each |
 | M40 | section 7 | T25, T24, T34, T26, T28, T38 | the five mutations of the second rejection's table (its item 4, a to e) | each red |
 | M41 | B9 | T27 | the column of files left out; a setting's number taken for a run | T27, each |
+| M42 | B10 | T37 | the directory probed once when the row is handed out, and that state used at its result and at its bound | T37 |
+| M43 | B9 | T39 | a committed file that cannot be read gives nothing (the review's own mutation); the untracked file that cannot be read passed over again; a link read through; a path that git cannot add opened | T39, each |
+| M44 | B9 | T9 | the messages split on a character a message can hold | T9 |
+| M45 | section 7 | T24, T27 | the chain dropped on the way from a worker; one listed recipe field left unread, each in turn | T24; T27, each |
 
 Shown on the facility, by the Developer and again by the Integrator, and written with the verdict: the
 `ground-truth` leg fails on a deliberately broken input (one expected hash of a copy of the reference in a
@@ -394,6 +421,12 @@ scratch directory changed; the leg names that row), and passes on the reference 
     (`scripts/analyst-leak-leg-token-check.py`), run at the `qa/` tip, finds none unknown. Each test that starts
     worker processes or makes a record carries its own limit, at least five times its time alone on the node.
     No `todo.md` is in the tree at the `qa/` tag.
+14. v4: each reproduction of the third rejection's `todo.md` is run again at the new tip and gives the opposite
+    result: its mutation of item 1 and the review's mutation named in item 2 leave the suite red, and the
+    scratch repositories of items 2 and 3 give their findings or their refusal; written in the commit bodies
+    that answer them. Each value named in "What v4 asks" is taken by a test, and the mutation ledger says
+    where. No test asserts an elapsed time, and each test that starts worker processes or makes a record has a
+    limit of at least ten times its time alone. No `todo.md` is in the tree at the `qa/` tag.
 
 ## 9. Learnings relied on
 
@@ -448,6 +481,10 @@ protocol's tags unless it matches release tags only.
 - **D-11 — the bottom layer is corrected now, not later.** The corrections A to F are not asked by the rejection;
   they are this plan's own faults that the review showed. Once this work item is merged, each would be a work
   item of its own with its own gate, and two of them (C, D) are what the next two work items build on.
+- **D-15 — the fourth attempt is narrow.** It asks the three items of the third rejection and two things the
+  same review named beside them: the tests' margins on a loaded node, and two pins. The other advisories are
+  not taken at an extension: each would be new ground for a review, and there is no attempt after this one
+  without the maintainer.
 - **D-13 — at the last attempt the clauses say what is shown.** Two reviews found sentences of this plan that
   no guard can show: "however the seat's git is configured", "every added line", "the gate always ends". v3
   states each as a finite list and names what lies outside it. What lies outside goes to the maintainer as one
@@ -485,8 +522,8 @@ protocol's tags unless it matches release tags only.
 | version derivation | B7 | T16, T17 | M16 |
 | `.pixi/` ignored | B8 | T18 | M17 |
 | nothing of the reference added | B9 | T9, T10, T11; the `reference-leak` leg on this branch | M10, M11, M12 |
-| host errors apart, by the chain an error carries and by a probe made when the row comes back; no experiment in their text; the tree untouched | B10 | T14, T15, T24, T25, T37 | M15, M23, M24, M37, M38, M40 |
-| the leak leg reads every name, every commit and every path, added or renamed, independently of the seat's git in six respects; every recorded run is a token | B9 | T26, T27, T28, T29, T38 | M25, M26, M27, M28, M39, M40, M41 |
+| host errors apart, by the chain an error carries and by a probe made when the row comes back; no experiment in their text; the tree untouched | B10 | T14, T15, T24, T25, T37 | M15, M23, M24, M37, M38, M40, M42, M45 |
+| the leak leg reads every name, every commit and every path, added or renamed, independently of the seat's git in six respects, and the whole of every message; every recorded run is a token; added content that cannot be read stops it | B9 | T9, T26, T27, T28, T29, T38, T39 | M25, M26, M27, M28, M39, M40, M41, M43, M44, M45 |
 | the suite leg fails on a failing suite and on warnings not turned into errors | B1(c), B2 | T30, T31 | M29, M30 |
 | a row's failure holds no experiment or run | B3 | T32 | M31 |
 | a differing copy or no facility interpreter fails the gate | B1, B2, D-3 | T33 | M32 |
@@ -586,3 +623,22 @@ causes and contexts, or nowhere; a file name on it or not; the probe's state: an
 The time of the probe: before the row's result, between it and the leg's end, never. The seat's git: the six
 respects. A path: added, changed, renamed, untracked; its name plain, non-ASCII, with a tab, a double quote, a
 backslash. A table's cell: one number, several, pairs, a file's name, a path; a table known or added later.
+
+### v4 — 2026-12-06 (A-25), attempt 4: the one extension of the cap
+
+The review gate rejected v3 at `37af210` (`review/liqref-engine-environment` @ `47109a3`; the canonical record is
+`todo.md` at that commit; the gate itself passed, rebuilt independently). Cause: three items. A value that T37
+did not take, the behaviour being right. An untracked file that cannot be read was passed over, against B9's
+sentence and the document's. A commit message was not read past one control character. The cap of three was
+reached and the work item was escalated (`plans/liqref-engine-environment-escalate.md`, the tag
+`review/liqref-engine-environment-escalate`). The maintainer granted one more attempt, narrow; the ledger holds
+the words.
+
+v4 asks the three items and, beside them, what the same review named and would block next: the tests'
+margins on a loaded node, and two pins that do not tell their case apart ("What v4 asks", D-15). B9 is
+reworded in two sentences; T9, T24, T27, T34 and T37 amended; T39 and M42 to M45 added; acceptance 14.
+
+Type domains. Added content: committed, tracked and changed, untracked; readable or not; a regular file, a
+symbolic link (to a file, to a directory, to nothing), a path that git cannot add. A commit message: with or
+without a control character before the token. The mount in time: answering or not when the row is handed
+out, while it reads, when its result comes back or it is ended.
