@@ -1,11 +1,11 @@
 """The reference-leak rule (B9): what a branch adds over the campaign's base names nothing of the reference.
 
-The tokens come from the exported reference at run time (its manifest, its recipes and its list of test runs); none
-is written in this repository. What is read: what every commit since the merge base with the base branch adds (a merge
-commit for what it adds itself, not what a parent brought), what the working tree adds beyond HEAD (tracked, and
-untracked files that are not ignored, whole), the name of every path added, the commits' messages and the branch's
-name. Every file is read whatever it is called and however the seat's git is configured. Tokens are matched in
-context, not as bare strings:
+The tokens come from the exported reference at run time (its recipes and every table of it, read by their columns'
+names); none is written in this repository. What is read: what every commit since the merge base with the base branch
+adds (a merge commit for what it adds itself, not what a parent brought), what the working tree adds beyond HEAD
+(tracked, and untracked files that are not ignored, whole), the name of every path added, the commits' messages and
+the branch's name. Every file is read whatever it is called and however the seat's git is configured. Tokens are
+matched in context, not as bare strings:
 
 - an experiment of the reference, written ``IPTS-<n>`` (or ``IPTS_<n>``, ``IPTS <n>``, any case);
 - a run of the reference (a number of four digits or more) where it stands as a run: in a raw file name
@@ -54,47 +54,63 @@ class Tokens(object):
 
     @classmethod
     def from_reference(cls, reference):
-        """The tokens of an exported reference directory."""
+        """The tokens of an exported reference directory: every experiment, run, direct-beam file name and hash that
+        any of its tables or any of its recipes records, whatever the shape of the field. The tables are every
+        ``reference/*.tsv``, read by their columns' names, so that a table added later is read too: a column named
+        for an experiment (``ipts``, ``*experiment*``), for runs (``*run*``, ``sequence``), for direct-beam files
+        (``direct_beam``) or for hashes (``*sha1*``); an experiment written ``IPTS-<n>`` is read from every cell."""
         experiments, runs, beams, hashes = set(), set(), set(), set()
 
         def experiment(text):
-            experiments.update(match.group(1) for match in _EXPERIMENT.finditer(text or ""))
+            experiments.update(match.group(1) for match in _EXPERIMENT.finditer(str(text or "")))
 
         def numbers(field):
-            """Every number a field records, whatever its shape: a number, a list of numbers or of strings, or one
-            string of numbers (the exported recipes write direct-beam runs as "[<run> <run> ...]")."""
+            """Every whole number a field records, whatever its shape: a number, a list of numbers or of strings, one
+            string of numbers (the exported recipes write direct-beam runs as "[<run> <run> ...]"), a cell of
+            several."""
             if field is not None:
                 runs.update(re.findall(r"\d+", json.dumps(field) if not isinstance(field, str) else field))
 
+        def parts(cell, separators=r"[,\s]+"):
+            return [part.strip() for part in re.split(separators, cell or "") if part.strip()]
+
         base = os.path.join(reference, "reference")
-        with open(os.path.join(base, "manifest.tsv"), encoding="utf-8") as handle:
-            for row in csv.DictReader(handle, delimiter="\t"):
-                experiment(row.get("ipts"))
-                numbers(row.get("runs"))
-                numbers(row.get("sequence"))
-                beams.update(name for name in (row.get("direct_beam") or "").split(",") if name)
-                for field in ("direct_beam_sha1", "data_sha1", "data_sha1_9digits"):
-                    hashes.update(value for value in (row.get(field) or "").split(",") if value)
+        for path in sorted(glob.glob(os.path.join(base, "*.tsv"))):
+            with open(path, encoding="utf-8") as handle:
+                for row in csv.DictReader(handle, delimiter="\t"):
+                    for column, cell in row.items():
+                        name, cell = (column or "").lower(), cell if isinstance(cell, str) else ""
+                        experiment(cell)
+                        if name == "ipts" or "experiment" in name:
+                            experiments.update(re.findall(r"\d{3,}", cell))
+                        elif "sha1" in name:
+                            hashes.update(part.lower() for part in parts(cell))
+                        elif "run" in name or name == "sequence":
+                            numbers(cell)
+                        elif "direct_beam" in name:
+                            beams.update(parts(cell, r","))
         for path in glob.glob(os.path.join(base, "recipes", "*", "*.json")):
             with open(path, encoding="utf-8") as handle:
-                recipe = json.load(handle)
-            experiment(recipe.get("ipts"))
-            numbers(recipe.get("sequence"))
-            numbers(recipe.get("runs"))
+                text = handle.read()
+            recipe = json.loads(text)
+            config = recipe.get("config") or {}
+            experiment(text)                                  # every IPTS-<n> in the recipe, its paths included
+            experiment(os.path.basename(os.path.dirname(path)))
+            numbers(os.path.basename(path))
+            for field in (recipe.get("sequence"), recipe.get("runs"), config.get("RBnum"), config.get("Sname")):
+                numbers(field)
+            names = config.get("DBname")
+            beams.update(names if isinstance(names, list) else [names] if isinstance(names, str) else [])
             for beam in recipe.get("direct_beam", []):
                 beams.add(beam.get("name", ""))
-                hashes.add(beam.get("sha1", ""))
+                hashes.add((beam.get("sha1") or "").lower())
                 numbers(beam.get("db_runs"))
+                numbers(beam.get("name"))
+                numbers(_EXPERIMENT.sub("", str(beam.get("path") or "")))
             expected = recipe.get("expected", {})
             for part in [expected.get("combined", {})] + list(expected.get("per_angle", [])):
                 numbers(part.get("run"))
-                hashes.update(part.get(field, "") for field in ("data_sha1", "data_sha1_9digits"))
-        with open(os.path.join(base, "test-runs.tsv"), encoding="utf-8") as handle:
-            for row in csv.DictReader(handle, delimiter="\t"):
-                experiment(row.get("experiment"))
-                experiment(row.get("direct_beam_experiment"))
-                numbers(row.get("runs"))
-                numbers(row.get("direct_beam_runs"))
+                hashes.update((part.get(field) or "").lower() for field in ("data_sha1", "data_sha1_9digits"))
         return cls(experiments, runs, {beam for beam in beams if beam}, {value for value in hashes if value})
 
 
