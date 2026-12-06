@@ -133,7 +133,9 @@ def test_library_seam():
 
     parameters = inspect.signature(NR_Reduction.reduce).parameters
     assert {"save", "save_all", "plot"} <= set(parameters), list(parameters)
-    assert list(inspect.signature(NR_Reduction._reduce_single_run).parameters) == ["self", "i", "rb_num"]
+    seam = inspect.signature(NR_Reduction._reduce_single_run).parameters
+    assert list(seam)[:3] == ["self", "i", "rb_num"], list(seam)
+    assert all(parameter.default is not inspect.Parameter.empty for parameter in list(seam.values())[3:]), seam
     config = vars(NRReductionConfig())
     for name in PATH_SETTINGS + ("RBnum", "experiment_id", "plotON"):
         assert name in config, name
@@ -326,9 +328,14 @@ def test_what_the_library_is_given(adapter, recipe):
 @pytest.mark.timeout(60)
 def test_one_call_at_a_time(adapter, recipe):
     """T8 (B7): two threads call at once; the stand-in records when each reduction enters and leaves; they do not
-    overlap."""
+    overlap. Under Agg: the stand-in makes a figure, as the library does, and pyplot warns of a GUI backend outside
+    the main thread."""
+    import matplotlib.pyplot as plt
+
     StandIn.behaviour = {"slow": 0.5}
     errors = []
+    original = plt.get_backend()
+    plt.switch_backend("Agg")
 
     def call():
         try:
@@ -337,10 +344,13 @@ def test_one_call_at_a_time(adapter, recipe):
             errors.append(error)
 
     threads = [threading.Thread(target=call) for _ in range(2)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join(30)
+    try:
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(30)
+    finally:
+        plt.switch_backend(original)
     assert not errors, errors
     spans = sorted((entered, left) for kind, _who, entered, left in
                    [call for call in StandIn.calls if call[0] == "exit"])
