@@ -519,7 +519,8 @@ def test_leak_rule_finds_each_class(tmp_path, isolated_git):
         case = tmp_path / ("case-%d" % number)
         case.mkdir()
         findings = _scan(case, [line], message="made up\n\n" + line)
-        assert ("new.py:2", kind) in [(finding.place, finding.kind) for finding in findings], (kind, findings)
+        assert any(finding.place.endswith("new.py:2") and finding.kind == kind for finding in findings), \
+            (kind, findings)
         assert any(finding.place.startswith("commit ") and finding.kind == kind for finding in findings), \
             (kind, findings)
 

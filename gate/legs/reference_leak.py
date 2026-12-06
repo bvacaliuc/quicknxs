@@ -34,7 +34,10 @@ def run(ctx):
         raise CannotRun("the reference directory has no reference/manifest.tsv: %s" % ctx.reference)
     base = find_base(ctx)
     tokens = leak.Tokens.from_reference(ctx.reference)
-    findings = leak.scan(ctx.repo, base, tokens)
+    try:
+        findings = leak.scan(ctx.repo, base, tokens)
+    except leak.Unattributable as reason:
+        raise CannotRun("a line of the branch's diff could not be attributed to a path (%s)" % reason)
     summary = "%d findings over %s (%d experiments, %d runs, %d direct-beam names, %d hashes looked for)" % (
         len(findings), base, len(tokens.experiments), len(tokens.runs), len(tokens.beams), len(tokens.hashes))
     return LegResult(not findings, summary, leak.report(findings).splitlines())

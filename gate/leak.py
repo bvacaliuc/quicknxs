@@ -1,9 +1,11 @@
 """The reference-leak rule (B9): what a branch adds over the campaign's base names nothing of the reference.
 
 The tokens come from the exported reference at run time (its manifest, its recipes and its list of test runs); none
-is written in this repository. What is read: the diff of the working tree against the merge base with the base
-branch (added lines of tracked files; untracked files that are not ignored, whole), the messages of the commits since
-the merge base, and the branch's name. Tokens are matched in context, not as bare strings:
+is written in this repository. What is read: what every commit since the merge base with the base branch adds (a merge
+commit for what it adds itself, not what a parent brought), what the working tree adds beyond HEAD (tracked, and
+untracked files that are not ignored, whole), the name of every path added, the commits' messages and the branch's
+name. Every file is read whatever it is called and however the seat's git is configured. Tokens are matched in
+context, not as bare strings:
 
 - an experiment of the reference, written ``IPTS-<n>`` (or ``IPTS_<n>``, ``IPTS <n>``, any case);
 - a run of the reference (a number of four digits or more) where it stands as a run: in a raw file name
@@ -14,7 +16,9 @@ the merge base, and the branch's name. Tokens are matched in context, not as bar
 - a hash of the reference at the length it is recorded (a run of hex digits of exactly that length).
 
 A token the base already holds in the same context does not fail (the maintainer's own names stay). A finding is
-reported by its place (file and line, the commit, or the branch name) and its class; never by its value.
+reported by its place (the commit, the file and line or the path, or the branch name) and its class; never by its
+value: a path that holds a token is printed with the token left out. A token in a commit already pushed is not
+answered by a later commit: the leg stays red (the plan's failure-mode row 19).
 """
 import csv
 import glob
@@ -56,8 +60,11 @@ class Tokens(object):
         def experiment(text):
             experiments.update(match.group(1) for match in _EXPERIMENT.finditer(text or ""))
 
-        def numbers(text):
-            runs.update(re.findall(r"\d+", "" if text is None else str(text)))
+        def numbers(field):
+            """Every number a field records, whatever its shape: a number, a list of numbers or of strings, or one
+            string of numbers (the exported recipes write direct-beam runs as "[<run> <run> ...]")."""
+            if field is not None:
+                runs.update(re.findall(r"\d+", json.dumps(field) if not isinstance(field, str) else field))
 
         base = os.path.join(reference, "reference")
         with open(os.path.join(base, "manifest.tsv"), encoding="utf-8") as handle:
@@ -73,13 +80,11 @@ class Tokens(object):
                 recipe = json.load(handle)
             experiment(recipe.get("ipts"))
             numbers(recipe.get("sequence"))
-            for run in recipe.get("runs", []):
-                numbers(run)
+            numbers(recipe.get("runs"))
             for beam in recipe.get("direct_beam", []):
                 beams.add(beam.get("name", ""))
                 hashes.add(beam.get("sha1", ""))
-                for run in beam.get("db_runs") or []:
-                    numbers(run)
+                numbers(beam.get("db_runs"))
             expected = recipe.get("expected", {})
             for part in [expected.get("combined", {})] + list(expected.get("per_angle", [])):
                 numbers(part.get("run"))
@@ -157,48 +162,134 @@ class Finding(object):
         return isinstance(other, Finding) and (self.place, self.kind) == (other.place, other.kind)
 
 
-def _git(repo, *args, check=True):
-    result = subprocess.run(("git", "-C", repo) + args, capture_output=True, timeout=300)
+class Unattributable(Exception):
+    """A line of a diff that the scan cannot attribute to a path: the leg cannot run."""
+
+
+# Every git call fixes how paths are printed, whatever the seat's configuration; paths themselves are listed
+# NUL-separated (-z), never parsed from a diff header.
+GIT_FIXED = ("-c", "core.quotePath=false", "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false",
+             "-c", "diff.relative=false", "-c", "color.ui=never", "-c", "diff.external=")
+
+
+def _git(repo, *args, check=True, raw=False):
+    result = subprocess.run(("git", "-C", repo) + GIT_FIXED + args, capture_output=True, timeout=300)
     if check and result.returncode != 0:
-        raise RuntimeError("git %s: %s" % (" ".join(args), result.stderr.decode(errors="replace").strip()))
-    return result.stdout.decode("utf-8", errors="replace")
+        raise RuntimeError("git %s: %s" % (" ".join(args[:3]), result.stderr.decode(errors="replace").strip()))
+    return result.stdout if raw else result.stdout.decode("utf-8", errors="surrogateescape")
+
+
+def _changed(repo, old, new=None):
+    """[(status, path)] of what changed from ``old`` to ``new`` (the working tree when None), deletions left out."""
+    out = _git(repo, "diff", "--name-status", "-z", "--no-renames", old, *([new] if new else []), "--")
+    fields = out.split("\0")
+    changed = []
+    for index in range(0, len(fields) - 1, 2):
+        status, path = fields[index], fields[index + 1]
+        if status and not status.startswith("D"):
+            changed.append((status[0], path))
+    return changed
+
+
+def added_lines(diff):
+    """(binary, [(line number, text)]) of the added lines of a one-file diff. A line that adds text outside a hunk
+    cannot be attributed and raises Unattributable."""
+    lines, number, in_hunk, binary = [], 0, False, False
+    for line in diff.split("\n"):
+        if line.startswith("@@"):
+            match = re.match(r"@@ -\S+ \+(\d+)", line)
+            if not match:
+                raise Unattributable("a hunk header the scan cannot read")
+            number, in_hunk = int(match.group(1)), True
+        elif not in_hunk:
+            if line.startswith(("Binary files ", "GIT binary patch")):
+                binary = True
+            elif line.startswith("+") and not line.startswith("+++ "):
+                raise Unattributable("an added line outside a hunk")
+        elif line.startswith("+"):
+            lines.append((number, line[1:]))
+            number += 1
+    return binary, lines
+
+
+def _blob(repo, revision, path):
+    return _git(repo, "cat-file", "blob", "%s:%s" % (revision, path), check=False, raw=True)
+
+
+def _text_lines(data, binary):
+    text = data.decode("latin-1") if binary or b"\0" in data else data.decode("utf-8", "replace")
+    return list(enumerate(text.splitlines(), 1))
+
+
+def _file_added(repo, old, new, path):
+    """[(line number, text)] that ``new`` (the working tree when None) adds to ``path`` over ``old``."""
+    diff = _git(repo, "diff", "--no-color", "--no-ext-diff", "--no-renames", "-U0", old, *([new] if new else []),
+                "--", ":(literal)" + path)
+    binary, lines = added_lines(diff)
+    if not binary:
+        return lines
+    if new:
+        return _text_lines(_blob(repo, new, path), True)
+    with open(os.path.join(repo, path), "rb") as handle:
+        return _text_lines(handle.read(), True)
+
+
+def _commit_places(repo, commit, parents):
+    """(place, text) of what one commit adds itself: its lines over its first parent and the names of the paths it
+    adds; for a merge, a line or a path another parent already holds is that parent's, not the merge's."""
+    label, first, others = "commit %s" % commit[:12], parents[0], parents[1:]
+    places = []
+    for status, path in _changed(repo, first, commit):
+        held = [set(_blob(repo, other, path).decode("utf-8", "replace").splitlines()) for other in others]
+        if status == "A" and not any(_blob(repo, other, path) for other in others):
+            places.append((label, "path", path, None, path))
+        for number, text in _file_added(repo, first, commit, path):
+            if not any(text in lines for lines in held):
+                places.append((label, "line", path, number, text))
+    return places
 
 
 def _added(repo, merge_base):
-    """[(path, line number, text)] of what the working tree adds over ``merge_base``."""
-    added = []
-    binary = set()
-    for line in _git(repo, "diff", "--numstat", "--no-renames", merge_base, "--").splitlines():
-        parts = line.split("\t")
-        if len(parts) == 3 and parts[0] == "-" and parts[1] == "-":
-            binary.add(parts[2])
-    path, number = None, 0
-    for line in _git(repo, "diff", "--no-color", "--no-ext-diff", "--no-renames", "-U0", merge_base, "--").splitlines():
-        if line.startswith("+++ "):
-            path = line[6:] if line.startswith("+++ b/") else None
-        elif line.startswith("@@"):
-            number = int(re.match(r"@@ -\S+ \+(\d+)", line).group(1))
-        elif line.startswith("+") and path is not None:
-            added.append((path, number, line[1:]))
-            number += 1
-    untracked = [name for name in _git(repo, "ls-files", "--others", "--exclude-standard", "-z").split("\0") if name]
-    for name in sorted(binary) + untracked:
+    """(place prefix, kind, path, line number, text) of everything the branch adds over the merge base: every
+    commit since it, then the working tree beyond HEAD, tracked or not."""
+    places = []
+    for line in _git(repo, "rev-list", "--reverse", "--topo-order", "--parents", "%s..HEAD" % merge_base).split("\n"):
+        if line.strip():
+            commit, *parents = line.split()
+            places.extend(_commit_places(repo, commit, parents))
+    for status, path in _changed(repo, "HEAD"):
+        if status == "A":
+            places.append(("working tree", "path", path, None, path))
+        for number, text in _file_added(repo, "HEAD", None, path):
+            places.append(("working tree", "line", path, number, text))
+    for path in [name for name in _git(repo, "ls-files", "--others", "--exclude-standard", "-z").split("\0") if name]:
+        places.append(("working tree", "path", path, None, path))
         try:
-            with open(os.path.join(repo, name), "rb") as handle:
+            with open(os.path.join(repo, path), "rb") as handle:
                 data = handle.read()
         except OSError:
             continue
-        text = data.decode("latin-1") if name in binary or b"\0" in data else data.decode("utf-8", "replace")
-        for index, line in enumerate(text.splitlines(), 1):
-            added.append((name, index, line))
-    return added
+        for number, text in _text_lines(data, False):
+            places.append(("working tree", "line", path, number, text))
+    return places
+
+
+def safe(text, tokens):
+    """``text`` with every token of the reference in it left out, whatever its context."""
+    values = sorted(tokens.runs | tokens.experiments | tokens.beams | tokens.hashes, key=len, reverse=True)
+    for value in values:
+        text = re.sub(re.escape(value), "\u2026", text, flags=re.IGNORECASE)
+    return text
 
 
 def _base_holds(repo, merge_base, kind, token, cache):
     """Whether the base tree holds ``token`` in the context of ``kind``."""
     key = (kind, token)
     if key not in cache:
-        cache[key] = False
+        cache[key] = any(found == key for path in _git(repo, "ls-tree", "-r", "--name-only", "-z", merge_base).split(
+            "\0") if token.lower() in path.lower() for found in find(path, _only(kind, token)))
+        if cache[key]:
+            return True
         names = _git(repo, "grep", "-I", "-i", "-F", "-l", "-e", token, merge_base, "--", check=False).splitlines()
         for name in names:
             path = name.split(":", 1)[1] if ":" in name else name
@@ -221,11 +312,14 @@ def _only(kind, token):
 
 
 def scan(repo, base, tokens):
-    """Every finding of what the current branch of ``repo`` adds over ``base`` (a ref)."""
+    """Every finding of what the current branch of ``repo`` adds over ``base`` (a ref). Raises Unattributable."""
     merge_base = _git(repo, "merge-base", "HEAD", base).strip()
     places = []
-    for path, number, text in _added(repo, merge_base):
-        places.append(("%s:%d" % (path, number), text))
+    for prefix, kind, path, number, text in _added(repo, merge_base):
+        shown = safe(path, tokens)
+        places.append(("%s path %s" % (prefix, shown) if kind == "path" else
+                       "%s %s:%d" % (prefix, shown, number) if prefix != "working tree" else "%s:%d" % (shown, number),
+                       text))
     for block in _git(repo, "log", "--format=%H%x00%B%x01", "%s..HEAD" % merge_base).split("\x01"):
         if "\x00" not in block:
             continue
@@ -242,5 +336,5 @@ def scan(repo, base, tokens):
 
 
 def report(findings):
-    """The findings as lines of text: place and class only."""
+    """The findings as lines of text: place and class only (a place shows no token: scan leaves them out)."""
     return "\n".join("%s: %s" % (finding.place, finding.kind) for finding in findings)
