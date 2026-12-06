@@ -95,11 +95,12 @@ def isolated_git(monkeypatch):
 
 
 def test_listing_needs_no_display():
-    """T3 (B4): with no Qt platform, display or Wayland display set, the test listing exits 0 and lists tests."""
+    """T3 (B4): with no Qt platform, display or Wayland display set, and the virtual-display plug-in off, the test
+    listing exits 0 and lists tests."""
     env = {name: value for name, value in os.environ.items()
            if name not in ("QT_QPA_PLATFORM", "DISPLAY", "WAYLAND_DISPLAY")}
-    result = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"],
-                            cwd=REPO, env=env, capture_output=True, text=True, timeout=80)
+    result = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider",
+                             "-p", "no:xvfb"], cwd=REPO, env=env, capture_output=True, text=True, timeout=80)
     assert result.returncode == 0, (result.returncode, result.stdout[-1000:], result.stderr[-1000:])
     assert "tests/gate_test.py::test_listing_needs_no_display" in result.stdout
 
@@ -271,12 +272,11 @@ def test_no_verdict_when_releases_differ(tmp_path):
 def test_gate_prints_its_facts_and_leg_times(tmp_path):
     """T8 (B2): the four facts, the copy's check against upstream, and both environments' interpreter, numpy and
     OpenBLAS, in order; a wall time on each leg's line; an unreadable upstream tip is printed as such and the legs
-    still run. The made-up tree has no copy, so the library's commit is the lock's and the check says so."""
+    still run. The made-up tree has no copy, so the library's commit is the lock's and the check says so. This
+    environment's OpenBLAS is expected to be the one pixi.lock names, not what the function under test says."""
     import platform
 
     import numpy
-
-    from gate import runner
 
     url, tip = _upstream(tmp_path)
     legs = _legs(tmp_path / "legs", ("first", 10, "pass"), ("second", 20, "fail"))
@@ -289,8 +289,11 @@ def test_gate_prints_its_facts_and_leg_times(tmp_path):
     assert lines[1].endswith("3.1.0") and lines[2].endswith("3.1.0")
     assert lines[3].endswith("a" * 40) and lines[4].endswith(tip)
     assert "no copy" in lines[5], text
+    with open(os.path.join(REPO, "pixi.lock"), encoding="utf-8") as handle:
+        locked = re.findall(r"/libopenblas-(\d+(?:\.\d+)+)-", handle.read())
+    assert len(set(locked)) == 1, locked
     assert lines[6].endswith("python %s, numpy %s, openblas %s" % (platform.python_version(), numpy.__version__,
-                                                                    runner.openblas_version()))
+                                                                    locked[0]))
     assert lines[7].endswith("python 3.11.7, numpy 1.26.9, openblas 0.3.99")
     for name in ("first", "second"):
         assert re.search(r"\(\d+\.\d s\)", _leg_line(text, name)), text
@@ -1083,3 +1086,65 @@ def test_leak_scan_reads_every_commit(tmp_path, isolated_git):
     assert any(place.startswith("commit %s note.txt:1" % added[:12]) for place in places), places
     assert any(place.startswith("commit %s evil.txt:1" % evil[:12]) for place in places), places
     assert not any("base-later.txt" in place for place in places), places
+
+
+# ------------------------------------------------------------------------------------------------ v2 item 7 pins
+def _project(tmp_path, filters, test_body):
+    """A made-up project: a pyproject with the given warning filters and one test."""
+    project = tmp_path / "made-up-project"
+    project.mkdir(parents=True)
+    (project / "pyproject.toml").write_text("[tool.pytest.ini_options]\nfilterwarnings = %r\n" % (list(filters),))
+    (project / "test_made_up.py").write_text("def test_made_up():\n    %s\n" % test_body)
+    return str(project)
+
+
+def _suite_leg():
+    from gate import runner
+
+    return [leg for leg in runner.discover(os.path.join(REPO, "gate", "legs")) if leg.NAME == "suite"][0]
+
+
+def test_suite_leg_fails_on_a_failing_suite(tmp_path):
+    """T30 (B1(c), B2; item 7a): the suite leg on a made-up project whose one test fails does not pass; on one whose
+    test passes it does."""
+    from gate import runner
+
+    status, _seconds, text = runner.run_leg(_suite_leg(), runner.Context(repo=_project(tmp_path, ["error"],
+                                                                                         "assert False")))
+    assert status == runner.FAIL, text
+    status, _seconds, text = runner.run_leg(_suite_leg(), runner.Context(repo=_project(tmp_path / "b", ["error"],
+                                                                                         "assert True")))
+    assert status == runner.PASS, text
+
+
+def test_suite_leg_requires_warnings_as_errors(tmp_path):
+    """T31 (B1(c); item 7b): the suite leg on a made-up project whose first warning filter is not `error` does not
+    pass, though its test passes."""
+    from gate import runner
+
+    project = _project(tmp_path, ["ignore::DeprecationWarning", "error"], "assert True")
+    status, _seconds, text = runner.run_leg(_suite_leg(), runner.Context(repo=project))
+    assert status == runner.FAIL and "warnings" in text, text
+
+
+def test_gate_fails_on_a_differing_copy_and_without_the_facility_interpreter(tmp_path):
+    """T33 (B1, B2, D-3; item 7d): a gate run whose copy differs from upstream, and one with no facility interpreter,
+    each exits non-zero and says why, though every leg passes."""
+    from gate import runner
+
+    url, commit, files = _made_up_copy(tmp_path)
+    ctx = _context(tmp_path / "copy")
+    module = os.path.join(ctx.repo, "quicknxs", "liqref_engine", "__init__.py")
+    os.makedirs(os.path.dirname(module))
+    with open(module, "w") as handle:
+        handle.write("UPSTREAM = %r\nCOMMIT = %r\nFILES = %r\n" % (url, commit, dict(files, LICENSE=("LICENSE",
+                                                                                                    "0" * 40))))
+    _git(ctx.repo, "add", "-A")
+    _git(ctx.repo, "commit", "-q", "-m", "made up copy")
+    status, text = _run_gate(ctx, _legs(tmp_path / "copy" / "legs", ("first", 10, "pass")))
+    assert status == runner.EXIT_FAIL and "DIFFERS" in text and "copy against upstream" in text.splitlines()[-1], text
+    ctx = _context(tmp_path / "facility")
+    ctx.facility_python = None
+    status, text = _run_gate(ctx, _legs(tmp_path / "facility" / "legs", ("first", 10, "pass")))
+    assert status == runner.EXIT_FAIL and "QUICKNXS_LIQREF_FACILITY_PYTHON is not set" in text, text
+    assert "facility release" in text.splitlines()[-1], text
