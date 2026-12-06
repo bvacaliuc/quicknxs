@@ -12,7 +12,9 @@ identical where the arrays are the library's to the last bit and equal to nine d
 
 The leg uses K1's rows machinery as it is (``gate/rows.py``): its preconditions, the reference's self-check, the
 scratch directory, the spawned workers under the reference build's run conditions, the bound on a row and the
-decision on a host fault. A failure names the manifest row and the curve, never an experiment, a sequence or a run.
+decision on a host fault. A failure names the manifest row and the curve (K1's comparison), or the row and what the
+reduction left (this module); what a row raised is told by the machinery, which leaves out every number of four digits
+or more and every experiment.
 
 A row also fails, naming the row, if its reduction left a figure open, left a file in the row's directory (before the
 files for the comparison are written), in the direct-beam directory or in the working directory, or let anything

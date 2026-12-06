@@ -11,7 +11,8 @@ settings under the names of the library's configuration, the experiment, the dir
 directory of the direct-beam files. A recipe without runs, without either directory, or with a setting the
 configuration does not have, is refused before the library is called. The adapter sets the runs, the experiment, the
 plotting switch and all four path settings on every call (``OWNED``); a recipe's settings may give one of them only
-the value the adapter sets (the two output paths: none), and the configuration's path properties not at all. The two
+the value the adapter sets (the two output paths: none), and the configuration's five path properties not at all
+(T3 gives each). The two
 output paths point into a scratch directory of the adapter's own, which is removed when the call returns.
 
 B3. The library's class is called with the runs as given, nothing saved and nothing plotted
@@ -27,10 +28,10 @@ the order the library gave them); the settings as the library left them; the lib
 commit; and what the library printed. Arrays are copies; no part of a result is of a type the library defines.
 
 B6. What the library prints through Python's standard output during a call is kept in the result and does not reach
-the caller's (while a call runs, what any thread of the process prints there is taken too: the standard output is the
-process's). The figures pyplot holds after a call are the ones it held before: any figure the call left is closed.
-The scratch directory is removed. What a compiled library writes to the process's output by itself is not caught and
-is not claimed.
+the caller's (while a call runs, what another thread of the process prints there is taken too, as the standard
+output is the process's: inferred, not run). The figures pyplot holds after a call are the ones it held before: any
+figure the call left is closed. The scratch directory is removed. What a compiled library writes to the process's
+output by itself is not caught and is not claimed.
 
 B7. One call at a time: a call that arrives in the same process while another is running waits for it.
 

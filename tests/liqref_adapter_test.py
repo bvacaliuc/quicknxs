@@ -154,8 +154,9 @@ home = os.environ["HOME"]
 before = sorted(os.listdir(home)), sorted(os.listdir("."))
 import quicknxs.liqref.adapter as adapter
 after = sorted(os.listdir(home)), sorted(os.listdir("."))
-banned = sorted(m for m in sys.modules if m.split(".")[0] in ("PyQt5", "PyQt6", "PySide2", "PySide6", "mantid")
-                or m == "quicknxs.config" or m.startswith("quicknxs.config."))
+banned = sorted(m for m in sys.modules if m.split(".")[0] in ("PyQt5", "PyQt6", "PySide2", "PySide6", "mantid",
+                                                             "lr_reduction")
+                or m in ("quicknxs.config", "matplotlib.pyplot") or m.startswith("quicknxs.config."))
 print("files", before == after, after)
 print("banned", banned)
 adapter._library()
@@ -167,7 +168,8 @@ print("second", second, "lr_reduction.nr_reduction_calc" in sys.modules)
 @pytest.mark.timeout(120)
 def test_import_is_clean(tmp_path):
     """T2 (B1): in a child process whose home and working directory are a scratch directory, importing the adapter
-    creates no file there and leaves Qt, quicknxs.config and mantid out of the loaded modules; once the adapter has
+    creates no file there and leaves Qt, quicknxs.config, mantid, the library and pyplot out of the loaded modules;
+    once the adapter has
     loaded the library, no module of it is loaded under a second name (the copy's package path)."""
     home = tmp_path / "home"
     home.mkdir()
@@ -194,11 +196,17 @@ def test_refused_recipes(adapter, recipe):
              dict(settings=dict(recipe.settings, _Spath_override="/made/up/out")),
              dict(settings=dict(recipe.settings, _BINpath_override="/made/up/out")),
              dict(settings=dict(recipe.settings, Spath="/made/up/out")),
+             dict(settings=dict(recipe.settings, BINpath="/made/up/out")),
+             dict(settings=dict(recipe.settings, NEXUSpathRB=recipe.raw_directory)),
+             dict(settings=dict(recipe.settings, DBpath=recipe.direct_beam_directory)),
+             dict(settings=dict(recipe.settings, base_path="/made/up")),
              dict(settings=dict(recipe.settings, RBnum=list(reversed(RUNS)))),
              dict(settings=dict(recipe.settings, experiment_id="IPTS-97562")),
              dict(settings=dict(recipe.settings, plotON=True))]
     says = ["runs", "raw", "raw", "direct-beam", "made_up_setting", "_NEXUSpathRB_override", "_DBpath_override",
-            "_Spath_override", "_BINpath_override", "Spath, a path setting", "RBnum", "experiment_id", "plotON"]
+            "_Spath_override", "_BINpath_override", "Spath, a path setting", "BINpath, a path setting",
+            "NEXUSpathRB, a path setting", "DBpath, a path setting", "base_path, a path setting", "RBnum",
+            "experiment_id", "plotON"]
     for change, word in zip(cases, says):
         bad = copy.deepcopy(recipe)
         for name, value in change.items():
