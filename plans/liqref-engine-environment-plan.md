@@ -19,7 +19,9 @@ What needs more is in the campaign's ledger, named here by file.
 
 1. `pyproject.toml` and `pixi.lock`: the library enters the environment in the form section 3 decides (B1);
    the version constraints of the environment's other dependencies, where the solve needs them changed (B1);
-   `versioningit` enters it (B7) and `orsopy` (B12); the tasks `gate` and `liqref-reference` (B2, B6).
+   `versioningit` enters it (B7) and `orsopy` (B12); the tasks `gate` and `liqref-reference` (B2, B6). In
+   the copy form also: the lint's exclusion of the copied files and, where a copied file raises a warning
+   when it is imported, one entry of the suite's warning filter that names that module (B1).
 2. `.gitignore`: what pixi creates under `.pixi/` (B8).
 3. `tests/__init__.py`: the offscreen platform is chosen before any test module is imported (B4).
 4. New `gate/`: the gate's entry, its legs `suite`, `ground-truth` and `reference-leak`, the MAGREF baseline
@@ -32,11 +34,12 @@ What needs more is in the campaign's ledger, named here by file.
 
 - Mantid, in any form and by any way in (B11).
 - Every file under `quicknxs/` in the source form of B1. In the copy form only new files under
-  `quicknxs/liqref_engine/`, copied and not edited. No existing file of the package changes in either form.
+  `quicknxs/liqref_engine/`: the copy, which is not edited, and one module of the subject's own that makes
+  it importable. No existing file of the package changes in either form.
 - The adapter and any LIQREF reduction through the program's own code (K2); the MAGREF leg of the gate (K3);
   the gate's legs for ORSO and for runs before 2024 (K15, K16).
-- The repository's CI workflow. If the chosen form cannot be installed by the workflow as it is, that is a
-  finding and a STOP, not an edit (section 5, row 9).
+- The repository's CI workflow. A form the workflow cannot install as it is fails criterion (a), and the
+  next form is tried; the workflow is not edited (section 5, rows 9 and 17).
 - `quicknxs_v1.egg-info/PKG-INFO`: the install rewrites its version line; it is restored, never committed.
 - Any change to the library, and any file of the campaign's reference.
 
@@ -70,6 +73,7 @@ that the protocol's own tags break, and an untracked link under `.pixi/` that `g
 | V12 | The repository's CI runs `pixi run ruff check quicknxs/` and `pixi run pytest --cov=quicknxs --cov-report=xml` on every push to `feature/**`, with `QT_QPA_PLATFORM=offscreen` and no facility data. It does not run on `triage/**` or `analysis/**` | `git show fbd8672:.github/workflows/ci.yml` |
 | V13 | The base already names real experiments in 35 files (`git grep -l -E 'IPTS-[0-9]' fbd8672`). They are the maintainer's and stay | the command |
 | V14 | The tree of `quicknxs/` at the base is `e8b71c9abf0c675ebc3bab3feedfb8b8e4a9878f` | `git rev-parse fbd8672:quicknxs` |
+| V15 | The nine modules import each other under the library's own name (`import lr_reduction.nr_tools as tools` and the like) and import nothing else of the library; the only file they read from the package is `settings.json`. The library's licence is the GNU General Public License, version 3; the subject carries no licence file. The library's repository has one submodule, of test data, hosted where the repository's CI cannot read it, and a git dependency on the library fetches that submodule at install | the import lines of each module at `bb0b41e`; `nr_tools.py:577-581`; the library's `LICENSE` and `.gitmodules`; `git ls-tree fbd8672`; the ledger's `plans/liqref-engine-environment-ci-install-decision-request.md` |
 
 Not established here, and the first thing this work item finds out: whether any form of B1 resolves, installs
 and reproduces the reference's numbers.
@@ -78,8 +82,8 @@ and reproduces the reference's numbers.
 
 | # | Behaviour |
 |---|---|
-| B1 | **The library's form is decided by trying, in this order, and the first form that meets every criterion is taken.** *The source form*: `lr_reduction` as a git dependency of the environment at the full commit id of upstream `exp`'s tip on the day of the build, with `sympy` beside it. *The copy form*, which is the simple form of the work document: the modules of V5 and `settings.json` copied unchanged into `quicknxs/liqref_engine/`, with a test that every copied file equals its source at the commit named in one constant. **The library's conda package is not a form**: it brings Mantid, which stays out of this effort (B11). **Versions are not fixed.** The environment starts from the subject's lock. Where the solve needs it, the version constraints of the other dependencies are changed. Where criterion (c) or (d) fails with the versions the solve gave, versions are moved toward those of the facility's new-workflow environment, which the gate prints: numpy and scipy to its minor versions first, the interpreter second. Each change is written in the document with the criterion that asked for it. **Criteria, each observed and recorded:** (a) `pixi install --locked` exits 0 from an empty cache with a pixi below 0.68, and the lock stays format 6; (b) the modules of V5 import in the environment; (c) the existing suite passes with warnings as errors and lists no fewer tests than the base; (d) the `ground-truth` leg passes on every row of the reference's manifest (B3); (e) the two MAGREF baselines of B5 are compared and every difference is reported. A form that fails a criterion is recorded with the command and its output, and the next is tried. A form that was not tried is written as not tried. If neither form meets the criteria, the work stops with a decision request and what was observed. |
-| B2 | **`pixi run gate` is one command with no argument.** It prints first, one per line: the release installed in the facility's new-workflow environment; the release the expected numbers were built under; the commit of the library the lock names; the tip of upstream `exp`; then the interpreter and the numpy of this environment and of the facility's. Its legs are the files of `gate/legs/`: it runs every leg it finds there, in the order each declares, and prints for each its name, its verdict and its wall time. A later work item adds a leg by adding a file and changes no existing one. It exits 0 only if every leg passed. **A leg that cannot run is a failure and says why**; it is never printed as passed or as skipped. If the installed release is not the one the expected numbers were built under, the gate gives no verdict: it exits non-zero and says that the expected numbers are to be rebuilt. If the tip of `exp` cannot be read, that line says so and the legs still run. |
+| B1 | **The library's form is decided by trying, in this order, and the first form that meets every criterion is taken.** *The source form*: `lr_reduction` as a git dependency of the environment at the full commit id of upstream `exp`'s tip on the day of the build, with `sympy` beside it. *The copy form*, which is the simple form of the work document: the library's `__init__.py`, the nine modules of V5, `settings.json` and the library's licence file, byte for byte as they are at the commit named in one constant, under `quicknxs/liqref_engine/lr_reduction/`, with a notice of their origin beside them. The modules name each other as `lr_reduction` (V15), so `quicknxs.liqref_engine`, when imported, makes the copy importable under that name; if a `lr_reduction` from another place is already loaded in the process, it raises an error that names both places. A test that needs no network holds every copied file to the git blob id recorded for it; the gate's first lines hold the recorded ids to upstream at that commit and say so if upstream cannot be read. The copied files are held to their source and not to the subject's style: they are excluded from the lint, and a warning one of them raises on import gets one entry in the suite's warning filter that names that module, never a broader one. **The library's conda package is not a form**: it brings Mantid, which stays out of this effort (B11). **Versions are not fixed.** The environment starts from the subject's lock. Where the solve needs it, the version constraints of the other dependencies are changed. Where criterion (c) or (d) fails with the versions the solve gave, versions are moved toward those of the facility's new-workflow environment, which the gate prints: numpy and scipy to its minor versions first, the interpreter second. Each change is written in the document with the criterion that asked for it. **Criteria, each observed and recorded:** (a) `pixi install --locked` exits 0 from an empty cache with a pixi below 0.68 on an analysis node, the lock stays format 6, and the repository's CI installs the same lock; (b) the modules of V5 import in the environment; (c) the existing suite passes with warnings as errors and lists no fewer tests than the base; (d) the `ground-truth` leg passes on every row of the reference's manifest (B3); (e) the two MAGREF baselines of B5 are compared and every difference is reported. A form that fails a criterion is recorded with the command and its output, and the next is tried. A form that was not tried is written as not tried. If neither form meets the criteria, the work stops with a decision request and what was observed. |
+| B2 | **`pixi run gate` is one command with no argument.** It prints first, one per line: the release installed in the facility's new-workflow environment; the release the expected numbers were built under; the commit of the library the environment holds (the lock's, or in the copy form the constant's); the tip of upstream `exp`; then the interpreter and the numpy of this environment and of the facility's. Its legs are the files of `gate/legs/`: it runs every leg it finds there, in the order each declares, and prints for each its name, its verdict and its wall time. A later work item adds a leg by adding a file and changes no existing one. It exits 0 only if every leg passed. **A leg that cannot run is a failure and says why**; it is never printed as passed or as skipped. If the installed release is not the one the expected numbers were built under, the gate gives no verdict: it exits non-zero and says that the expected numbers are to be rebuilt. If the tip of `exp` cannot be read, that line says so and the legs still run. |
 | B3 | **The `ground-truth` leg holds the environment to the reference.** For every row of the manifest it reduces the row's recipe through `reduce_from_file` in this environment, into a scratch directory outside the repository and outside `/SNS`, with every path setting explicit and the direct-beam files taken from the copies the seat's cache verified. It compares the data block of the combined file and of each angle's file with the recipe's hash at nine significant digits, by the reference's rule (comment and blank lines left out; each value written as `%.9e`). Identical and equal to nine digits pass. Anything else fails and names the manifest row and which file, never an experiment, a sequence or a run. Before it compares, the leg hashes a made-up file with its own function and with the reference's script and fails if the two differ. This leg calls the library and stays as it is: when the program's own LIQREF path exists, that path gets a leg of its own, so that a difference shows whether the environment or the program made it. Library output on standard output is not printed; figures are closed. |
 | B4 | **Tests need no display and draw on none.** With `QT_QPA_PLATFORM`, `DISPLAY` and `WAYLAND_DISPLAY` unset, `pixi run test --collect-only -q` lists the tests and exits 0. A value of `QT_QPA_PLATFORM` that is set is respected. |
 | B5 | **The MAGREF baseline is recorded twice, outside the repository.** A recorder reduces and exports, without a display, the sets `magref-specular` and `magref-declared-correct` of the reference's list of test runs and the three sample files under `tests/`, and writes every output into a directory under the seat's cache with a record of the commit, the tree of `quicknxs/`, the lock file's hash, the host and the date. Record 1: at `fbd8672` in the base's locked environment. Record 2: in the chosen environment, with the tree of `quicknxs/` still the one of V14. A comparison of two records leaves out the two header lines of V11 and nothing else, and lists every other difference by file and line. Recording the same thing twice in one environment gives no difference; that is shown before either record is trusted. No output and no hash of an output enters the repository; the two records' file lists and the comparison go to the ledger. |
@@ -115,7 +119,7 @@ and reproduces the reference's numbers.
 | 6 | the installed release differs from the one the expected numbers were built under | edge | no verdict; the gate says to rebuild | B2; T7 |
 | 7 | the reference, the cache or the mount is missing on a seat's machine | common | the leg fails and says which; never a pass, never a skip | B2; T6 |
 | 8 | the mount gives an input or output error during a leg | common on the analysis cluster | host error, no verdict on the subject; the seat records the event and runs once more | B10; T14 |
-| 9 | the repository's CI cannot install the chosen form | edge | STOP with the workflow's log; the workflow is not edited | Declared scope |
+| 9 | the repository's CI cannot install the chosen form | edge | the form fails criterion (a): recorded with the workflow's log, and the next form is tried. If the copy form cannot be installed there either, STOP with a decision request. The workflow is not edited | B1(a); Declared scope |
 | 10 | a direct-beam file of the reference was regenerated in place on the mount | edge | the leg uses the seat's verified copy; it never reads the mount's copy | B3; T4 |
 | 11 | a test or fixture of this branch names a real run | pathological | the `reference-leak` leg fails; the branch is not tagged | B9; T9 to T11 |
 | 12 | a later release of the library imports Mantid in the chain of V5 | edge | T2 fails on the bump; the bump is not taken, and the form is decided again by a work item of its own, without Mantid | T2, T19 |
@@ -123,6 +127,7 @@ and reproduces the reference's numbers.
 | 14 | two gates of one account on one node | edge | not this work item's to prevent; one gate at a time per node is the seats' rule | — |
 | 15 | a dependency added later pulls Mantid in | pathological | T19 fails; the dependency is not taken | B11; T19 |
 | 16 | the suite or the `ground-truth` leg fails with the versions the solve gave | common | versions are moved toward the facility's, numpy and scipy first, then the interpreter; each step written down; no test is loosened | B1 |
+| 17 | **observed 2026-12-06:** the source form meets every criterion on the analysis node, and the repository's CI cannot install it, because the library's test-data submodule cannot be read from there (V15) | observed | the source form is recorded as failed on criterion (a) and the copy form is taken. The source form returns by one dependency line when the library's build no longer needs that submodule; asking the library's maintainers for that is the maintainer's to route | B1(a); T22, T23 |
 
 ## 6. Red-Green seed
 
@@ -135,7 +140,10 @@ Order of work, one commit or more per step, RED before GREEN where a test can be
 1. **Record 1 of the MAGREF baseline** at `fbd8672`, before anything else is changed. The recorder is written
    on the branch and run against a checkout of the base; its record goes to the ledger.
 2. **The environment.** The source form first. The commit that changes `pyproject.toml` and `pixi.lock` changes
-   nothing else. T1, T2, T19 and T20 pin it. Then Record 2 and the comparison (B5).
+   nothing else. T1, T2, T19 and T20 pin it. Then Record 2 and the comparison (B5). Where the copy form follows
+   the source form on the same branch: the source dependency leaves in the commit that brings the copy, T22
+   and T23 come with it, Record 2 is taken again, and every pin of section 7 that names the library is observed
+   again.
 3. **The bootstrap pins**: T3 (B4), T16 and T17 (B7), T18 (B8).
 4. **The gate**: the entry and its aggregation (T5 to T8, T15, T21), the `ground-truth` leg (T4, then its run on
    the facility), the `reference-leak` leg (T9 to T11), the set-up helper (T13).
@@ -143,7 +151,7 @@ Order of work, one commit or more per step, RED before GREEN where a test can be
 
 | Test (in `tests/gate_test.py` unless said) | Pins |
 |---|---|
-| T1 `test_library_modules_import` | B1(b): the modules of V5 import; the library reports a version string |
+| T1 `test_library_modules_import` | B1(b): the modules of V5 import under the library's own name; the commit of the library is reported (in the copy form, the constant); the library's own reader finds its `settings.json` |
 | T2 `test_library_import_loads_no_mantid` | B11: in a fresh interpreter, after importing the modules of V5, `mantid` is not among the loaded modules |
 | T3 `test_listing_needs_no_display` | B4: a child process with the three variables unset lists the tests and exits 0 |
 | T4 `test_nine_digit_comparison` | B3: on made-up files, identical passes; a change in the twelfth significant digit passes as equal to nine digits; a change in the ninth fails and names the row and the file; a missing file fails; a self-check that disagrees with a made-up second hash function fails the leg |
@@ -164,6 +172,8 @@ Order of work, one commit or more per step, RED before GREEN where a test can be
 | T19 `test_environment_has_no_mantid` | B11: the environment finds no module `mantid`; the lock file names no `mantid` package |
 | T20 `test_orsopy_is_in_the_environment` | B12: `orsopy` imports and reports a version |
 | T21 `test_gate_runs_the_legs_it_finds` | B2: the three legs of this work item are found, in their order; a made-up leg file added to a scratch copy of `gate/legs/` is run with no other file changed; a leg file that does not load is a failure of the gate, not a leg left out |
+| T22 `test_copied_files_equal_their_source` (copy form) | B1: every copied file has the git blob id recorded for it at the commit the constant names; no file is in the copy that has no recorded id, and none is missing |
+| T23 `test_the_copy_is_what_lr_reduction_means` (copy form) | B1: in a child process, after `quicknxs.liqref_engine` is imported, `lr_reduction` is the copy; with a made-up `lr_reduction` from another place already loaded, the import raises and names both places |
 
 Tests that start a child process give it a timeout below the suite's 90 seconds. No test of the suite reads
 the facility mount or the reference: the repository's CI has neither. What needs them is a leg of the gate.
@@ -196,6 +206,8 @@ finding. The frame is enumerated first: every helper this branch introduces, one
 | M18 | B11 | T19 | a made-up `mantid` module put on the child's path; a made-up lock text that names a `mantid` package given to the check | T19, both ways |
 | M19 | B12 | T20 | `orsopy` removed from the environment | T20 |
 | M20 | B2 | T21 | the list of legs written into the entry instead of found; a leg file that does not load passed over | T21, both ways |
+| M21 | B1 (copy form) | T22 | one byte of a copied file changed; a file added to the copy; a file removed | T22, each |
+| M22 | B1 (copy form) | T23 | the check for another `lr_reduction` removed | T23 |
 
 Shown on the facility, by the Developer and again by the Integrator, and written with the verdict: the
 `ground-truth` leg fails on a deliberately broken input (one expected hash of a copy of the reference in a
@@ -212,7 +224,8 @@ scratch directory changed; the leg names that row), and passes on the reference 
    observed output, each form not tried as not tried, and the commit of the library. Every sentence in it of
    the kind "doing X causes Y" or "cannot" is checked by the command that would falsify it, with the
    observation beside it, or is marked as inferred. The same holds for comments and commit bodies.
-3. The repository's CI is green on the pushed branch: `lint` and `test`, with the new lock.
+3. The repository's CI on the pushed branch: `test` passes with the new lock; `lint` reports the two lines it
+   reports at the base (the ledger's `todo-subject-base-lint-red.md`) and nothing more.
 4. `git diff --stat fbd8672..HEAD -- quicknxs/` is empty in the source form; in the copy form it lists only
    added files under `quicknxs/liqref_engine/`.
 5. The ledger holds the two MAGREF records' file lists and their comparison; the pull request's body gives
@@ -220,13 +233,17 @@ scratch directory changed; the leg names that row), and passes on the reference 
    named in the pull request.
 6. Every row of section 7 has its observed result in a commit body; the mutation ledger lists the frame and
    every change that has no row.
-7. `pixi run ruff check quicknxs/ gate/ tests/gate_test.py` is clean with the repository's configuration.
+7. `pixi run ruff check quicknxs/ gate/ tests/gate_test.py` reports nothing but the base's two lines, with the
+   repository's configuration; in the copy form that configuration excludes the copied files and nothing else.
 8. `git status --short` after an install and a gate run lists nothing under `.pixi/` and nothing of the
    reference or the cache; `pixi.lock` is unchanged by the run; the lock's record of the package itself is
    editable.
 9. Nothing of the reference is in the diff, the commit messages, the branch name or the pull request's text.
 10. The lock file names no `mantid` package and names `orsopy`, and the document lists every version
     constraint that was changed, with the criterion that asked for it.
+11. In the copy form the pull request's body says that the copied files are the library's, under the library's
+    licence, which is copied with them, and that the subject carries no licence file of its own: whether the
+    two fit is the maintainer's to confirm before the merge.
 
 ## 9. Learnings relied on
 
@@ -245,6 +262,10 @@ protocol's tags unless it matches release tags only.
   commit id, and the reference gate guards it. Mantid stays out of this effort, so the conda package is not a
   fallback. The versions of the environment's other dependencies are free to change where the solve needs
   it; what a change does to MAGREF is what B5 shows. `orsopy` does not arrive with Mantid, so it is named here (B12).
+  **Outcome, 2026-12-06:** the source form met every criterion on the analysis node and could not be installed
+  by the repository's CI (row 17), so the copy form is taken, as the backlog's row has it ("as source at one
+  commit of `exp`, else the copy"). The first version of row 9 said to stop there; it should have said to
+  try the next form, and does now.
 - **D-2 — the library is taken at the tip of `exp`, `bb0b41e` on the day this was written, not at
   `6454b75`.** The campaign follows the tip of `exp` and what is deployed. The commit id is read again on the
   day of the build and written in the document; if the tip has moved, the newer tip is taken and criterion
@@ -267,6 +288,14 @@ protocol's tags unless it matches release tags only.
   in the campaign's ledger and named in the draft request (the backlog's rule, by the maintainer's decision of
   2026-12-05). Until that point MAGREF is not changed: this work item edits no existing file of the package,
   and the two records show what the environment did.
+- **D-8 — the lint at the base.** The repository's lint reports two lines of `quicknxs/qreduce.py` at the
+  base, before any work of this campaign. This work item edits no existing file of the package, so its
+  criterion is that it adds no finding (acceptance 3 and 7). Who mends the two lines is not this work
+  item's to say.
+- **D-9 — the copy keeps the library's name and the library's licence.** The modules are not rewritten to
+  import each other differently: a copy that is not byte for byte its source cannot be held to it. The
+  library's licence file travels with the copy; the question of the subject's own licence is the
+  maintainer's (acceptance 11).
 
 ## Clause, test, mutation (the table the gate audits)
 
@@ -274,6 +303,7 @@ protocol's tags unless it matches release tags only.
 |---|---|---|---|
 | the form is decided by trial and written | B1 | acceptance 2; T1 | M1 |
 | Mantid stays out | B11 | T2, T19; acceptance 10 | M2, M18 |
+| the copy equals its source and answers to the library's name (copy form) | B1 | T22, T23; the gate's first lines | M21, M22 |
 | the lock installs locked, format 6 | B1(a) | the install's exit and the lock's first line, recorded; acceptance 3 | the commit id changed in `pyproject.toml` alone: `pixi install --locked` exits non-zero (observed, recorded) |
 | the suite passes, warnings as errors | B1(c) | the `suite` leg | — (the existing suite) |
 | the environment reproduces the reference | B1(d), B3 | the `ground-truth` leg on the facility, with its self-check against the reference's script; T4 | M4, M5; the broken-input run |
@@ -311,3 +341,10 @@ protocol's tags unless it matches release tags only.
   marked by the maintainer, and the answers to the map's questions 1 to 3 are its defaults. One rule of the
   backlog is taken in: MAGREF and LIQREF at odds (row 5, acceptance 5, D-7). The base (`fbd8672`) and upstream
   `exp` (`bb0b41e`) were read again on the day and stand where section 2 has them.
+- **v1 amended at build — 2026-12-06 (A-13), on the Developer's decision request (D-6):** the repository's CI
+  cannot install the source form (row 17, V15), which this plan's row 9 answered with a stop where the backlog's
+  row gives the next form. Row 9 and criterion (a) now say so; the copy form is taken and is spelt out (where
+  the copy lives, how it answers to the library's name, how it is held to its source without a network, the
+  lint and the warning filter, the licence: B1, T22, T23, M21, M22, D-9, acceptance 11). The lint that is red
+  at the base is no longer asked of this work item beyond adding nothing to it (acceptance 3 and 7, D-8).
+  Still v1, attempt 1 of 3: nothing was gated.
