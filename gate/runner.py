@@ -14,7 +14,8 @@ The environment variables (no path of the facility's installation is written in 
 ``QUICKNXS_LIQREF_FACILITY_PYTHON`` the interpreter of the facility's new-workflow environment;
 ``QUICKNXS_LIQREF_REFERENCE`` the campaign reference as exported; ``QUICKNXS_LIQREF_CACHE`` the expected numbers
 rebuilt from it; ``QUICKNXS_LIQREF_BASE`` the branch a work item is compared with (else found, see ``find_base``);
-``QUICKNXS_GATE_JOBS`` how many reductions run at once (default 4).
+``QUICKNXS_GATE_JOBS`` how many reductions run at once (default 4); ``QUICKNXS_GATE_ROW_BOUND`` the seconds after
+which a row that has not ended is ended (default gate/rows.py's ROW_BOUND).
 """
 import errno
 import importlib.util
@@ -79,9 +80,10 @@ class Context(object):
     """What a leg may read. Every path is explicit."""
 
     def __init__(self, repo=REPO, reference=None, cache=None, data_root=DATA_ROOT, facility_python=None,
-                 upstream_url=UPSTREAM, base=None, jobs=4):
+                 upstream_url=UPSTREAM, base=None, jobs=4, row_bound=None):
         self.repo, self.reference, self.cache, self.data_root = repo, reference, cache, data_root
         self.facility_python, self.upstream_url, self.base, self.jobs = facility_python, upstream_url, base, jobs
+        self.row_bound = row_bound
 
     @classmethod
     def from_environment(cls):
@@ -90,19 +92,8 @@ class Context(object):
                    cache=env.get("QUICKNXS_LIQREF_CACHE") or None,
                    facility_python=env.get("QUICKNXS_LIQREF_FACILITY_PYTHON") or None,
                    base=env.get("QUICKNXS_LIQREF_BASE") or None,
-                   jobs=int(env.get("QUICKNXS_GATE_JOBS") or 4))
-
-
-def host_error(error, mount_root):
-    """The ``HostError`` an ``OSError`` stands for, or None: an input or output error on a path under the mount."""
-    path = getattr(error, "filename", None)
-    if not isinstance(error, OSError) or error.errno not in HOST_ERRNOS or not path:
-        return None
-    root = os.path.abspath(mount_root)
-    path = os.path.abspath(str(path))
-    if path != root and not path.startswith(root + os.sep):
-        return None
-    return HostError(os.path.dirname(path))
+                   jobs=int(env.get("QUICKNXS_GATE_JOBS") or 4),
+                   row_bound=float(env.get("QUICKNXS_GATE_ROW_BOUND")) if env.get("QUICKNXS_GATE_ROW_BOUND") else None)
 
 
 # ------------------------------------------------------------------------------------------------ discovery
@@ -285,7 +276,7 @@ def run_leg(leg, ctx):
     except CannotRun as reason:
         status, text, details = FAIL, "cannot run: %s" % reason, []
     except HostError as where:
-        status, text, details = HOST, "the facility mount failed under it, in %s" % where, []
+        status, text, details = HOST, str(where), []
     except Exception as error:  # noqa: BLE001 -- a leg that raises has failed, and says how
         status, text, details = FAIL, "raised %s: %s" % (type(error).__name__, str(error)[:300]), []
     if details:
