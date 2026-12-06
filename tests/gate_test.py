@@ -418,3 +418,114 @@ def test_leg_that_cannot_run_is_a_failure(tmp_path):
         status, _seconds, text = runner.run_leg(leg, runner.Context(**fields))
         assert status == runner.FAIL, (fields, text)
         assert named in text and "PASS" not in text, (fields, text)
+
+
+# ------------------------------------------------------------------------------------------------ the reference leak
+# Every token here is made up, and was checked not to occur in the campaign's reference.
+LEAK_EXPERIMENT, LEAK_BASE_EXPERIMENT = "97531", "97533"
+LEAK_RUNS, LEAK_BEAM_RUN = ("864201", "864202"), "864190"
+LEAK_BEAM, LEAK_ANGLE_BEAM = "DB_made_up_7in_A1.txt", "A2_DB.txt"
+LEAK_SHA1 = "ae2d6b1cccc2f27c58315e81d9efebfa13c005b9"
+LEAK_DATA, LEAK_NINE = "2ba181f84d6ebbc5", "1dea63ed63cabd36"
+LEAK_CASES = {  # class -> a line that holds one token of that class in its context, and nothing else of the reference
+    "experiment": "experiment = 'IPTS-%s'" % LEAK_EXPERIMENT,
+    "run (raw file name)": "path = 'REF_L_%s.nxs.h5'" % LEAK_RUNS[0],
+    "run (list of runs)": "values = [%s, 70707]" % LEAK_RUNS[1],
+    "run (run setting)": "run_number = %s" % LEAK_RUNS[0],
+    "direct-beam file name": "beam = '%s'" % LEAK_BEAM,
+    "hash (40 hex digits)": "digest = '%s'" % LEAK_SHA1,
+    "hash (16 hex digits)": "digest = '%s'" % LEAK_NINE,
+    "hash (12 hex digits)": "digest = '%s'" % LEAK_SHA1[:12],
+}
+
+
+def _leak_reference(tmp_path):
+    """A made-up reference with the three files the rule reads: the manifest, one recipe, the list of test runs."""
+    import json
+
+    reference = tmp_path / "leak-reference"
+    recipes = reference / "reference" / "recipes" / ("IPTS-" + LEAK_EXPERIMENT)
+    recipes.mkdir(parents=True)
+    recipe = {"ipts": "IPTS-" + LEAK_EXPERIMENT, "sequence": LEAK_RUNS[0], "runs": [int(run) for run in LEAK_RUNS],
+              "direct_beam": [{"name": LEAK_BEAM, "sha1": LEAK_SHA1, "db_runs": [int(LEAK_BEAM_RUN)]},
+                              {"name": LEAK_ANGLE_BEAM, "sha1": LEAK_SHA1, "db_runs": [int(LEAK_BEAM_RUN)]}],
+              "expected": {"combined": {"data_sha1": LEAK_DATA, "data_sha1_9digits": LEAK_NINE},
+                           "per_angle": [{"position": 1, "run": int(LEAK_RUNS[0]), "data_sha1": LEAK_DATA,
+                                          "data_sha1_9digits": LEAK_NINE}]}}
+    (recipes / ("REFL_%s.json" % LEAK_RUNS[0])).write_text(json.dumps(recipe))
+    (reference / "reference" / "manifest.tsv").write_text(
+        "ipts\tsequence\truns\tdirect_beam\tdirect_beam_sha1\tdata_sha1\tdata_sha1_9digits\trecipe\n"
+        "IPTS-%s\t%s\t%s\t%s,%s\t%s,%s\t%s\t%s\trecipes/IPTS-%s/REFL_%s.json\n" % (
+            LEAK_EXPERIMENT, LEAK_RUNS[0], ",".join(LEAK_RUNS), LEAK_BEAM, LEAK_ANGLE_BEAM, LEAK_SHA1[:12],
+            LEAK_SHA1[:12], LEAK_DATA, LEAK_NINE, LEAK_EXPERIMENT, LEAK_RUNS[0]))
+    (reference / "reference" / "test-runs.tsv").write_text(
+        "purpose\tinstrument\texperiment\truns\tdirect_beam_experiment\tdirect_beam_runs\n"
+        "made-up\tREF_L\tIPTS-%s\t%s\tIPTS-%s\t%s\n" % (LEAK_EXPERIMENT, ",".join(LEAK_RUNS), LEAK_BASE_EXPERIMENT,
+                                                       LEAK_BEAM_RUN))
+    return str(reference)
+
+
+def _leak_repo(tmp_path, added_lines, message="made up"):
+    """A scratch repository: a base branch whose tree already names one experiment of the reference, and a work
+    branch that adds a file with ``added_lines`` in a commit with ``message``."""
+    repo = tmp_path / "leak-repo"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "base")
+    (repo / "old.py").write_text("maintainer = 'IPTS-%s'\n" % LEAK_BASE_EXPERIMENT)
+    _git(repo, "add", "old.py")
+    _git(repo, "commit", "-q", "-m", "the base")
+    _git(repo, "checkout", "-q", "-b", "work")
+    (repo / "new.py").write_text("\n".join(["# made up"] + list(added_lines)) + "\n")
+    _git(repo, "add", "new.py")
+    _git(repo, "commit", "-q", "-m", message)
+    return str(repo)
+
+
+def _scan(tmp_path, added_lines, message="made up"):
+    from gate import leak
+
+    tokens = leak.Tokens.from_reference(_leak_reference(tmp_path))
+    return leak.scan(_leak_repo(tmp_path, added_lines, message), "base", tokens)
+
+
+def test_leak_rule_finds_each_class(tmp_path):
+    """T9 (B9): one made-up case per class -- an experiment, a run as a raw file name, in a list and as a setting, a
+    direct-beam file name, a hash at each recorded length -- is found in a file, and in a commit message."""
+    for number, (kind, line) in enumerate(sorted(LEAK_CASES.items())):
+        case = tmp_path / ("case-%d" % number)
+        case.mkdir()
+        findings = _scan(case, [line], message="made up\n\n" + line)
+        assert ("new.py:2", kind) in [(finding.place, finding.kind) for finding in findings], (kind, findings)
+        assert any(finding.place.startswith("commit ") and finding.kind == kind for finding in findings), \
+            (kind, findings)
+
+
+def test_leak_rule_exceptions(tmp_path):
+    """T10 (B9): a five-digit number that is no run of the reference, a run of the reference standing alone, an
+    angle-only direct-beam name, and an experiment the base already names: none fails."""
+    lines = ["timeout = 86420", "count = %s" % LEAK_RUNS[0], "beam = '%s'" % LEAK_ANGLE_BEAM,
+             "experiment = 'IPTS-%s'" % LEAK_BASE_EXPERIMENT, "sizes = [86420, 70707]"]
+    assert _scan(tmp_path, lines, message="\n".join(lines)) == []
+
+
+def test_leak_report_gives_place_and_class_not_value(tmp_path):
+    """T11 (B9): the report names the file and line, or the commit, and the class; never the token."""
+    from gate import leak
+
+    findings = _scan(tmp_path, [LEAK_CASES["run (raw file name)"], LEAK_CASES["hash (40 hex digits)"]],
+                     message="made up IPTS-%s" % LEAK_EXPERIMENT)
+    report = leak.report(findings)
+    assert "new.py:2: run (raw file name)" in report and "new.py:3: hash (40 hex digits)" in report, report
+    assert "experiment" in report and "commit " in report, report
+    for token in (LEAK_RUNS[0], LEAK_SHA1, LEAK_SHA1[:12], LEAK_EXPERIMENT):
+        assert token not in report, report
+
+
+def test_leak_leg_cannot_run_without_the_reference(tmp_path):
+    """The reference-leak leg fails, naming what is missing, without the reference (B2 for this leg)."""
+    from gate import runner
+
+    leg = [leg for leg in runner.discover(os.path.join(REPO, "gate", "legs")) if leg.NAME == "reference-leak"][0]
+    for reference in (None, str(tmp_path / "absent")):
+        status, _seconds, text = runner.run_leg(leg, runner.Context(reference=reference))
+        assert status == runner.FAIL and "reference" in text and "PASS" not in text, text
