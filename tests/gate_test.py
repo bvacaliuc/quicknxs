@@ -327,3 +327,90 @@ def test_gate_runs_the_legs_it_finds(tmp_path):
     status, text = _run_gate(_context(tmp_path / "y"), copy)
     assert status != 0, text
     assert any(line.startswith("leg broken.py: FAIL") for line in text.splitlines()), text
+
+
+# ------------------------------------------------------------------------------------------------ ground truth
+MADE_UP_ROWS = ("# a comment line\n", "1.000000000000e-02\t2.345678912345e-01\t1.0e-03\t4.0e-04\n", "\n",
+                "1.100000000000e-02\t3.456789123456e-01\t2.0e-03\t4.4e-04\n")
+
+
+def _rule_hashes(path):
+    """The reference's rule, written here independently of the gate: comment and blank lines left out, every value
+    written as %.9e; (full-precision hash, nine-digit hash, rows), each hash the first 16 hex digits of a SHA-1."""
+    import hashlib
+
+    full, nine, rows = hashlib.sha1(), hashlib.sha1(), 0
+    with open(path, encoding="utf-8") as handle:
+        for line in handle:
+            if not line.strip() or line.startswith("#"):
+                continue
+            full.update(line.encode())
+            nine.update((" ".join("%.9e" % float(value) for value in line.split()) + "\n").encode())
+            rows += 1
+    return full.hexdigest()[:16], nine.hexdigest()[:16], rows
+
+
+def _made_up(path, second_value="2.345678912345e-01"):
+    rows = list(MADE_UP_ROWS)
+    rows[1] = rows[1].replace("2.345678912345e-01", second_value)
+    path.write_text("".join(rows))
+    return str(path)
+
+
+def test_nine_digit_comparison(tmp_path):
+    """T4 (B3): identical passes; a change past the ninth decimal of the mantissa passes as equal to nine digits (the
+    reference's rule writes each value as %.9e); a change at the ninth decimal or before fails and names the row and
+    the file; a missing file fails; a self-check against a disagreeing second hash function fails."""
+    from gate import truth
+
+    original = _made_up(tmp_path / "original.dat")
+    full, nine, _rows = _rule_hashes(original)
+    expected = {"data_sha1": full, "data_sha1_9digits": nine}
+    assert truth.data_hashes(original) == _rule_hashes(original)
+
+    def outcome(value):
+        path = _made_up(tmp_path / ("v%s.dat" % value), value)
+        return truth.compare_row(7, [("combined", original, expected), ("angle 2", path, expected)])
+
+    assert outcome("2.345678912345e-01") == ("identical", None)
+    assert outcome("2.345678912346e-01")[0] == "equal to nine digits"    # twelfth decimal of the mantissa
+    assert outcome("2.345678912445e-01")[0] == "equal to nine digits"    # tenth decimal
+    status, message = outcome("2.345678913345e-01")                     # ninth decimal
+    assert status == "mismatch" and "manifest row 7" in message and "angle 2" in message
+    assert outcome("2.345678812345e-01")[0] == "mismatch"                # seventh decimal
+    status, message = truth.compare_row(7, [("angle 3", str(tmp_path / "absent.dat"), expected)])
+    assert status == "mismatch" and "manifest row 7" in message and "angle 3" in message
+    assert truth.self_check(_rule_hashes) is None
+    assert truth.self_check(lambda path: ("0" * 16, "0" * 16, 1)) is not None
+
+
+def _made_up_reference(tmp_path):
+    reference = tmp_path / "reference"
+    (reference / "reference").mkdir(parents=True)
+    (reference / "reference" / "manifest.tsv").write_text("ipts\tsequence\trecipe\n")
+    return str(reference)
+
+
+def test_leg_that_cannot_run_is_a_failure(tmp_path):
+    """T6 (B2): a missing reference directory, a missing cache and a missing mount each give a failure of the
+    ground-truth leg that names what is missing; the word for a pass never appears on that leg's line."""
+    from gate import runner
+
+    leg = [leg for leg in runner.discover(os.path.join(REPO, "gate", "legs")) if leg.NAME == "ground-truth"][0]
+    mount = tmp_path / "mount"
+    (mount / "REF_L").mkdir(parents=True)
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    cases = [
+        (dict(reference=None, cache=str(cache), data_root=str(mount)), "QUICKNXS_LIQREF_REFERENCE"),
+        (dict(reference=str(tmp_path / "absent"), cache=str(cache), data_root=str(mount)), "reference"),
+        (dict(reference=_made_up_reference(tmp_path), cache=None, data_root=str(mount)), "QUICKNXS_LIQREF_CACHE"),
+        (dict(reference=_made_up_reference(tmp_path / "b"), cache=str(tmp_path / "absent"), data_root=str(mount)),
+         "cache"),
+        (dict(reference=_made_up_reference(tmp_path / "c"), cache=str(cache), data_root=str(tmp_path / "absent")),
+         "mount"),
+    ]
+    for fields, named in cases:
+        status, _seconds, text = runner.run_leg(leg, runner.Context(**fields))
+        assert status == runner.FAIL, (fields, text)
+        assert named in text and "PASS" not in text, (fields, text)
