@@ -29,6 +29,10 @@ requires = ["setuptools>=68.0", "versioningit"]
 where = ["."]
 include = ["quicknxs*"]
 
+[tool.setuptools.package-data]
+# The copied library's data files travel with it (quicknxs/liqref_engine/README.md).
+"quicknxs.liqref_engine.lr_reduction" = ["settings.json", "LICENSE"]
+
 [tool.pixi.workspace]
 platforms = ["linux-64"]
 channels = ["conda-forge"]
@@ -53,7 +57,6 @@ libopenblas = "0.3.34.*"
 
 [tool.pixi.pypi-dependencies]
 quicknxs-v1 = { path = ".", editable = true }
-lr_reduction = { git = "https://github.com/neutrons/LiquidsReflectometer.git", rev = "bb0b41eb85448683e4f7e55d339c008de8f4c81f" }
 
 [tool.pixi.feature.test.dependencies]
 pytest = ">=8"
@@ -96,6 +99,8 @@ filterwarnings = [
 
 [tool.ruff]
 line-length = 120
+# The copy of the scientists' library is held to its source, byte for byte, not to this project's style.
+extend-exclude = ["quicknxs/liqref_engine/lr_reduction"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W"]

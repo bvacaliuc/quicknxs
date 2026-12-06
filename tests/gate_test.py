@@ -732,3 +732,20 @@ def test_gate_holds_the_copy_to_upstream(tmp_path):
     assert problem is not None and "LICENSE" in problem, (value, problem)
     value, problem = runner.copy_against_upstream("file://" + str(tmp_path / "absent"), commit, files)
     assert problem is None and value.startswith("unreadable"), (value, problem)
+
+
+def test_gate_reads_the_library_commit_from_the_copy(tmp_path):
+    """B2 (copy form): where the tree holds the copy, the library's commit is the copy's constant, read from its
+    source without importing it, and the copy's check uses the copy's own upstream and FILES."""
+    from gate import runner
+
+    url, commit, files = _made_up_copy(tmp_path)
+    ctx = _context(tmp_path / "gate")
+    module = os.path.join(ctx.repo, "quicknxs", "liqref_engine", "__init__.py")
+    os.makedirs(os.path.dirname(module))
+    with open(module, "w") as handle:
+        handle.write("raise RuntimeError('made up: never imported')\nUPSTREAM = %r\nCOMMIT = %r\nFILES = %r\n"
+                     % (url, commit, files))
+    known = {label: value for label, value, _problem in runner.facts(ctx)}
+    assert known["library commit (quicknxs/liqref_engine)"] == commit, known
+    assert known["copy against upstream"].startswith("2 files equal"), known

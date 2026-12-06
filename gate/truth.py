@@ -150,6 +150,8 @@ def reduce_row(task):
                 "_NEXUSpathRB_override": nexus, "subname": "_reference", "plotON": False}
     try:
         import matplotlib.pyplot as plt
+
+        import quicknxs.liqref_engine  # noqa: F401 -- makes QuickNXS's copy of the library `lr_reduction`
         from lr_reduction.new_reduction_from_file import reduce_from_file
 
         try:

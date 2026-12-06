@@ -159,14 +159,75 @@ def _built_under(ctx):
     return (library, None) if library else (None, "the build record names no release")
 
 
-def _locked_commit(ctx):
+COPY_MODULE = os.path.join("quicknxs", "liqref_engine", "__init__.py")
+
+
+def copy_constants(repo):
+    """COMMIT, UPSTREAM and FILES of the library's copy in ``repo``, read from its source (not imported), or None."""
+    import ast
+
+    path = os.path.join(repo, COPY_MODULE)
+    if not os.path.isfile(path):
+        return None
+    with open(path, encoding="utf-8") as handle:
+        tree = ast.parse(handle.read(), path)
+    found = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name) \
+                and node.targets[0].id in ("COMMIT", "UPSTREAM", "FILES"):
+            found[node.targets[0].id] = ast.literal_eval(node.value)
+    return found
+
+
+def _library_commit(ctx):
+    """(source, commit, problem): the copy's constant where the tree holds the copy, else the lock's git source."""
+    copy = copy_constants(ctx.repo)
+    if copy is not None:
+        commit = copy.get("COMMIT")
+        return COPY_MODULE.rsplit(os.sep, 1)[0], commit, None if commit else "the copy names no COMMIT"
     try:
         with open(os.path.join(ctx.repo, "pixi.lock"), encoding="utf-8") as handle:
             text = handle.read()
     except OSError as error:
-        return None, "no pixi.lock (%s)" % type(error).__name__
+        return "pixi.lock", None, "no pixi.lock (%s)" % type(error).__name__
     found = re.findall(r"LiquidsReflectometer\.git\?rev=[0-9a-f]+#([0-9a-f]{40})", text)
-    return (found[0], None) if found else (None, "pixi.lock names no commit of the library")
+    return "pixi.lock", found[0] if found else None, None if found else "pixi.lock names no commit of the library"
+
+
+def copy_against_upstream(url, commit, files):
+    """(value, problem): the copy's recorded blob ids against upstream's tree at ``commit``. The commit is fetched
+    by id without its blobs into a scratch repository. Upstream that cannot be read is said, and is no problem; a
+    recorded id that upstream does not have at that path is."""
+    import tempfile
+
+    with tempfile.TemporaryDirectory(prefix="quicknxs-gate-upstream-") as scratch:
+        def git(*args):
+            return subprocess.run(("git", "-C", scratch) + args, capture_output=True, text=True, timeout=120)
+        try:
+            if git("init", "-q", "--bare").returncode != 0:
+                return "unreadable: git init failed", None
+            fetched = git("fetch", "-q", "--depth", "1", "--filter=blob:none", url, commit)
+            if fetched.returncode != 0:
+                return "unreadable: %s" % (fetched.stderr.strip().splitlines() or ["git fetch failed"])[-1][:200], None
+            listed = git("ls-tree", "-r", commit)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            return "unreadable: %s" % type(error).__name__, None
+    upstream = {}
+    for line in listed.stdout.splitlines():
+        meta, _tab, path = line.partition("\t")
+        upstream[path] = meta.split()[-1]
+    differing = sorted(name for name, (path, blob) in files.items() if upstream.get(path) != blob)
+    if differing:
+        return None, "the copy differs from upstream at %s in: %s" % (commit[:12], ", ".join(differing))
+    return "%d files equal at %s" % (len(files), commit[:12]), None
+
+
+def _copy_check(ctx):
+    copy = copy_constants(ctx.repo)
+    if copy is None:
+        return "no copy in this tree (the library comes from pixi.lock)", None
+    return copy_against_upstream(copy.get("UPSTREAM") or ctx.upstream_url, copy.get("COMMIT", ""),
+                                 copy.get("FILES", {}))
 
 
 def _upstream_tip(ctx):
@@ -181,18 +242,21 @@ def _upstream_tip(ctx):
 
 def facts(ctx):
     """The facts, in the order they are printed: a list of (label, value, problem). A problem fails the gate unless
-    the fact is the upstream tip, which only informs."""
+    the fact is the upstream tip, which only informs. An unreadable upstream leaves the copy's check unproven and
+    says so, which is no problem; a copy that differs from upstream is."""
     import numpy
 
     facility, why_facility = _facility(ctx)
     built, why_built = _built_under(ctx)
-    commit, why_commit = _locked_commit(ctx)
+    source, commit, why_commit = _library_commit(ctx)
     tip, why_tip = _upstream_tip(ctx)
+    copy, why_copy = _copy_check(ctx)
     return [
         ("facility release", facility[0] if facility else None, why_facility),
         ("expected numbers built under", built, why_built),
-        ("library commit in pixi.lock", commit, why_commit),
+        ("library commit (%s)" % source, commit, why_commit),
         ("upstream exp", tip, why_tip),
+        ("copy against upstream", copy, why_copy),
         ("this environment", "python %s, numpy %s, openblas %s" % (platform.python_version(), numpy.__version__,
                                                                     openblas_version()), None),
         ("facility environment", "python %s, numpy %s, openblas %s" % facility[1:] if facility else None,
@@ -239,7 +303,8 @@ def run(ctx, legs_dir=LEGS, out=sys.stdout):
     known = facts(ctx)
     problems = []
     for label, value, problem in known:
-        say("  %s: %s" % (label, value if value is not None else "unreadable: " + problem))
+        say("  %s: %s" % (label, value if value is not None else
+                          ("DIFFERS: " if label == "copy against upstream" else "unreadable: ") + problem))
         if value is None and label != "upstream exp":
             problems.append(label)
     release, built = known[0][1], known[1][1]

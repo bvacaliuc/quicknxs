@@ -9,6 +9,8 @@ import subprocess
 import sys
 
 LIBRARY = "lr_reduction"
+# What makes the library importable under its own name: QuickNXS's copy of it (quicknxs/liqref_engine).
+LIBRARY_ENTRY = ("quicknxs.liqref_engine",)
 # The new workflow's modules: the ones QuickNXS's LIQREF path calls (the plan's V5).
 LIBRARY_MODULES = tuple(LIBRARY + "." + name for name in (
     "new_reduction_from_file", "nr_reduction_calc", "nr_reduction_config", "nr_tools", "binary_processing",
