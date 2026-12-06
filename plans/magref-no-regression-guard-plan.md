@@ -15,14 +15,19 @@ the campaign's ledger, named here by file.
 
 ## Declared scope
 
-**In.** Two new files and nothing else.
+**In.** Two new files, and one line of one existing file.
 
 1. `gate/legs/magref.py`: the leg (B1 to B6).
 2. `tests/gate_magref_test.py`: the pins of section 6 that need no facility.
+3. One line of `tests/gate_test.py`, in K1's test of the legs the gate finds
+   (`test_gate_runs_the_legs_it_finds`): the assertion that the legs found are exactly K1's three becomes the
+   assertion that K1's three are among them. Nothing else of that file is changed. K1's own clause says that a
+   later work item adds a leg by adding a file; as built, its test did not allow it (B7). The same line is
+   changed in the same way by the adapter's work item; whichever is merged second finds it done.
 
 **Out.**
 
-- Every existing file: `quicknxs/`, K1's `gate/` (its recorder and its comparison are used as they are), its
+- Every existing file, but for the one line of the scope's item 3: `quicknxs/`, K1's `gate/` (its recorder and its comparison are used as they are), its
   legs, its tests, its document.
 - Any change to what QuickNXS computes or exports for MAGREF. This work item is tests only.
 - Any baseline record, any exported file and any hash of one: they stay on the seat's disk.
@@ -64,6 +69,7 @@ how the baseline then moves (B6).
 | B4 | **A leg that cannot run is a failure and says why:** no reference, no cache, no baseline, a baseline that is not the named one (B2), the MAGREF mount not readable, the recorder's child process ending with an error. The host's faults are told apart before anything is called a difference. When the recorder's child does not end within its bound, it is ended. Then, for a child that was ended, and for every case that this record has as raised and the baseline has as exported: if what was raised carries one of the host's numbers, or K1's probe of the directory that case reads errors or does not answer, it is a host error, with no verdict on the subject; if that directory is absent the leg cannot run; otherwise it is a failure, or a difference like any other. A host error names the mount and never an experiment's directory. |
 | B5 | **The leg writes into its scratch directory only,** and removes it: after a run the repository's working tree and the baseline's directory list as they did before it. Of a record and of its hashes the leg prints B3's list and no more. |
 | B6 | **How the baseline moves** is written in the leg's own description and nowhere changed by this work item: only a work item that changes the environment, or one that had to change MAGREF so that LIQREF works, records a new baseline. It records it at its own tip, shows the comparison of the old baseline with the new one in the ledger (for the second kind, in the todo the backlog asks for), and changes the leg's constant in the same commit. |
+| B7 | **K1's test of the legs lets a leg be added.** It asserts that K1's three legs are among the legs found and, as before, that `suite` and `ground-truth` come first and `reference-leak` last. It no longer asserts that they are the only ones. |
 
 ## 4. Files to change
 
@@ -86,6 +92,7 @@ how the baseline then moves (B6).
 | 8 | a later work item changes the lock | edge | the leg cannot run until that work item has recorded the new baseline and moved the constant (B6) | T5 |
 | 9 | LIQREF cannot be made to work without changing MAGREF | edge, foreseen by the backlog | the leg fails; that work item lists the differences in a todo of the ledger, records the new baseline and moves the constant (B6) | B6 |
 | 10 | someone edits the baseline record on the seat's disk | pathological | not detectable by the leg; the record's file list in the ledger is what a seat compares it with | — |
+| 11 | **observed 2026-12-06:** K1's test of the legs asserts the exact set of K1's three, so the suite fails as soon as a leg is added | observed | the one line is edited (B7); nothing else of K1 is touched | B7; T9 |
 
 ## 6. Red-Green seed
 
@@ -105,6 +112,7 @@ leg gets no argument that exists only for tests. K1's `compare` is the real one.
 | T6 `test_a_failed_recorder_is_a_failure` | B4: the recording step ends with an error: the leg fails, and does not pass on an empty record |
 | T7 `test_host_error_is_not_a_verdict` | B4: a case raised with one of the host's numbers; a case raised as a missing file while the probe errors, and while the probe does not answer; the recording step not ending within a short bound while the probe errors: each is a host error that names the mount and no experiment. The same cases with a probe that answers: a difference, and a failure that says the recorder did not end. A probe that says absent: the leg cannot run |
 | T8 `test_the_leg_is_found_in_its_place` | B1: the gate's discovery lists `magref` after `ground-truth` and before `reference-leak`; the scratch directory is gone after a run |
+| T9 K1's `test_gate_runs_the_legs_it_finds`, as edited | B7: it passes with this leg in `gate/legs/`; it fails when one of K1's three leg files is not found |
 
 On the facility, by the Developer and again by the Integrator, written with the verdict:
 
@@ -127,13 +135,14 @@ commit body; the mutation is removed before the commit. The frame is enumerated 
 | M5 | B4 | T7 | the host error reported as a failed leg; the probe not asked; the bound on the recorder removed | T7, each |
 | M6 | B1 | T8 | `ORDER` set after the leak leg's; the scratch directory left | T8, both |
 | M7 | B1 | T4 | the comparison limited to files present in both records | T4 |
+| M8 | B7 | T9 | one of K1's three leg files hidden from the discovery, each in turn | K1's test, each |
 
 ## 8. Acceptance criteria
 
 1. From the repository root on the facility, with the charter's exports: `pixi run gate` returns zero, with
    K1's legs and the leg `magref`, each with its wall time; G1, G2 and G3 are written with the verdict.
-2. What this branch adds beyond K1's branch is the two new files and no other: `git diff --stat <K1's commit
-   that this branch holds>..HEAD`.
+2. What this branch adds beyond K1's branch is the two new files and the one line of `tests/gate_test.py` named in the scope, and no other: `git diff
+   --stat <K1's commit that this branch holds>..HEAD`.
 3. The suite passes with warnings as errors; ruff is clean on the two files with the repository's
    configuration.
 4. Every row of section 7 has its observed result in a commit body; the mutation ledger lists the frame and
@@ -166,6 +175,10 @@ marked as inferred where it stands: this is what acceptance 6 was held to, three
 
 ## 10. Decisions
 
+- **D-7 — the one line of K1's test is edited here, and in the adapter's work item, in the same way.** K1 is at
+  its review and is not changed for it. The edit makes K1's own sentence true: a later work item adds a leg by
+  adding a file. Each later leg is ordered between K1's `ground-truth` and its `reference-leak`, which K1's
+  test still asserts.
 - **D-1 — the baseline is named by the tree of `quicknxs/` and the lock, not by a commit.** A commit of K1's
   branch that changes only a document makes the same exports; a record taken at any commit with that tree and
   this lock is the baseline. A record cannot say what environment it was really made in beyond the lock's
@@ -190,6 +203,7 @@ marked as inferred where it stands: this is what acceptance 6 was held to, three
 | the baseline is the named one | B2 | T5; G3 | M3 |
 | any difference fails, listed without a run | B3 | T2, T4; G2 | M1, M2, M7 |
 | cannot run is a failure; host errors apart | B4 | T5, T6, T7 | M4, M5 |
+| K1's test of the legs lets a leg be added | B7 | T9 | M8 |
 | nothing written, nothing of a record printed | B5 | T8; acceptance 5 | M6 |
 | how the baseline moves is written in the leg | B6 | read by the reviewer against this row | — |
 
@@ -216,3 +230,7 @@ marked as inferred where it stands: this is what acceptance 6 was held to, three
   and before K1 has passed (the ledger holds the words). The branch is cut from `37af210` and takes K1's passing
   tip by a merge before its `qa/` tag (the header's base line, acceptance 2 and 7). B5 now says what a test
   shows. Section 9 takes in K1's later learnings.
+- **v1 amended at build — 2026-12-06 (A-28), on the Developer's decision request (D-24):** the leg was built and
+  passes, and the gate failed on K1's own test of the legs, which asserts the exact set of K1's three. The
+  declared scope is widened by that one line (the scope's item 3, B7, T9, M8, row 11, acceptance 2, D-7). Still
+  v1, attempt 1 of 3: nothing was gated.
