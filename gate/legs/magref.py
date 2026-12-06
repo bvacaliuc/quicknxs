@@ -310,10 +310,10 @@ def run(ctx):
             raise CannotRun("; ".join(absent))
         differences = magref_baseline.compare(base, record)
         cases_compared, files_compared = _count(record)
-        if not differences:
+        if not differences and not raised:
             return LegResult(True, "%d cases, %d files compared with the baseline: no difference (the version and "
                                    "date header lines left out)" % (cases_compared, files_compared))
-        listed = [rows.redacted(line) for line in raised] + _listed(differences, base, record)
+        listed = raised + _listed(differences, base, record)
         return LegResult(False, "%d difference%s from the baseline (%d cases, %d files compared)" % (
             len(differences), "" if len(differences) == 1 else "s", cases_compared, files_compared), listed)
     finally:

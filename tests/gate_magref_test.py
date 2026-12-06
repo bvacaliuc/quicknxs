@@ -47,13 +47,13 @@ RAISED_OTHER_NUMBER = "raised PermissionError: [Errno 13] Permission denied: '%s
 # the first case). It writes its process id where the test can read it.
 CHILD = """
 import os, shutil, sys, time
-mode, source, out, pid = sys.argv[1:5]
+mode, source, out, pid, error = sys.argv[1:6]
 with open(pid, "w") as handle:
     handle.write(str(os.getpid()))
 if mode == "copy":
     shutil.copytree(source, out)
 elif mode == "fail":
-    sys.stderr.write("made up: the recorder failed at %s\\n" % source)
+    sys.stderr.write("Traceback (most recent call last):\\n" + error + "\\n")
     sys.exit(1)
 elif mode == "none":
     os.makedirs(out)
@@ -140,7 +140,7 @@ class MadeUp(object):
 
     def command(self, ctx, out):
         self.calls.append(out)
-        return [sys.executable, "-c", CHILD, self.mode, self.source, out, self.pid]
+        return [sys.executable, "-c", CHILD, self.mode, self.source, out, self.pid, RAISED_PYTHON]
 
     def probe(self, path, bound=None):
         return self.states.get(path, "answers")
@@ -148,6 +148,11 @@ class MadeUp(object):
     def source_again(self, record=RECORD, **options):
         shutil.rmtree(self.source)
         _write_record(self.source, record, **options)
+
+    def baseline_again(self, record=RECORD, **options):
+        shutil.rmtree(self.baseline)
+        _write_record(self.baseline, record, **options)
+        self.write_meta()
 
     def run(self):
         status, _seconds, text = runner.run_leg(self.leg, self.ctx)
@@ -178,18 +183,27 @@ def _files(record):
 
 @pytest.mark.timeout(60)
 def test_equal_records_pass(made_up):
-    """T1 (B1): a made-up baseline and an equal record: the leg passes and names how many cases and files it
-    compared."""
+    """T1 (B1, B3): a made-up baseline and an equal record: the leg passes and names how many cases and files it
+    compared. A case that raised in the baseline and raises the same way now: no difference."""
     status, text = made_up.run()
     assert status == runner.PASS, text
     assert "3 cases" in text and "%d files" % _files(RECORD) in text, text
+    # B3: a case that raised in the baseline and raises the same way now is no difference, and is not looked at for
+    # the host's fault (B4 looks at a case raised now and exported in the baseline): a directory it reads that errors
+    # changes nothing
+    made_up.baseline_again(outcomes={"magref-declared-correct": RAISED_MISSING})
+    made_up.source_again(outcomes={"magref-declared-correct": RAISED_MISSING})
+    made_up.states = {made_up.reads: "error"}
+    status, text = made_up.run()
+    assert status == runner.PASS, text
 
 
 @pytest.mark.timeout(60)
 def test_a_changed_line_fails_without_naming_a_run(made_up):
     """T2 (B3): one data line of one file changed: the leg fails; the detail names the case and the kind of file, and
     no made-up run or experiment number (five digits, in the file's name and in the path a case raised with) appears
-    in what the leg returns. A case that raises now and did not in the baseline fails as well."""
+    in what the leg returns. A case that raises now and did not in the baseline fails as well, and so does one that
+    raised in the baseline and does not now."""
     changed = json.loads(json.dumps(RECORD))
     changed["magref-specular"][OFFSPEC][1] = "0.1 0.3 2.5"
     made_up.source_again(changed)
@@ -201,6 +215,12 @@ def test_a_changed_line_fails_without_naming_a_run(made_up):
     status, text = made_up.run()
     assert status == runner.FAIL and "cannot run" not in text, text
     assert "magref-declared-correct" in text and "FileNotFoundError" in text, text
+    _no_number(text)
+    # the other way: raised in the baseline, exported now
+    made_up.baseline_again(outcomes={"magref-declared-correct": RAISED_MISSING})
+    made_up.source_again()
+    status, text = made_up.run()
+    assert status == runner.FAIL and "magref-declared-correct" in text and "only in this tree" in text, text
     _no_number(text)
 
 
@@ -263,12 +283,14 @@ def test_the_baseline_must_be_the_named_one(made_up):
 
 @pytest.mark.timeout(60)
 def test_a_failed_recorder_is_a_failure(made_up):
-    """T6 (B4): the recording step ends with an error: the leg fails and says so; it does not compare (and does not
-    pass on) an empty record. A recording step that ends without error and leaves no record fails too."""
+    """T6 (B4): the recording step ends with an error: the leg fails and says so, with the last line the recorder
+    wrote as its error and no number of a run in it; it does not compare (and does not pass on) an empty record. A
+    recording step that ends without error and leaves no record fails too."""
     made_up.mode = "fail"
     status, text = made_up.run()
     assert status == runner.FAIL and "the recorder exited with status 1" in text, text
-    assert "only in the baseline" not in text, text
+    assert "Input/output error" in text and "only in the baseline" not in text, text
+    _no_number(text)
     made_up.mode = "none"
     status, text = made_up.run()
     assert status == runner.FAIL and "no record.json" in text, text
@@ -281,8 +303,9 @@ def test_host_error_is_not_a_verdict(made_up, leg, monkeypatch):
     not answer; the recording step not ending within a short bound while the probe errors: each is a host error that
     names the mount and no experiment. The same cases with a probe that answers: a difference, and a failure that says
     the recorder did not end (its child gone). A probe that says absent: the leg cannot run. A case raised with
-    another number is the probe's to decide, as B4 makes no exception for it. The mount itself absent: cannot run;
-    erring: a host error."""
+    another number is the probe's to decide, as B4 makes no exception for it. The directories a case reads are its
+    data's and its direct beam's, and the worst answer of them decides (an error or no answer, then absent). The mount
+    itself absent: cannot run; erring: a host error."""
     def outcome(raised, state, expected, says):
         made_up.states = {made_up.reads: state, made_up.beam_reads: state}
         if raised is not None:
@@ -302,6 +325,13 @@ def test_host_error_is_not_a_verdict(made_up, leg, monkeypatch):
     outcome(RAISED_MISSING, "absent", runner.FAIL, "cannot run")
     outcome(RAISED_OTHER_NUMBER, "error", runner.HOST, "magref-specular")
     outcome(RAISED_OTHER_NUMBER, "answers", runner.FAIL, "PermissionError")
+    # a case reads its direct beam's directory too; the worst answer of its directories decides
+    mixed = {made_up.reads: "absent", made_up.beam_reads: "silent"}
+    for states, expected in (({made_up.beam_reads: "error"}, runner.HOST), (mixed, runner.HOST),
+                             ({made_up.beam_reads: "absent"}, runner.FAIL)):
+        made_up.states = states
+        status, text = made_up.run()
+        assert status == expected, (states, text)
     made_up.source_again()
     monkeypatch.setattr(leg, "RECORD_BOUND", 2.0)
     made_up.mode = "hang"
@@ -324,7 +354,8 @@ def test_host_error_is_not_a_verdict(made_up, leg, monkeypatch):
 @pytest.mark.timeout(60)
 def test_the_leg_is_found_in_its_place(made_up, tmp_path, monkeypatch):
     """T8 (B1, B5): the gate's discovery lists magref after ground-truth and before reference-leak; after a run the
-    scratch directory is gone, and the repository's working tree and the baseline's directory list as before."""
+    scratch directory is gone, and the repository's working tree and the baseline's directory list as before. A
+    scratch directory that would be under the repository or under the mount: the leg cannot run."""
     import tempfile
 
     names = [leg.NAME for leg in runner.discover(os.path.join(REPO, "gate", "legs"))]
@@ -344,3 +375,9 @@ def test_the_leg_is_found_in_its_place(made_up, tmp_path, monkeypatch):
     assert status == runner.PASS, text
     assert made_up.calls and not os.listdir(str(scratch)), os.listdir(str(scratch))
     assert listing() == before
+    # a scratch directory that would be under the repository or the mount: the leg cannot run, and leaves none
+    for under in (made_up.repo, made_up.data_root):
+        monkeypatch.setattr(tempfile, "tempdir", under)
+        status, text = made_up.run()
+        assert status == runner.FAIL and "cannot run" in text and "scratch directory would be under" in text, text
+    assert listing() == before and sorted(os.listdir(made_up.data_root)) == ["REF_M"]
