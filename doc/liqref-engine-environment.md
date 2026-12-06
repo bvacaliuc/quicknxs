@@ -7,22 +7,36 @@ the reference is named by its number in the reference's manifest.
 
 ## The decision
 
-**Taken: the source form.** `lr_reduction` is a git dependency of the environment, at one full commit of the
-library's upstream branch `exp`:
+**Taken: the copy form.** The library's `__init__.py`, the nine modules of its new workflow, its `settings.json` and
+its licence are copied byte for byte, at one full commit of the library's upstream branch `exp`, into
+`quicknxs/liqref_engine/lr_reduction/`. `quicknxs/liqref_engine/__init__.py` names the commit (`COMMIT`), records
+every copied file's upstream path and git blob id (`FILES`), and, when imported, makes the copy importable as
+`lr_reduction`, the name its modules use for each other. If an `lr_reduction` from another place is already loaded,
+that import raises and names both places. `quicknxs/liqref_engine/README.md` says whose files they are and under
+which licence.
 
-```toml
-[tool.pixi.pypi-dependencies]
-lr_reduction = { git = "https://github.com/neutrons/LiquidsReflectometer.git", rev = "bb0b41eb85448683e4f7e55d339c008de8f4c81f" }
-```
-
-`bb0b41e` was the tip of `exp` when the environment was built (read with
+`bb0b41e` was the tip of `exp` when the copy was made (read with
 `git ls-remote https://github.com/neutrons/LiquidsReflectometer.git refs/heads/exp` on 2026-12-05 and again on
-2026-12-06). The built package reports version `3.1.1rc1`: three release tags name that commit, and the version
-string is not what pins the library — the commit is, and the gate prints it. To follow a later tip, change the commit
-id, run `pixi lock`, and let the gate's ground-truth leg decide.
+2026-12-06). The copy's own `__version__` reads `unknown` (the library writes its version file at build time, and
+that file is not in its repository); the commit pins it, and the gate prints the commit.
 
-**Not tried: the copy form** (the library's modules copied into the package). The source form met every criterion,
-so the order of trial stopped there.
+The copy is held to its source twice: `tests/gate_test.py::test_copied_files_equal_their_source` computes every
+copied file's blob id without a network and compares it with `FILES` (no file more, none missing), and the gate's
+first lines fetch the commit from upstream, without its file contents, and compare `FILES` with upstream's tree.
+The copied files are excluded from QuickNXS's lint (they are held to their source, not to QuickNXS's style); none
+raises a warning when imported, so the suite's warning filter is unchanged.
+
+**To follow a later commit of `exp`:** copy the same files at that commit (`git show <commit>:src/lr_reduction/<file>`
+and `git show <commit>:LICENSE`), set `COMMIT` and every blob id in `FILES` (`git hash-object`), and let the gate
+decide. Never edit a copied file.
+
+**Tried first, and failed on criterion (a): the source form** — `lr_reduction` as a git dependency of the
+environment at the same commit. It met every criterion on an analysis node (the gate passed with it: suite, ground
+truth at 45 identical, no leak), and the repository's CI could not install it: the dependency fetches the library's
+one git submodule, of test data, which is hosted where GitHub's runners are refused (HTTP 403, observed in the CI's
+`test` job). A source archive of the same commit does not build either: the library takes its version from git
+(observed: `versioningit` raised `NotSdistError`). The source form returns by one dependency line, and the copy
+leaves, when the library's build no longer needs that submodule.
 
 **Not a form: the library's conda package.** It brings Mantid, which stays out of this environment. The library's
 Python metadata declares no dependency; its conda package declares Mantid and others
@@ -34,26 +48,27 @@ test_library_import_loads_no_mantid` loads them in a fresh interpreter and finds
 
 | Change in `pyproject.toml` | Why |
 |---|---|
-| `lr_reduction` from git at `bb0b41e` (pypi dependency) | the decision above |
 | `sympy = "*"` | the library's modules import it (read at `bb0b41e`) |
 | `orsopy = "==1.2.1"` | a later work item writes ORSO files with it; 1.2.1 is the analysis nodes' Refl1D environment's version |
 | `libopenblas = "0.3.34.*"` | criterion (d): the ground-truth leg passes with it and fails without it (below) |
 | `versioningit = "*"` in the `dev` feature | `pixi run show-version` needs it in the environment |
 | `match = ["v[0-9]*"]` under `[tool.versioningit.vcs]` | the campaign's `qa/...` and `review/...` tags are not versions (`tests/gate_test.py::test_version_ignores_protocol_tags`) |
+| `extend-exclude` of the copy under `[tool.ruff]` | the copy is held to its source, not to QuickNXS's style |
+| `[tool.setuptools.package-data]` for the copy's `settings.json`, `LICENSE` and the notice | the copy reads `settings.json` beside its modules, and the licence and the notice travel with the files they cover (observed in a built wheel) |
 
-No version constraint of the base was loosened or tightened. The solve that added the library changed no locked
-version; the OpenBLAS constraint moved `libopenblas` 0.3.30 → 0.3.34 and, with it, the GCC runtime 15.2.0 → 16.2.0
+No version constraint of the base was loosened or tightened. Adding `sympy` and `orsopy` changed no locked version;
+the OpenBLAS constraint moved `libopenblas` 0.3.30 → 0.3.34 and, with it, the GCC runtime 15.2.0 → 16.2.0
 (`libgcc`, `libgfortran`, `libgomp`, `libstdcxx`).
 
 ## The criteria, as observed (analysis-node01, 2026-12-05 and 2026-12-06, pixi 0.60.0)
 
 | Criterion | Observation |
 |---|---|
-| (a) `pixi install --locked` exits 0 from an empty cache with a pixi below 0.68; the lock stays format 6 | exit 0 in a clean worktree of this branch with empty `PIXI_CACHE_DIR`, `RATTLER_CACHE_DIR` and `UV_CACHE_DIR` (17 s, 4.7 GB fetched); `head -1 pixi.lock` prints `version: 6` |
-| (b) the new workflow's modules import | `tests/gate_test.py::test_library_modules_import` passes |
-| (c) the existing suite passes with warnings as errors and lists no fewer tests than the base | the gate's `suite` leg passes; the base lists 298 tests, this branch 322 (the base's 298 and the 24 of `tests/gate_test.py`) |
+| (a) `pixi install --locked` exits 0 from an empty cache with a pixi below 0.68 on an analysis node, the lock stays format 6, and the repository's CI installs the same lock | the copy form: see the commit that records it (the analysis node from empty caches, and the CI's `test` job). The source form: exit 0 on the analysis node from empty caches, and the CI refused (above) |
+| (b) the new workflow's modules import | `tests/gate_test.py::test_library_modules_import` passes: they import as `lr_reduction.*` from the copy, and the library's own reader finds its `settings.json` |
+| (c) the existing suite passes with warnings as errors and lists no fewer tests than the base | the gate's `suite` leg passes; the base lists 298 tests; this branch lists the base's and those of `tests/gate_test.py` |
 | (d) the `ground-truth` leg passes on every row of the reference's manifest | 45 rows, 45 identical |
-| (e) the two MAGREF baselines are compared, every difference reported | 0 differences (the records and their comparison are in the campaign's ledger) |
+| (e) the two MAGREF baselines are compared, every difference reported | 0 differences, in the source form and again in the copy form (the records and their comparison are in the campaign's ledger) |
 
 ### How criterion (d) was met
 
@@ -69,7 +84,7 @@ differences far below the ninth digit (observed: the first row of the table belo
 | that environment with the library from source at the facility release's commit instead of `bb0b41e` | row 1: the same differences |
 | the leg's own row driver under the facility's interpreter | row 1 identical |
 | the subject's interpreter with the facility's OpenBLAS library preloaded (a diagnostic, not a configuration) | row 1 identical |
-| python 3.12.12, numpy 2.4.2, **OpenBLAS 0.3.34** | **45 identical** |
+| python 3.12.12, numpy 2.4.2, **OpenBLAS 0.3.34** | **45 identical** (the source form, and again the copy form) |
 
 So the interpreter and numpy were left where the solve put them, and only OpenBLAS follows the facility's environment.
 **The pin is load-bearing:** a refresh of the lock that moves `libopenblas` is expected to fail the ground-truth leg
@@ -83,9 +98,10 @@ pixi run gate
 ```
 
 from the repository root. It prints, first, the facts its verdict rests on: the release installed in the facility's
-new-workflow environment; the release the expected numbers were built under; the commit of the library that
-`pixi.lock` names; the tip of upstream `exp`; this environment's and the facility's python, numpy and OpenBLAS. Then
-it runs every leg it finds in `gate/legs/`, in the order each declares, and prints each with its verdict and wall
+new-workflow environment; the release the expected numbers were built under; the commit of the library (the copy's
+`COMMIT`); the tip of upstream `exp`; the copy against upstream at that commit (a difference fails the gate, an
+upstream that cannot be read is said and does not); this environment's and the facility's python, numpy and
+OpenBLAS. Then it runs every leg it finds in `gate/legs/`, in the order each declares, and prints each with its verdict and wall
 time.
 
 | Leg | Order | Checks |
