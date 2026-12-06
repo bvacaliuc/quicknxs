@@ -36,8 +36,30 @@ EXIT_PASS, EXIT_FAIL, EXIT_HOST, EXIT_RELEASE = 0, 1, 2, 3
 # The input or output errors a failing network mount gives; any other error is a fact about the subject.
 HOST_ERRNOS = {errno.EIO, errno.ESTALE, errno.ETIMEDOUT, errno.ENOTCONN, errno.EHOSTDOWN, errno.EHOSTUNREACH,
                errno.ECONNABORTED, errno.ECONNRESET, errno.EREMOTEIO}
-FACILITY_PROBE = ("import sys, numpy, lr_reduction; print(lr_reduction.__version__); "
-                  "print(sys.version.split()[0]); print(numpy.__version__)")
+# Which OpenBLAS a process loaded, read from the file it mapped (conda's libopenblas carries its version in the file
+# name). One source, defined here and sent to the facility's interpreter: the ground truth at nine digits turned on it.
+_OPENBLAS_SOURCE = r'''
+def openblas_version():
+    """The OpenBLAS this process has loaded, or "unknown"."""
+    import os
+    import re
+    try:
+        with open("/proc/self/maps") as handle:
+            paths = {line.split()[-1] for line in handle if "openblas" in line and "/" in line}
+    except OSError:
+        return "unknown"
+    for path in sorted(paths):
+        match = re.search(r"openblas\w*-r(\d+(?:\.\d+)+)", os.path.basename(os.path.realpath(path)))
+        if match:
+            return match.group(1)
+    return "unknown"
+'''
+_namespace = {}
+exec(_OPENBLAS_SOURCE, _namespace)
+openblas_version = _namespace["openblas_version"]
+FACILITY_PROBE = ("import sys, numpy, lr_reduction\n"
+                  "print(lr_reduction.__version__); print(sys.version.split()[0]); print(numpy.__version__)\n"
+                  + _OPENBLAS_SOURCE + "print(openblas_version())\n")
 
 
 class CannotRun(Exception):
@@ -112,7 +134,7 @@ def discover(legs_dir=LEGS):
 
 # ------------------------------------------------------------------------------------------------ the facts
 def _facility(ctx):
-    """(release, python, numpy) of the facility's environment, or the reason they cannot be read."""
+    """(release, python, numpy, openblas) of the facility's environment, or the reason they cannot be read."""
     if not ctx.facility_python:
         return None, "QUICKNXS_LIQREF_FACILITY_PYTHON is not set"
     try:
@@ -121,9 +143,9 @@ def _facility(ctx):
     except (OSError, subprocess.TimeoutExpired) as error:
         return None, "%s: %s" % (type(error).__name__, error)
     lines = result.stdout.split()
-    if result.returncode != 0 or len(lines) < 3:
+    if result.returncode != 0 or len(lines) < 4:
         return None, "the interpreter exited %d: %s" % (result.returncode, result.stderr.strip()[-200:])
-    return tuple(lines[:3]), None
+    return tuple(lines[:4]), None
 
 
 def _built_under(ctx):
@@ -171,8 +193,10 @@ def facts(ctx):
         ("expected numbers built under", built, why_built),
         ("library commit in pixi.lock", commit, why_commit),
         ("upstream exp", tip, why_tip),
-        ("this environment", "python %s, numpy %s" % (platform.python_version(), numpy.__version__), None),
-        ("facility environment", "python %s, numpy %s" % facility[1:] if facility else None, why_facility),
+        ("this environment", "python %s, numpy %s, openblas %s" % (platform.python_version(), numpy.__version__,
+                                                                    openblas_version()), None),
+        ("facility environment", "python %s, numpy %s, openblas %s" % facility[1:] if facility else None,
+         why_facility),
     ]
 
 
