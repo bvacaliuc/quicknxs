@@ -23,16 +23,24 @@ def _lock_text():
 
 # ------------------------------------------------------------------------------------------------ the environment
 def test_library_modules_import():
-    """T1 (B1(b)): the new workflow's modules import in this environment and the library reports a version."""
-    report = environment.in_child(environment.LIBRARY_MODULES, versions=[environment.LIBRARY])
+    """T1 (B1(b)): the new workflow's modules import under the library's own name, from QuickNXS's copy; the commit
+    of the library is reported (the copy's constant); the library's own reader finds its settings.json."""
+    report = environment.in_child(environment.LIBRARY_ENTRY + environment.LIBRARY_MODULES,
+                                  versions=[environment.LIBRARY])
     assert report["error"] is None, report["error"]
-    version = report["versions"][environment.LIBRARY]
-    assert isinstance(version, str) and version, version
+    from quicknxs import liqref_engine
+
+    assert re.fullmatch(r"[0-9a-f]{40}", liqref_engine.COMMIT), liqref_engine.COMMIT
+    import lr_reduction.nr_tools as tools
+
+    assert os.path.dirname(tools.__file__) == liqref_engine.COPY
+    settings = tools.read_settings("2026-01-01T00:00:00")
+    assert isinstance(settings, dict) and settings, settings
 
 
 def test_library_import_loads_no_mantid():
     """T2 (B11): importing the new workflow's modules loads no Mantid module."""
-    report = environment.in_child(environment.LIBRARY_MODULES)
+    report = environment.in_child(environment.LIBRARY_ENTRY + environment.LIBRARY_MODULES)
     assert report["error"] is None, report["error"]
     assert environment.forbidden_loaded(report["loaded"]) == []
 
@@ -250,8 +258,9 @@ def test_no_verdict_when_releases_differ(tmp_path):
 
 
 def test_gate_prints_its_facts_and_leg_times(tmp_path):
-    """T8 (B2): the four facts and both environments' interpreter, numpy and OpenBLAS, in order; a wall time on each
-    leg's line; an unreadable upstream tip is printed as such and the legs still run."""
+    """T8 (B2): the four facts, the copy's check against upstream, and both environments' interpreter, numpy and
+    OpenBLAS, in order; a wall time on each leg's line; an unreadable upstream tip is printed as such and the legs
+    still run. The made-up tree has no copy, so the library's commit is the lock's and the check says so."""
     import platform
 
     import numpy
@@ -263,14 +272,15 @@ def test_gate_prints_its_facts_and_leg_times(tmp_path):
     status, text = _run_gate(_context(tmp_path, upstream=url, release="3.1.0", python="3.11.7", numpy="1.26.9"),
                              legs)
     lines = text.splitlines()
-    labels = [line.split(":")[0].strip() for line in lines[:7]]
-    assert labels == ["facts", "facility release", "expected numbers built under", "library commit in pixi.lock",
-                      "upstream exp", "this environment", "facility environment"], text
+    labels = [line.split(":")[0].strip() for line in lines[:8]]
+    assert labels == ["facts", "facility release", "expected numbers built under", "library commit (pixi.lock)",
+                      "upstream exp", "copy against upstream", "this environment", "facility environment"], text
     assert lines[1].endswith("3.1.0") and lines[2].endswith("3.1.0")
     assert lines[3].endswith("a" * 40) and lines[4].endswith(tip)
-    assert lines[5].endswith("python %s, numpy %s, openblas %s" % (platform.python_version(), numpy.__version__,
+    assert "no copy" in lines[5], text
+    assert lines[6].endswith("python %s, numpy %s, openblas %s" % (platform.python_version(), numpy.__version__,
                                                                     runner.openblas_version()))
-    assert lines[6].endswith("python 3.11.7, numpy 1.26.9, openblas 0.3.99")
+    assert lines[7].endswith("python 3.11.7, numpy 1.26.9, openblas 0.3.99")
     for name in ("first", "second"):
         assert re.search(r"\(\d+\.\d s\)", _leg_line(text, name)), text
     other = tmp_path / "other"
@@ -647,3 +657,78 @@ def test_ground_truth_rows_run_under_the_reference_build_conditions(monkeypatch)
         seen = truth.in_workers(truth.worker_conditions, jobs=1, tasks=[None])[0]
     assert seen["conditions"] == truth.RUN_CONDITIONS and seen["pid"] != os.getpid(), seen
     assert os.environ["OPENBLAS_NUM_THREADS"] == "8" and "MKL_NUM_THREADS" not in os.environ
+
+
+# ------------------------------------------------------------------------------------------------ the copy
+def _blob_id(path):
+    """The git blob id of a file's bytes, computed here independently of the subject's code."""
+    import hashlib
+
+    with open(path, "rb") as handle:
+        data = handle.read()
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def test_copied_files_equal_their_source():
+    """T22 (B1, copy form): every copied file has the git blob id recorded for it at the commit the constant names;
+    no file is in the copy that has no recorded id, and none is missing."""
+    from quicknxs import liqref_engine
+
+    present = sorted(name for name in os.listdir(liqref_engine.COPY)
+                     if name != "__pycache__" and not name.endswith((".pyc", ".pyo")))
+    assert present == sorted(liqref_engine.FILES), (present, sorted(liqref_engine.FILES))
+    for name, (_upstream_path, blob) in sorted(liqref_engine.FILES.items()):
+        assert _blob_id(os.path.join(liqref_engine.COPY, name)) == blob, name
+
+
+def test_the_copy_is_what_lr_reduction_means(tmp_path):
+    """T23 (B1, copy form): in a fresh interpreter, after `quicknxs.liqref_engine` is imported, `lr_reduction` is the
+    copy; with a made-up `lr_reduction` from another place already loaded, the import raises and names both places."""
+    from quicknxs import liqref_engine
+
+    code = "import quicknxs.liqref_engine, lr_reduction, lr_reduction.nr_tools; print(lr_reduction.__file__); " \
+           "print(lr_reduction.nr_tools.__file__)"
+    result = subprocess.run([sys.executable, "-c", code], cwd=REPO, capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stderr[-1000:]
+    first, second = result.stdout.split()
+    assert os.path.dirname(first) == liqref_engine.COPY and os.path.dirname(second) == liqref_engine.COPY
+    other = tmp_path / "elsewhere" / "lr_reduction"
+    other.mkdir(parents=True)
+    (other / "__init__.py").write_text("# made up\n")
+    code = "import sys; sys.path.insert(0, %r); import lr_reduction; import quicknxs.liqref_engine" % str(other.parent)
+    result = subprocess.run([sys.executable, "-c", code], cwd=REPO, capture_output=True, text=True, timeout=60)
+    assert result.returncode != 0
+    assert "ImportError" in result.stderr and str(other) in result.stderr and liqref_engine.COPY in result.stderr, \
+        result.stderr[-1000:]
+
+
+def _made_up_copy(tmp_path):
+    """A made-up upstream holding src/lr_reduction/ and LICENSE at one commit, and the FILES table of a copy of it."""
+    upstream = tmp_path / "made-up-upstream"
+    (upstream / "src" / "lr_reduction").mkdir(parents=True)
+    (upstream / "src" / "lr_reduction" / "nr_tools.py").write_text("# made up\n")
+    (upstream / "LICENSE").write_text("made up\n")
+    _git(upstream, "init", "-q")
+    _git(upstream, "config", "uploadpack.allowAnySHA1InWant", "true")
+    _git(upstream, "add", "-A")
+    _git(upstream, "commit", "-q", "-m", "made up")
+    commit = _git(upstream, "rev-parse", "HEAD").strip()
+    module = upstream / "src" / "lr_reduction" / "nr_tools.py"
+    files = {"nr_tools.py": ("src/lr_reduction/nr_tools.py", _blob_id(module)),
+             "LICENSE": ("LICENSE", _blob_id(upstream / "LICENSE"))}
+    return "file://" + str(upstream), commit, files
+
+
+def test_gate_holds_the_copy_to_upstream(tmp_path):
+    """B1 (copy form): the gate's facts hold the recorded blob ids to upstream at the recorded commit; a recorded id
+    upstream does not have is a problem; an upstream that cannot be read is said, and is no problem."""
+    from gate import runner
+
+    url, commit, files = _made_up_copy(tmp_path)
+    value, problem = runner.copy_against_upstream(url, commit, files)
+    assert problem is None and value.startswith("2 files equal at %s" % commit[:12]), (value, problem)
+    changed = dict(files, LICENSE=("LICENSE", "0" * 40))
+    value, problem = runner.copy_against_upstream(url, commit, changed)
+    assert problem is not None and "LICENSE" in problem, (value, problem)
+    value, problem = runner.copy_against_upstream("file://" + str(tmp_path / "absent"), commit, files)
+    assert problem is None and value.startswith("unreadable"), (value, problem)
