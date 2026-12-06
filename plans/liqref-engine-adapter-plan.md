@@ -15,7 +15,7 @@ ledger, named here by file.
 
 ## Declared scope
 
-**In.** Five new files and nothing else.
+**In.** Five new files, and one line of one existing file.
 
 1. `quicknxs/liqref/__init__.py` and `quicknxs/liqref/adapter.py`: the recipe, the result, the one function
    that reduces, the one error type (B1 to B8).
@@ -23,10 +23,16 @@ ledger, named here by file.
    reduction (B9). K1's machinery asks for a function of a module: a leg is found by its file, under a name
    that the machinery's spawned workers cannot import.
 3. `tests/liqref_adapter_test.py`: the pins of section 6 that need no facility.
+4. One line of `tests/gate_test.py`, in K1's test of the legs the gate finds
+   (`test_gate_runs_the_legs_it_finds`): the assertion that the legs found are exactly K1's three becomes the
+   assertion that K1's three are among them. Nothing else of that file is changed. K1's own clause says that a
+   later work item adds a leg by adding a file; as built, its test did not allow it (B10). The same line is
+   changed in the same way by the MAGREF guard's work item; whichever is merged second finds it done.
 
 **Out.**
 
-- Every existing file of `quicknxs/`, `gate/` and `tests/`. K1's legs and its comparison are not changed.
+- Every existing file of `quicknxs/`, `gate/` and `tests/`, but for the one line of the scope's item 4. K1's legs
+  and its comparison are not changed.
 - The window and the model object behind it (K20); a recipe read from a reduced file (K4); the direct-beam
   object (K5); any file written for a user (K6).
 - Reducing the other angles when one fails, and telling a user about a setting the library does not know:
@@ -87,6 +93,7 @@ equal Q in this environment is the reference's.
 | B7 | **One call at a time.** A call that arrives in the same process while another is running waits for it. |
 | B8 | **One error type.** An exception that the library raises during a call, and every refusal of B2, is raised as the adapter's one error type; an interrupt or an exit of the interpreter passes through unchanged. It carries the run it belongs to where one is known, the library's own message, and the library's exception as its cause. The adapter does not retry, leave an angle out, or drop a setting. |
 | B9 | **The gate gets a leg of its own:** a file under `gate/legs/` with `NAME = "ground-truth-program"` and `ORDER = 25`, which puts it after K1's library-direct leg, and its row driver in a module of `gate/`. It uses K1's rows machinery and K1's comparison as they are (V15): the leg is the machinery's preconditions, the reference's self-check, and the machinery run with a row reduction of this work item's own; it copies none of them. The machinery gives the scratch directory, the workers, the run conditions, the bound on a row and the decision on a host fault. For every row of the manifest it makes the recipe from the row's reference recipe (the runs, the settings, the experiment; the raw runs from the facility's directory of that experiment; the direct beams from the copies the seat's cache verified), reduces it through B1, writes each returned set of arrays as the library writes a data block (V3: the four columns, tab-separated, numpy's default format) and holds the combined curve and every angle to the recipe's hashes with K1's comparison, so that a row reads identical where the arrays are the library's to the last bit, and equal to nine digits where they are not. It reduces under the conditions the reference's own rebuild sets, which the machinery sets: the non-interactive backend, and one thread for each numerical library. A failure names the manifest row and the curve, never an experiment, a sequence or a run. A row fails if its reduction through B1 left a figure open, left a file beside the ones the row reduction writes for the comparison, or let the library print on standard output. An input or output error on the mount, or a read that does not return, is the machinery's to decide, as in K1's leg. K1's library-direct leg is not changed and still runs: a difference then shows whether the environment or the program made it. |
+| B10 | **K1's test of the legs lets a leg be added.** It asserts that K1's three legs are among the legs found and, as before, that `suite` and `ground-truth` come first and `reference-leak` last. It no longer asserts that they are the only ones. |
 
 ## 4. Files to change
 
@@ -112,6 +119,7 @@ equal Q in this environment is the reference's.
 | 8 | a later work item calls from a second thread while a reduction runs | edge | the second waits | T8 |
 | 9 | the mount gives an input or output error during the leg | common on the analysis cluster | host error, no verdict on the subject | B9; K1's rule |
 | 10 | a recipe's settings name an output directory | pathological | refused: a recipe has no output path, and the adapter writes nowhere | T3 |
+| 11 | **observed 2026-12-06, on the MAGREF guard's branch:** K1's test of the legs asserts the exact set of K1's three, so the suite fails as soon as a leg is added | observed | the one line is edited (B10); nothing else of K1 is touched | B10; T11 |
 
 ## 6. Red-Green seed
 
@@ -134,6 +142,7 @@ held by T1 and T10 in the suite and by the leg on every row.
 | T8 `test_one_call_at_a_time` | B7: two threads call; the stand-in records entry and exit; they do not overlap |
 | T9 `test_library_errors_are_wrapped` | B8: for each kind of V10 raised by the stand-in, at construction and in `reduce`, the adapter's error carries the library's message and has the exception as its cause; an interrupt raised by the stand-in comes out as itself |
 | T10 `test_real_class_missing_run` | the real class, as far as it goes without data: a recipe of made-up settings whose run has no file in an empty raw directory gives the adapter's error naming that run, with the library's `FileNotFoundError` as its cause; B6 holds for that call |
+| T11 K1's `test_gate_runs_the_legs_it_finds`, as edited | B10: it passes with this leg in `gate/legs/`; it fails when one of K1's three leg files is not found |
 
 On the facility, by the Developer and again by the Integrator, written with the verdict:
 
@@ -163,13 +172,14 @@ branch introduces, one row per call site.
 | M8 | B1 | T2 | `quicknxs.config` imported by the adapter | T2 |
 | M9 | B9 | G2 | the leg made to compare the combined curve only | G2's second run |
 | M10 | T1 | T1 | one of the attributes the adapter sets misspelt in the pin's list | T1 |
+| M11 | B10 | T11 | one of K1's three leg files hidden from the discovery, each in turn | K1's test, each |
 
 ## 8. Acceptance criteria
 
 1. From the repository root on the facility, with the charter's exports: `pixi run gate` returns zero, with
    K1's legs and the new leg, each with its wall time; G1, G2 and G3 are written with the verdict.
-2. What this branch adds beyond K1's branch is the five new files and no other: `git diff --stat <K1's commit
-   that this branch holds>..HEAD`.
+2. What this branch adds beyond K1's branch is the five new files and the one line of `tests/gate_test.py` named in the scope, and no other: `git diff
+   --stat <K1's commit that this branch holds>..HEAD`.
 3. The suite passes with warnings as errors and lists no fewer tests than its base plus this file's; ruff is
    clean on the new files with the repository's configuration.
 4. Every row of section 7 has its observed result in a commit body; the mutation ledger lists the frame and
@@ -209,6 +219,10 @@ marked as inferred where it stands: this is what acceptance 6 was held to, three
 
 ## 10. Decisions
 
+- **D-7 — the one line of K1's test is edited here, and in the MAGREF guard's work item, in the same way.** K1 is at
+  its review and is not changed for it. The edit makes K1's own sentence true: a later work item adds a leg by
+  adding a file. Each later leg is ordered between K1's `ground-truth` and its `reference-leak`, which K1's
+  test still asserts.
 - **D-1 — the class, not `reduce_from_file`.** The class writes nothing when told so (V2), which makes "no
   file" true instead of contained. And the window's table will decide the order of the angles (K7), while
   `reduce_from_file` re-orders and regroups by the files' own log (V5). For the reference's rows the two give
@@ -244,6 +258,7 @@ marked as inferred where it stands: this is what acceptance 6 was held to, three
 | one error type | B8 | T9, T10 | M7 |
 | the library's seam | V1, V9 | T1 | M10 |
 | the program's own path reproduces the reference | B9, R1 | G1, G2 | M9 |
+| K1's test of the legs lets a leg be added | B10 | T11 | M11 |
 
 ## Revision history
 
@@ -278,3 +293,7 @@ marked as inferred where it stands: this is what acceptance 6 was held to, three
   clauses were read once for what cost K1 two reviews, sentences that say more than a test can show: B1, B4,
   B5, B6, B7 and B8 now say what T2, T4, T5, T6, T8 and T9 show, and B6 names what it does not claim. Section 9
   takes in K1's later learnings.
+- **v1 amended at build — 2026-12-06 (A-28), on the Developer's decision request for the MAGREF guard (D-24),**
+  which names this work item too: K1's own test of the legs asserts the exact set of K1's three, so the gate
+  fails as soon as a leg is added. The declared scope is widened by that one line (the scope's item 4, B10, T11,
+  M11, row 11, acceptance 2, D-7). Still v1, attempt 1 of 3: nothing was gated.
