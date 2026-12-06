@@ -529,3 +529,103 @@ def test_leak_leg_cannot_run_without_the_reference(tmp_path):
     for reference in (None, str(tmp_path / "absent")):
         status, _seconds, text = runner.run_leg(leg, runner.Context(reference=reference))
         assert status == runner.FAIL and "reference" in text and "PASS" not in text, text
+
+
+# ------------------------------------------------------------------------------------------------ the MAGREF baseline
+def _record(directory, version, date, kind="Specular", value="1.000000e-01", extra=None):
+    case = directory / "made-up-case"
+    case.mkdir(parents=True)
+    (case / "OUTCOME.txt").write_text("exported 1 files\nREF_M_0_Specular_all.dat\n")
+    (case / "REF_M_0_Specular_all.dat").write_text(
+        "# Datafile created by QuickNXS %s\n# Date: %s\n# Type: %s\n# Input file indices: 0\n"
+        "1.000000e-02\t%s\t1.000000e-03\n" % (version, date, kind, value))
+    if extra:
+        (case / extra).write_text("made up\n")
+    (directory / "record.json").write_text('{"when_utc": "%s"}' % date)
+    return str(directory)
+
+
+def test_baseline_comparison(tmp_path):
+    """T12 (B5): two records that differ only in the version and date header lines compare equal; any other
+    differing line, a header line included, is listed with its file and line; a file in one record only is
+    listed."""
+    from gate import magref_baseline
+
+    one = _record(tmp_path / "one", "1.3.0.dev1", "2026-12-05 10:00:00")
+    two = _record(tmp_path / "two", "1.3.0.dev9", "2026-12-06 11:11:11")
+    assert magref_baseline.compare(one, two) == []
+    three = _record(tmp_path / "three", "1.3.0.dev1", "2026-12-05 10:00:00", kind="OffSpec", value="2.000000e-01",
+                    extra="only-here.dat")
+    differences = magref_baseline.compare(one, three)
+    assert "made-up-case/REF_M_0_Specular_all.dat: line 3 of A differs from line 3 of B" in differences
+    assert "made-up-case/REF_M_0_Specular_all.dat: line 5 of A differs from line 5 of B" in differences
+    assert any(line.startswith("made-up-case/only-here.dat: only in ") for line in differences), differences
+    assert len(differences) == 3, differences
+
+
+# ------------------------------------------------------------------------------------------------ the set-up check
+VERIFY_SCRIPT = '''import sys
+print("IPTS-%s 864201  identical")
+print("verify --quick: 1 identical")
+print("library: the expected numbers were built under release 3.1.0; the reference was made with 3.1.0")
+sys.exit(%d)
+'''
+
+
+def _setup_fixture(tmp_path, verify_exit=0):
+    """A made-up reference with one manifest row and a script standing in for the reference's own, and a cache
+    with a build record and that row's expected files."""
+    import json
+
+    reference = tmp_path / "reference"
+    recipe_dir = reference / "reference" / "recipes" / ("IPTS-" + LEAK_EXPERIMENT)
+    recipe_dir.mkdir(parents=True)
+    recipe = {"ipts": "IPTS-" + LEAK_EXPERIMENT, "sequence": LEAK_RUNS[0],
+              "expected": {"per_angle": [{"position": 1, "run": int(LEAK_RUNS[0])}]}}
+    (recipe_dir / ("REFL_%s.json" % LEAK_RUNS[0])).write_text(json.dumps(recipe))
+    (reference / "reference" / "manifest.tsv").write_text(
+        "ipts\tsequence\trecipe\nIPTS-%s\t%s\trecipes/IPTS-%s/REFL_%s.json\n" % (
+            LEAK_EXPERIMENT, LEAK_RUNS[0], LEAK_EXPERIMENT, LEAK_RUNS[0]))
+    (reference / "scripts").mkdir()
+    (reference / "scripts" / "ground_truth_reference.py").write_text(VERIFY_SCRIPT % (LEAK_EXPERIMENT, verify_exit))
+    cache = tmp_path / "cache"
+    expected = cache / "expected" / ("IPTS-" + LEAK_EXPERIMENT) / LEAK_RUNS[0]
+    expected.mkdir(parents=True)
+    (expected / ("REFL_%s_combined_reference.dat" % LEAK_RUNS[0])).write_text("1 2 3 4\n")
+    (expected / ("REFL_%s_1_%s_reference.dat" % (LEAK_RUNS[0], LEAK_RUNS[0]))).write_text("1 2 3 4\n")
+    (cache / "BUILD.json").write_text('{"library": "3.1.0"}')
+    return str(reference), str(cache), expected
+
+
+def test_reference_setup_check(tmp_path):
+    """T13 (B6): a made-up reference and cache pass and the tally and release are printed; each missing piece is
+    named; no experiment and no run is printed."""
+    from gate import reference_setup
+
+    reference, cache, expected = _setup_fixture(tmp_path)
+    ok, lines = reference_setup.check(reference, cache)
+    text = "\n".join(lines)
+    assert ok, text
+    assert "verify --quick: 1 identical" in text and "built under release 3.1.0" in text, text
+    assert LEAK_EXPERIMENT not in text and LEAK_RUNS[0] not in text, text
+
+    def missing(reference_dir, cache_dir, named):
+        ok, lines = reference_setup.check(reference_dir, cache_dir)
+        text = "\n".join(lines)
+        assert not ok and named in text, (named, text)
+        assert LEAK_EXPERIMENT not in text and LEAK_RUNS[0] not in text, text
+
+    missing(None, cache, "QUICKNXS_LIQREF_REFERENCE")
+    missing(str(tmp_path / "absent"), cache, "manifest.tsv")
+    missing(reference, None, "QUICKNXS_LIQREF_CACHE")
+    os.remove(os.path.join(cache, "BUILD.json"))
+    missing(reference, cache, "BUILD.json")
+    (tmp_path / "cache" / "BUILD.json").write_text('{"library": "3.1.0"}')
+    os.remove(str(expected / ("REFL_%s_1_%s_reference.dat" % (LEAK_RUNS[0], LEAK_RUNS[0]))))
+    missing(reference, cache, "manifest row 1")
+    other = tmp_path / "other"
+    other.mkdir()
+    reference, cache, _expected = _setup_fixture(other, verify_exit=1)
+    missing(reference, cache, "verify")
+    os.remove(os.path.join(reference, "reference", "recipes", "IPTS-" + LEAK_EXPERIMENT, "REFL_%s.json" % LEAK_RUNS[0]))
+    missing(reference, cache, "manifest row 1")
