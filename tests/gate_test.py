@@ -400,7 +400,7 @@ def test_leg_that_cannot_run_is_a_failure(tmp_path):
     mount = tmp_path / "mount"
     (mount / "REF_L").mkdir(parents=True)
     cache = tmp_path / "cache"
-    cache.mkdir()
+    (cache / "direct-beam").mkdir(parents=True)
     cases = [
         (dict(reference=None, cache=str(cache), data_root=str(mount)), "QUICKNXS_LIQREF_REFERENCE"),
         (dict(reference=str(tmp_path / "absent"), cache=str(cache), data_root=str(mount)), "reference"),
