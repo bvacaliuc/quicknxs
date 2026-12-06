@@ -1,11 +1,16 @@
 """The reference-leak rule (B9): what a branch adds over the campaign's base names nothing of the reference.
 
-The tokens come from the exported reference at run time (its recipes and every table of it, read by their columns'
-names); none is written in this repository. What is read: what every commit since the merge base with the base branch
-adds (a merge commit for what it adds itself, not what a parent brought), what the working tree adds beyond HEAD
-(tracked, and untracked files that are not ignored, whole), the name of every path added, the commits' messages and
-the branch's name. Every file is read whatever it is called and however the seat's git is configured. Tokens are
-matched in context, not as bare strings:
+The tokens come from the exported reference at run time (``Tokens.from_reference`` says which columns and fields);
+none is written in this repository. What is read: what every commit since the merge base with the base branch adds (a
+merge commit for what it adds beyond its parents), what the working tree adds beyond HEAD (tracked, and untracked
+files that are not ignored, whole), the name of every path added (a renamed path is added under its new name), the
+commits' messages and the branch's name. Every added line is read as text: UTF-8, and a file holding a NUL byte (what
+git takes for binary) byte for byte as Latin-1; a token written in another encoding or inside compressed content is
+not seen. Names are listed NUL-separated with rename detection off, and contents are read from git's objects with the
+added lines computed here (no diff text is asked of git), so what is read does not depend on the seat's git
+configuration or attributes in six respects: the prefixes a diff prints, the quoting of names, a textconv driver, an
+external diff driver, an attribute that marks a path as binary or as having no diff, and rename detection. No other
+respect is claimed. Tokens are matched in context, not as bare strings:
 
 - an experiment of the reference, written ``IPTS-<n>`` (or ``IPTS_<n>``, ``IPTS <n>``, any case);
 - a run of the reference (a number of four digits or more) where it stands as a run: in a raw file name
@@ -21,6 +26,7 @@ value: a path that holds a token is printed with the token left out. A token in 
 answered by a later commit: the leg stays red (the plan's failure-mode row 19).
 """
 import csv
+import difflib
 import glob
 import json
 import os
@@ -54,11 +60,19 @@ class Tokens(object):
 
     @classmethod
     def from_reference(cls, reference):
-        """The tokens of an exported reference directory: every experiment, run, direct-beam file name and hash that
-        any of its tables or any of its recipes records, whatever the shape of the field. The tables are every
-        ``reference/*.tsv``, read by their columns' names, so that a table added later is read too: a column named
-        for an experiment (``ipts``, ``*experiment*``), for runs (``*run*``, ``sequence``), for direct-beam files
-        (``direct_beam``) or for hashes (``*sha1*``); an experiment written ``IPTS-<n>`` is read from every cell."""
+        """The tokens of an exported reference directory. Read, and nothing else:
+
+        - every table ``reference/*.tsv``, by its columns' names, so that a table added later is read too: a column
+          named ``ipts`` or for an experiment (``*experiment*``) gives experiments; one named for runs (``*run*``),
+          for a sequence (``sequence``) or for files (``*file*``) gives every number of four digits or more in its
+          cells; ``direct_beam`` gives direct-beam file names; one named for hashes (``*sha1*``) gives hashes; every
+          cell gives the experiments written ``IPTS-<n>`` in it;
+        - every recipe ``reference/recipes/*/*.json``: every ``IPTS-<n>`` in it (its paths included) and in its
+          directory's name; the numbers of its file name, ``sequence``, ``runs``, ``config.RBnum`` and
+          ``config.Sname``; ``config.DBname``; for each direct-beam file, ``name``, ``sha1``, ``db_runs`` and the
+          numbers of its ``name`` and of its ``path``; the expected ``run`` and hashes of every file.
+
+        Other fields are not read; the numbers of settings (the limits of the time of flight) are not runs."""
         experiments, runs, beams, hashes = set(), set(), set(), set()
 
         def experiment(text):
@@ -85,7 +99,7 @@ class Tokens(object):
                             experiments.update(re.findall(r"\d{3,}", cell))
                         elif "sha1" in name:
                             hashes.update(part.lower() for part in parts(cell))
-                        elif "run" in name or name == "sequence":
+                        elif "run" in name or name == "sequence" or "file" in name:
                             numbers(cell)
                         elif "direct_beam" in name:
                             beams.update(parts(cell, r","))
@@ -179,13 +193,13 @@ class Finding(object):
 
 
 class Unattributable(Exception):
-    """A line of a diff that the scan cannot attribute to a path: the leg cannot run."""
+    """A changed file whose content the scan cannot read, so its lines cannot be attributed: the leg cannot run."""
 
 
-# Every git call fixes how paths are printed, whatever the seat's configuration; paths themselves are listed
-# NUL-separated (-z), never parsed from a diff header.
+# Every git call fixes how paths are printed; names are listed NUL-separated (-z) with rename detection off, and no
+# diff of contents is asked of git (contents come from its objects, see _file_added).
 GIT_FIXED = ("-c", "core.quotePath=false", "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false",
-             "-c", "diff.relative=false", "-c", "color.ui=never", "-c", "diff.external=")
+             "-c", "diff.relative=false", "-c", "color.ui=never")
 
 
 def _git(repo, *args, check=True, raw=False):
@@ -197,7 +211,8 @@ def _git(repo, *args, check=True, raw=False):
 
 def _changed(repo, old, new=None):
     """[(status, path)] of what changed from ``old`` to ``new`` (the working tree when None), deletions left out."""
-    out = _git(repo, "diff", "--name-status", "-z", "--no-renames", old, *([new] if new else []), "--")
+    out = _git(repo, "diff", "--name-status", "-z", "--no-renames", "--no-ext-diff", old, *([new] if new else []),
+               "--")
     fields = out.split("\0")
     changed = []
     for index in range(0, len(fields) - 1, 2):
@@ -207,57 +222,51 @@ def _changed(repo, old, new=None):
     return changed
 
 
-def added_lines(diff):
-    """(binary, [(line number, text)]) of the added lines of a one-file diff. A line that adds text outside a hunk
-    cannot be attributed and raises Unattributable."""
-    lines, number, in_hunk, binary = [], 0, False, False
-    for line in diff.split("\n"):
-        if line.startswith("@@"):
-            match = re.match(r"@@ -\S+ \+(\d+)", line)
-            if not match:
-                raise Unattributable("a hunk header the scan cannot read")
-            number, in_hunk = int(match.group(1)), True
-        elif not in_hunk:
-            if line.startswith(("Binary files ", "GIT binary patch")):
-                binary = True
-            elif line.startswith("+") and not line.startswith("+++ "):
-                raise Unattributable("an added line outside a hunk")
-        elif line.startswith("+"):
-            lines.append((number, line[1:]))
-            number += 1
-    return binary, lines
+def _read_blob(repo, revision, path):
+    """The bytes of ``path`` at ``revision``, read from git's objects (no textconv, no filter), or None if absent."""
+    result = subprocess.run(("git", "-C", repo) + GIT_FIXED + ("cat-file", "blob", "%s:%s" % (revision, path)),
+                            capture_output=True, timeout=300)
+    return result.stdout if result.returncode == 0 else None
 
 
-def _blob(repo, revision, path):
-    return _git(repo, "cat-file", "blob", "%s:%s" % (revision, path), check=False, raw=True)
+def _lines(data):
+    """The lines of a file's bytes as text: UTF-8, or Latin-1 byte for byte where the file holds a NUL byte."""
+    if not data:
+        return []
+    return (data.decode("latin-1") if b"\0" in data else data.decode("utf-8", "replace")).splitlines()
 
 
-def _text_lines(data, binary):
-    text = data.decode("latin-1") if binary or b"\0" in data else data.decode("utf-8", "replace")
-    return list(enumerate(text.splitlines(), 1))
+def _new_lines(before, after):
+    """[(line number, text)] of the lines of ``after`` that are not matched in ``before``."""
+    matcher = difflib.SequenceMatcher(None, before, after, autojunk=False)
+    return [(index + 1, after[index]) for tag, _a, _b, start, end in matcher.get_opcodes()
+            if tag in ("insert", "replace") for index in range(start, end)]
 
 
 def _file_added(repo, old, new, path):
-    """[(line number, text)] that ``new`` (the working tree when None) adds to ``path`` over ``old``."""
-    diff = _git(repo, "diff", "--no-color", "--no-ext-diff", "--no-renames", "-U0", old, *([new] if new else []),
-                "--", ":(literal)" + path)
-    binary, lines = added_lines(diff)
-    if not binary:
-        return lines
+    """[(line number, text)] that ``new`` (the working tree when None) adds to ``path`` over ``old``, both read from
+    git's objects (the new one from the file itself for the working tree). Unreadable content cannot be attributed."""
     if new:
-        return _text_lines(_blob(repo, new, path), True)
-    with open(os.path.join(repo, path), "rb") as handle:
-        return _text_lines(handle.read(), True)
+        data = _read_blob(repo, new, path)
+        if data is None:
+            raise Unattributable("a changed file's content could not be read at %s" % new[:12])
+    else:
+        try:
+            with open(os.path.join(repo, path), "rb") as handle:
+                data = handle.read()
+        except OSError as error:
+            raise Unattributable("a changed file of the working tree could not be read (%s)" % type(error).__name__)
+    return _new_lines(_lines(_read_blob(repo, old, path)), _lines(data))
 
 
 def _commit_places(repo, commit, parents):
-    """(place, text) of what one commit adds itself: its lines over its first parent and the names of the paths it
-    adds; for a merge, a line or a path another parent already holds is that parent's, not the merge's."""
+    """(place, text) of what one commit adds: its lines over its first parent and the names of the paths it adds; for
+    a merge, what it adds beyond its parents (a line or a path another parent holds is left out)."""
     label, first, others = "commit %s" % commit[:12], parents[0], parents[1:]
     places = []
     for status, path in _changed(repo, first, commit):
-        held = [set(_blob(repo, other, path).decode("utf-8", "replace").splitlines()) for other in others]
-        if status == "A" and not any(_blob(repo, other, path) for other in others):
+        held = [set(_lines(_read_blob(repo, other, path))) for other in others]
+        if status == "A" and not any(_read_blob(repo, other, path) is not None for other in others):
             places.append((label, "path", path, None, path))
         for number, text in _file_added(repo, first, commit, path):
             if not any(text in lines for lines in held):
@@ -285,7 +294,7 @@ def _added(repo, merge_base):
                 data = handle.read()
         except OSError:
             continue
-        for number, text in _text_lines(data, False):
+        for number, text in enumerate(_lines(data), 1):
             places.append(("working tree", "line", path, number, text))
     return places
 

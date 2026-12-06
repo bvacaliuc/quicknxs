@@ -1174,9 +1174,10 @@ def test_leak_scan_reads_every_name_and_configuration(tmp_path, isolated_git):
             (repo / ".git" / "info" / "attributes").write_text(attributes + "\n")
         name = NAMES[1] if respect == "quoting" else "fixture.txt"
         if respect == "rename detection":
-            _commit(repo, {"before.txt": "a\nb\nc\nd\n"})
+            body = "".join("made-up line %d\n" % index for index in range(60))  # large enough to be seen renamed
+            _commit(repo, {"before.txt": body})
             _git(repo, "mv", "before.txt", name)
-            (repo / name).write_text("a\nb\nc\nd\n" + line)
+            (repo / name).write_text(body + line)
             _git(repo, "add", "-A")
             _git(repo, "commit", "-q", "-m", "renamed")
         else:
