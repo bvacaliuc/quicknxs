@@ -69,8 +69,8 @@ def _sha256(path):
 
 
 def _write_record(root, record, outcomes=None, header="1.3.0", date="2026-12-06 12:00:00"):
-    """A made-up record in ``root``: one directory per case, its files and its OUTCOME.txt. ``outcomes`` gives a
-    case's raised line in place of its files."""
+    """A made-up record in ``root``: one directory per case, its files and its OUTCOME.txt, and a record.json.
+    ``outcomes`` gives a case's raised line in place of its files."""
     outcomes = outcomes or {}
     for case, files in record.items():
         directory = os.path.join(root, case)
@@ -85,6 +85,8 @@ def _write_record(root, record, outcomes=None, header="1.3.0", date="2026-12-06 
                     handle.write("\n".join(lines) + "\n")
         with open(os.path.join(directory, "OUTCOME.txt"), "w", encoding="utf-8") as handle:
             handle.write(text)
+    with open(os.path.join(root, "record.json"), "w", encoding="utf-8") as handle:
+        json.dump({"made up": True}, handle)
 
 
 class MadeUp(object):
