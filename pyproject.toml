@@ -43,9 +43,12 @@ configobj = ">=5.0"
 ipython = ">=8"
 qtconsole = ">=5"
 ipykernel = "*"
+sympy = "*"
+orsopy = "==1.2.1"
 
 [tool.pixi.pypi-dependencies]
 quicknxs-v1 = { path = ".", editable = true }
+lr_reduction = { git = "https://github.com/neutrons/LiquidsReflectometer.git", rev = "bb0b41eb85448683e4f7e55d339c008de8f4c81f" }
 
 [tool.pixi.feature.test.dependencies]
 pytest = ">=8"
