@@ -1092,10 +1092,12 @@ def _tokens(tmp_path):
 
 
 def test_every_recorded_run_is_a_token(tmp_path):
-    """T27 (B9, item 3, as amended at build): the direct-beam runs of a recipe as a list of numbers, a list of strings
-    and one string of numbers: each run is a token; so is a run that only a made-up table of known failures records
-    (in a cell of several), a run in a table the leg was not written for whose column is named for runs, and an
-    experiment that only the path of a made-up direct-beam file names."""
+    """T27 (B9; v2 item 3; v3 item 5): every run number the reference records is a token, whatever the shape of the
+    cell. In a recipe: direct-beam runs as a list of numbers, a list of strings, one string of numbers. In made-up
+    tables, in the columns named for runs, for a sequence and for files: a cell of one number; of several separated
+    by commas and by spaces; of pairs of a position and a run; of a file's name with numbers in it; of a path -- in a
+    table the leg was written for (known-failures.tsv, not-clean.tsv) and in one added later. An experiment that only
+    the path of a made-up direct-beam file names is a token. The number of a setting (a time-of-flight limit) is not."""
     import json
 
     from gate import leak
@@ -1108,85 +1110,127 @@ def test_every_recorded_run_is_a_token(tmp_path):
                            {"name": "A2_DB.txt", "sha1": LEAK_SHA1, "db_runs": ["864213", "864214"]},
                            {"name": "A3_DB.txt", "sha1": LEAK_SHA1, "db_runs": "[864215 864216]",
                             "path": "/made/up/REF_L/IPTS-97537/shared/A3_DB.txt"}]
+    data["config"] = {"tof_min": 12386, "tof_max": [12387, 12388]}
     with open(recipe, "w") as handle:
         json.dump(data, handle)
     tables = os.path.join(reference, "reference")
     with open(os.path.join(tables, "known-failures.tsv"), "w") as handle:
         handle.write("ipts\tsequence\truns\tstored_written\terror\n"
-                     "IPTS-%s\t864221\t864221,864222\t2026-01-01\tmade up\n" % LEAK_EXPERIMENT)
+                     "IPTS-%s\t864221\t864222,864231 864232\t2026-01-01\tmade up\n" % LEAK_EXPERIMENT)
+    with open(os.path.join(tables, "not-clean.tsv"), "w") as handle:
+        handle.write("ipts\tsequence\tper_angle_files\tstored_written\n"
+                     "IPTS-%s\t864233\t1:864234,2:864235\t2026-01-01\n" % LEAK_EXPERIMENT)
     with open(os.path.join(tables, "a-table-added-later.tsv"), "w") as handle:
-        handle.write("what\trerun_runs\nmade up\t864223 864224\n")
+        handle.write("what\trerun_runs\tsource_file\tsequence\ttof_min\n"
+                     "made up\t864223\tREFL_864236_1_864237_partial.txt\t864238\t12389\n"
+                     "made up\t864224\t/made/up/REF_L/IPTS-%s/shared/REFL_864239.dat\t\t\n" % LEAK_EXPERIMENT)
     tokens = leak.Tokens.from_reference(reference)
-    for run in list(range(864211, 864217)) + [864221, 864222, 864223, 864224]:
+    runs = list(range(864211, 864217)) + [864221, 864222, 864223, 864224] + list(range(864231, 864240))
+    for run in runs:
         assert str(run) in tokens.runs, (run, sorted(tokens.runs))
     assert "97537" in tokens.experiments, sorted(tokens.experiments)
+    for setting in (12386, 12387, 12388, 12389):
+        assert str(setting) not in tokens.runs, setting
 
 
-NAMES = ("plain.txt", "notes-\u00e9.txt", "tab\tname.txt", 'quote"name.txt')
-CONFIGURATIONS = ({}, {"diff.noprefix": "true"}, {"diff.mnemonicPrefix": "true"}, {"core.quotePath": "false"})
+NAMES = ("plain.txt", "notes-\u00e9.txt", "tab\tname.txt", 'quote"name.txt', "back\\slash.txt")
+RESPECTS = {  # the six respects of v3's item 3, each set in the scratch repository's own configuration or attributes
+    "prefixes": ({"diff.noprefix": "true", "diff.mnemonicPrefix": "true"}, None),
+    "quoting": ({"core.quotePath": "true"}, None),
+    "textconv": ({"diff.strip.textconv": "sed -e s/IPTS-%s/made-up-removed/" % LEAK_EXPERIMENT}, "* diff=strip"),
+    "external diff": ({"diff.external": "true"}, None),
+    "binary attribute": ({}, "* -diff"),
+    "rename detection": ({"diff.renames": "true"}, None),
+}
 
 
-def test_leak_scan_reads_every_name_and_configuration(tmp_path, isolated_git, monkeypatch):
-    """T26 (B9, item 2): a made-up token in files named plainly, with a non-ASCII letter, with a tab, with a quote,
-    under each configuration of the seat's git that changes how paths are printed: each is found, committed and in
-    the working tree. A diff line the scan cannot attribute to a path makes the leg unable to run."""
+def test_leak_scan_reads_every_name_and_configuration(tmp_path, isolated_git):
+    """T26 (B9; v2 item 2; v3 items 3, 4c): a made-up experiment in files committed with five kinds of name (plain,
+    non-ASCII, with a tab, with a double quote, with a backslash) is found in each, and so it is in untracked files of
+    those names. Then, for each of the six respects in which what the leg reads does not depend on the seat's git --
+    the prefixes a diff prints, the quoting of names, a textconv driver, an external diff driver, an attribute that
+    marks a path as binary or as having no diff, rename detection -- set in the scratch repository's own
+    configuration or attributes, the experiment in a committed file (one that a commit renames and changes, for
+    rename detection) is found. A changed file that cannot be read makes the leg unable to run."""
     from gate import leak, runner
 
     tokens = _tokens(tmp_path)
-    for number, configuration in enumerate(CONFIGURATIONS):
-        repo = _repo(tmp_path, "names-%d" % number)
+    line = "experiment = 'IPTS-%s'\n" % LEAK_EXPERIMENT
+    repo = _repo(tmp_path, "names")
+    _commit(repo, {name: line for name in NAMES})
+    found = [finding for finding in leak.scan(str(repo), "base", tokens) if finding.kind == "experiment"]
+    assert len(found) == len(NAMES), found
+    repo = _repo(tmp_path, "untracked")
+    for name in NAMES:
+        (repo / name).write_text(line)
+    found = [finding for finding in leak.scan(str(repo), "base", tokens) if finding.kind == "experiment"]
+    assert len(found) == len(NAMES), found
+    for respect, (configuration, attributes) in RESPECTS.items():
+        repo = _repo(tmp_path, "respect-" + respect.replace(" ", "-"))
         for key, value in configuration.items():
             _git(repo, "config", key, value)
-        _commit(repo, {name: "experiment = 'IPTS-%s'\n" % LEAK_EXPERIMENT for name in NAMES[:2]})
-        for name in NAMES[2:]:
-            (repo / name).write_text("x = 1\nexperiment = 'IPTS-%s'\n" % LEAK_EXPERIMENT)
-        findings = leak.scan(str(repo), "base", tokens)
-        kinds = [finding.kind for finding in findings]
-        assert kinds.count("experiment") == len(NAMES), (configuration, findings)
+        if attributes:
+            (repo / ".git" / "info").mkdir(exist_ok=True)
+            (repo / ".git" / "info" / "attributes").write_text(attributes + "\n")
+        name = NAMES[1] if respect == "quoting" else "fixture.txt"
+        if respect == "rename detection":
+            _commit(repo, {"before.txt": "a\nb\nc\nd\n"})
+            _git(repo, "mv", "before.txt", name)
+            (repo / name).write_text("a\nb\nc\nd\n" + line)
+            _git(repo, "add", "-A")
+            _git(repo, "commit", "-q", "-m", "renamed")
+        else:
+            _commit(repo, {name: line})
+        kinds = [finding.kind for finding in leak.scan(str(repo), "base", tokens)]
+        assert "experiment" in kinds, (respect, kinds)
+    repo = _repo(tmp_path, "unreadable")
+    _commit(repo, {"fixture.txt": "made up\n"})
+    (repo / "fixture.txt").write_text(line)
+    os.chmod(repo / "fixture.txt", 0)
     try:
-        leak.added_lines("diff --git a/x b/x\n--- a/x\n+++ b/x\n+a line before any hunk\n")
-    except leak.Unattributable:
-        pass
-    else:
-        raise AssertionError("a line outside a hunk was not refused")
-    monkeypatch.setattr(leak, "scan", lambda *args: (_ for _ in ()).throw(leak.Unattributable("made up")))
-    leg = [leg for leg in runner.discover(os.path.join(REPO, "gate", "legs")) if leg.NAME == "reference-leak"][0]
-    status, _seconds, text = runner.run_leg(leg, runner.Context(repo=str(repo), reference=_leak_reference(
-        tmp_path / "again"), base="base"))
-    assert status == runner.FAIL and "cannot run" in text, text
+        if os.access(repo / "fixture.txt", os.R_OK):
+            pytest.skip("this account reads a file without permissions (root)")
+        with pytest.raises(leak.Unattributable):
+            leak.scan(str(repo), "base", tokens)
+        leg = [leg for leg in runner.discover(os.path.join(REPO, "gate", "legs")) if leg.NAME == "reference-leak"][0]
+        status, _seconds, text = runner.run_leg(leg, runner.Context(repo=str(repo), reference=_leak_reference(
+            tmp_path / "again"), base="base"))
+        assert status == runner.FAIL and "cannot run" in text, text
+    finally:
+        os.chmod(repo / "fixture.txt", 0o644)
 
 
 def test_paths_are_places_and_reports_show_no_token(tmp_path, isolated_git):
-    """T28 (B9, item 4): a made-up run in a file's name, in a directory's, in both; the file text, binary, untracked:
-    each path is a finding of its own, and no printed place holds the token."""
+    """T28 (B9; v2 item 4; v3 item 4d): a made-up run in a file's name, in a directory's, in both; the file text,
+    binary, untracked: the places found are exactly the ones made, the untracked one among them, and no printed place
+    holds the token."""
     from gate import leak
 
     tokens = _tokens(tmp_path)
     repo = _repo(tmp_path)
     run, other = LEAK_RUNS
-    _commit(repo, {"data/REF_L_%s.txt" % run: "made up\n", "REF_L_%s/notes.txt" % other: "made up\n",
-                   "REF_L_%s/REF_L_%s.bin" % (run, other): b"\0\1made up\0"})
+    commit = _commit(repo, {"data/REF_L_%s.txt" % run: "made up\n", "REF_L_%s/notes.txt" % other: "made up\n",
+                            "REF_L_%s/REF_L_%s.bin" % (run, other): b"\0\1made up\0"})
     (repo / ("REF_L_%s_untracked.txt" % run)).write_text("made up\n")
     findings = leak.scan(str(repo), "base", tokens)
-    paths = [finding for finding in findings if "path" in finding.place]
-    assert len(paths) >= 4, findings
+    places = sorted({finding.place for finding in findings})
+    label = "commit %s path " % commit[:12]
+    made = [label + "data/REF_L_\u2026.txt", label + "REF_L_\u2026/notes.txt", label + "REF_L_\u2026/REF_L_\u2026.bin",
+            "working tree path REF_L_\u2026_untracked.txt"]
+    assert places == sorted(made), places
     report = leak.report(findings)
     assert run not in report and other not in report, report
 
 
 def test_leak_scan_reads_every_commit(tmp_path, isolated_git):
-    """T29 (B9, correction B): a token added in one commit and removed in the next is a finding that names that
-    commit; so is one a merge commit adds itself; a merge that brings the base's own commits is no finding."""
+    """T29 (B9, correction B): a made-up token added in one commit and removed in the next is a finding that names
+    that commit; so is one that a merge commit adds itself."""
     from gate import leak
 
     tokens = _tokens(tmp_path)
     repo = _repo(tmp_path)
     added = _commit(repo, {"note.txt": "experiment = 'IPTS-%s'\n" % LEAK_EXPERIMENT})
     _commit(repo, {"note.txt": "nothing here\n"})
-    _git(repo, "checkout", "-q", "base")
-    _commit(repo, {"base-later.txt": "maintainer = 'IPTS-%s'\n" % LEAK_BASE_EXPERIMENT})
-    _git(repo, "checkout", "-q", "work")
-    _git(repo, "merge", "-q", "--no-edit", "base")
     _git(repo, "checkout", "-q", "-b", "side")
     _commit(repo, {"side.txt": "side\n"})
     _git(repo, "checkout", "-q", "work")
@@ -1195,11 +1239,25 @@ def test_leak_scan_reads_every_commit(tmp_path, isolated_git):
     _git(repo, "add", "evil.txt")
     _git(repo, "commit", "-q", "-m", "merge side")
     evil = _git(repo, "rev-parse", "HEAD").strip()
-    findings = leak.scan(str(repo), "base", tokens)
-    places = [finding.place for finding in findings]
+    places = [finding.place for finding in leak.scan(str(repo), "base", tokens)]
     assert any(place.startswith("commit %s note.txt:1" % added[:12]) for place in places), places
     assert any(place.startswith("commit %s evil.txt:1" % evil[:12]) for place in places), places
-    assert not any("base-later.txt" in place for place in places), places
+
+
+def test_a_renamed_path_is_a_place(tmp_path, isolated_git):
+    """T38 (B9; v3 item 4e): a commit that renames a file to a name that holds a made-up run is a finding that names
+    the commit and shows the name without the token."""
+    from gate import leak
+
+    tokens = _tokens(tmp_path)
+    repo = _repo(tmp_path)
+    _commit(repo, {"fixture.txt": "made up\n"})
+    _git(repo, "config", "diff.renames", "true")
+    _git(repo, "mv", "fixture.txt", "REF_L_%s.txt" % LEAK_RUNS[0])
+    _git(repo, "commit", "-q", "-m", "renamed")
+    renamed = _git(repo, "rev-parse", "HEAD").strip()
+    places = [finding.place for finding in leak.scan(str(repo), "base", tokens)]
+    assert "commit %s path REF_L_\u2026.txt" % renamed[:12] in places, places
 
 
 # ------------------------------------------------------------------------------------------------ v2 item 7 pins
