@@ -348,7 +348,7 @@ def test_host_error_is_not_a_verdict(made_up, leg, monkeypatch):
     assert status == runner.FAIL and "cannot run" in text and made_up.mount in text, text
     made_up.states = {made_up.mount: "error"}
     status, text = made_up.run()
-    assert status == runner.HOST and made_up.mount in text, text
+    assert status == runner.HOST and made_up.mount in text and "IPTS" not in text, text
 
 
 @pytest.mark.timeout(60)

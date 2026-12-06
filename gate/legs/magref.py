@@ -4,8 +4,8 @@ The leg records what this tree exports for the cases of ``gate.magref_baseline``
 reference's list of test runs, and the sample files under ``tests/``) in a child process, through K1's documented
 command (``record_command``), with a bound (``RECORD_BOUND``), into a scratch directory outside the repository and
 outside the mount. It compares that record with the baseline by K1's ``compare``, which leaves out the version and
-the date header lines and nothing else, and removes the scratch directory. No difference: it passes and says how many
-cases and files it compared.
+the date header lines and nothing else (K1's test_baseline_comparison), and removes the scratch directory. No
+difference: it passes and says how many cases and files it compared.
 
 The baseline (B2) is the record in ``magref-baseline/`` under the seat's cache (``QUICKNXS_LIQREF_CACHE``). The leg
 takes it only if its ``record.json`` says that it was made from the tree of ``quicknxs/`` named by ``BASELINE_TREE``,
@@ -13,19 +13,24 @@ that this tree was not modified, and that its lock file's hash is the hash of th
 the leg cannot run; it says which of the three failed and gives the two commands that make the baseline.
 
 Differences (B3) are listed file by file, each with its case and its file's name: a file in one record only, or how
-many of a file's lines differ or have no counterpart. Every number of four digits or more is left out of what the leg
-returns, so no run is named; of a record and of its hashes the leg returns that list and no more. A case that raised
-in the baseline and raises the same way now is no difference (its OUTCOME.txt is equal).
+many of a file's lines differ or have no counterpart. Every number of four digits or more is left out of that list
+and of the recorder's error line when the leg repeats it, so no run is named there; of a record and of its hashes the
+leg returns that list and no more. A case that raised in the baseline and raises the same way now is no difference
+(its OUTCOME.txt is equal) and is not looked at for the host's fault.
 
 Host faults (B4) are told apart before anything is called a difference. When the recorder's child does not end
-within its bound, its process group is ended (terminate, then kill); a child held in a read that the system does not
+within its bound, it is ended: terminate, then kill, each sent to its process group (the child's end is shown by
+tests/gate_magref_test.py; that of a process it started is inferred). A child held in a read that the system does not
 interrupt cannot be ended by the gate (inferred, not shown, as in gate/rows.py). Then, for a child that was ended
 (the case it was on: the first case directory of the record without its OUTCOME.txt, else the mount), and for every
 case that this record has as raised and the baseline has as exported: if what was raised carries one of the host's
-numbers (``runner.HOST_ERRNOS``, read in the two shapes the recorder writes them, Python's ``[Errno <n>]`` and h5py's
-``errno = <n>``), or K1's probe of a directory that case reads errors or does not answer, it is a host error, with no
-verdict on the subject; if such a directory is absent the leg cannot run; otherwise it is a failure, or a difference
-like any other. A host error names the mount and the cases, never an experiment's directory.
+numbers (``runner.HOST_ERRNOS``, read in the two shapes it takes in the recorder's ``raised <type>: <text>`` -- Python's
+``[Errno <n>]``, and ``errno = <n>`` of the HDF5 library under h5py, whose format strings in this environment's
+libhdf5 hold it), or K1's probe of a directory that case reads (its data's, its direct beam's) errors or does not
+answer, it is a host error, with no verdict on the subject; if such a directory is absent the leg cannot run;
+otherwise it is a failure, or a difference like any other. A host error names the mount and the cases, and no
+experiment's directory: each of the leg's three host errors is built from the mount, case names, exception types, the
+bound and numbers of the system, and tests/gate_magref_test.py reads each for the mount and for no experiment.
 
 How the baseline moves (B6). Only a work item that changes the environment, or one that had to change MAGREF so that
 LIQREF works, records a new baseline. It records it at its own tip (the two commands), shows the comparison of the old
@@ -51,8 +56,8 @@ BASELINE = "magref-baseline"
 # The tree of quicknxs/ the baseline is recorded from: K1's (the same at its second, third and fourth tips). It moves
 # only as the module's description says (B6).
 BASELINE_TREE = "f342ec698c0bb1417f221d90c9184ff47639cc4b"
-# The bound on the recorder's child, in seconds: far above one record of every case on an analysis node (the
-# measurement is in the campaign's ledger).
+# The bound on the recorder's child, in seconds: one record of every case took 23 s on an analysis node, and the leg
+# 18 s (the runs are in the campaign's ledger); a record still running after half an hour is taken to be stuck.
 RECORD_BOUND = 1800.0
 STOP_WAIT = 5.0
 MAKE = ("pixi install --locked",
