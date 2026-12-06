@@ -447,7 +447,7 @@ def _leak_reference(tmp_path):
     recipes = reference / "reference" / "recipes" / ("IPTS-" + LEAK_EXPERIMENT)
     recipes.mkdir(parents=True)
     recipe = {"ipts": "IPTS-" + LEAK_EXPERIMENT, "sequence": LEAK_RUNS[0], "runs": [int(run) for run in LEAK_RUNS],
-              "direct_beam": [{"name": LEAK_BEAM, "sha1": LEAK_SHA1, "db_runs": [int(LEAK_BEAM_RUN)]},
+              "direct_beam": [{"name": LEAK_BEAM, "sha1": LEAK_SHA1, "db_runs": [int(LEAK_BEAM_RUN), 0, 7]},
                               {"name": LEAK_ANGLE_BEAM, "sha1": LEAK_SHA1, "db_runs": [int(LEAK_BEAM_RUN)]}],
               "expected": {"combined": {"data_sha1": LEAK_DATA, "data_sha1_9digits": LEAK_NINE},
                            "per_angle": [{"position": 1, "run": int(LEAK_RUNS[0]), "data_sha1": LEAK_DATA,
@@ -502,9 +502,11 @@ def test_leak_rule_finds_each_class(tmp_path):
 
 def test_leak_rule_exceptions(tmp_path):
     """T10 (B9): a five-digit number that is no run of the reference, a run of the reference standing alone, an
-    angle-only direct-beam name, and an experiment the base already names: none fails."""
+    angle-only direct-beam name, an experiment the base already names, and a number of fewer than four digits in a
+    run's place (QuickNXS names an export by run 0) even where the reference holds it: none fails."""
     lines = ["timeout = 86420", "count = %s" % LEAK_RUNS[0], "beam = '%s'" % LEAK_ANGLE_BEAM,
-             "experiment = 'IPTS-%s'" % LEAK_BASE_EXPERIMENT, "sizes = [86420, 70707]"]
+             "experiment = 'IPTS-%s'" % LEAK_BASE_EXPERIMENT, "sizes = [86420, 70707]",
+             "name = 'REF_M_0_Specular_all.dat'", "runs = [7]"]
     assert _scan(tmp_path, lines, message="\n".join(lines)) == []
 
 
