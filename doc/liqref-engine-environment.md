@@ -107,8 +107,8 @@ time.
 | Leg | Order | Checks |
 |---|---|---|
 | `suite` | 10 | `python -m pytest`, everything QuickNXS already tests, with warnings as errors |
-| `ground-truth` | 20 | every row of the reference's manifest, reduced by the library in this environment, equals the reference's hashes at nine digits; each row in a freshly started worker process, under the reference build's run conditions (the non-interactive plotting backend, one thread for OMP, OpenBLAS and MKL), whatever the seat's environment sets |
-| `reference-leak` | 40 | what the branch adds over the base names nothing of the reference |
+| `ground-truth` | 20 | every row of the reference's manifest, reduced by the library in this environment, equals the reference's hashes at nine digits. The rows are reduced in worker processes started for the leg, never in the gate's own process, and a worker reduces more than one row (`QUICKNXS_GATE_JOBS` of them at once), under the reference build's run conditions (the non-interactive plotting backend, one thread for OMP, OpenBLAS and MKL), whatever the seat's environment sets |
+| `reference-leak` | 40 | what the branch adds over the base names nothing of the reference: what every commit since the merge base adds (a merge commit for what it adds itself), what the working tree adds beyond them (tracked or not), the name of every added path, the commits' messages and the branch's name |
 
 Exit status: 0 every leg passed; 1 a leg failed (a leg that cannot run fails and says why), a leg file did not load,
 a fact could not be read, or the run changed the working tree; 2 no verdict, the facility mount failed under a leg;
@@ -118,7 +118,27 @@ them).
 **Adding a leg** is adding a file `gate/legs/<name>.py` that defines `NAME`, `ORDER` and `run(ctx)`, returning
 `gate.runner.LegResult` or raising `gate.runner.CannotRun` or `gate.runner.HostError`. No other file changes. The
 `ground-truth` leg calls the library directly and stays as it is; QuickNXS's own LIQREF path gets a leg of its own,
-so that a difference shows whether the environment or the program made it.
+so that a difference shows whether the environment or the program made it. Such a leg reduces the same rows with
+the same machinery: `gate.rows.leg(ctx, reduce)`, with `reduce` a module-level function (the workers are spawned and
+find it by its module's name) that takes a `gate.rows.Row` and returns `(outcome, detail)`; the preconditions, the
+scratch directory, the workers, the bound, the host faults and the tally are the machinery's
+(`tests/gate_test.py::test_a_later_leg_can_use_the_rows_machinery`).
+
+**Host faults and rows that do not end.** An error a row raises is the host's when its number is one of the input or
+output errors a failing network mount gives (EIO, ESTALE, ETIMEDOUT, ENOTCONN and the like), with or without a file
+name on it; an error with no number is the host's only if a probe of the directory that row was reading (one
+`stat` and one directory entry, given 30 s) fails or does not answer at that moment; anything else is the row's. A
+row that has not ended 600 s after its worker took it up is ended and its worker stopped, and the same probe decides:
+a host error, or a failed row that says it did not end. The slowest of the 45 rows took 7.06 s with four workers on an
+analysis node (the median 0.86 s); `QUICKNXS_GATE_ROW_BOUND` changes the bound. A mount that is absent is a leg that
+cannot run; a mount that errors when read, or does not answer, is a host error. A host error names the mount and the
+manifest rows, never a directory of an experiment, and gives no verdict on the subject (exit 2).
+
+**A token of the reference in a commit.** The `reference-leak` leg reads every commit since the merge base, so that a
+token is seen before the push, while the commit can still be made again without it. A commit already pushed is not
+answered by a later one: the published history keeps it and is never rewritten, so the leg stays red at every later
+tip, and what becomes of the branch is the maintainer's decision. A path that holds a token is printed with the token
+left out.
 
 **What the gate needs**, all from the environment; no path of the facility's installation is written in this
 repository:
@@ -130,6 +150,7 @@ repository:
 | `QUICKNXS_LIQREF_CACHE` | the expected numbers rebuilt from it (the directory that holds `BUILD.json`) |
 | `QUICKNXS_LIQREF_BASE` | optional: the branch the `reference-leak` leg compares with; without it, `feature/liqref` as fetched |
 | `QUICKNXS_GATE_JOBS` | optional: how many rows the `ground-truth` leg reduces at once (4) |
+| `QUICKNXS_GATE_ROW_BOUND` | optional: the seconds after which a row that has not ended is ended (600) |
 
 and a readable `/SNS/REF_L`. A missing variable, directory or mount is a failure of the leg that needs it, never a
 pass and never a skip.
@@ -156,13 +177,18 @@ python -m gate.magref_baseline compare <record A> <record B>
 ```
 
 `record` reduces and exports, without a display, the reference's two MAGREF sets and the three sample files under
-`tests/`; `compare` lists every difference by file and line, leaving out the two header lines that carry the
-program's version and the date. Two records were taken: one at the base in the base's environment, one in this
-environment with `quicknxs/` unchanged. They compare with 0 differences. The records and their file lists stay out of
+`tests/` (or under `--inputs <directory>`); `compare` lists every difference by file and line, leaving out the two
+header lines that carry the program's version and the date. QuickNXS writes each input's absolute path into the
+headers it exports and pads a header column to that path's width, so the recorder writes the clone's directory as
+`<clone>` and drops the trailing spaces of those comment lines: a record does not depend on where the clone is
+(`tests/gate_test.py::test_record_does_not_depend_on_the_clone_directory`). Two records were taken: one at the base
+in the base's environment (from a worktree of the base under another directory), one in this environment with no
+existing file of `quicknxs/` changed. They compare with 0 differences. The records and their file lists stay out of
 this repository (the campaign's ledger holds the lists).
 
 ## Tests without a display
 
 `tests/__init__.py` chooses Qt's offscreen platform before it imports any test module, so the test listing needs no
 display and draws on none; a platform that is already set is respected
-(`tests/gate_test.py::test_listing_needs_no_display`).
+(`tests/gate_test.py::test_listing_needs_no_display`, which runs the listing with the virtual-display plug-in off, so
+that a display the plug-in starts cannot satisfy it).
