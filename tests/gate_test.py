@@ -1172,6 +1172,7 @@ V4_ANGLE_DATA, V4_ANGLE_NINE = "85b2d10d7fa94193", "bf20a20ab762d78a"
 # Each recipe field the document lists, with a made-up value of its own (v4 item 5): field -> (class, value).
 RECIPE_FIELDS = {
     "the recipe's directory": ("experiments", "97539"),
+    "the recipe's ipts": ("experiments", "97543"),
     "the recipe's file name": ("runs", "864251"),
     "sequence": ("runs", "864252"),
     "runs": ("runs", "864253"),
@@ -1200,7 +1201,7 @@ def test_each_listed_recipe_field_is_read(tmp_path):
     reference = _leak_reference(tmp_path)
     directory = os.path.join(reference, "reference", "recipes", "IPTS-97539")
     os.makedirs(directory)
-    recipe = {"ipts": "IPTS-97539", "sequence": "864252", "runs": [864253],
+    recipe = {"ipts": "IPTS-97543", "sequence": "864252", "runs": [864253],
               "config": {"RBnum": [864254], "Sname": "REFL_864255", "DBname": ["DB_made_up_9in_A2.txt"]},
               "direct_beam": [{"name": "DB_864256_A1.txt", "sha1": V4_BEAM_SHA1, "db_runs": "[864257]",
                                "path": "/made/up/REF_L/IPTS-97541/shared/864258/A1_DB.txt"}],
