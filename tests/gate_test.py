@@ -317,12 +317,13 @@ def test_host_error_is_not_a_verdict(tmp_path):
     assert "no verdict" in text.splitlines()[-1]
     from gate import rows
 
-    eio = {"type": "OSError", "oserror": True, "errno": errno.EIO}
-    assert rows.classify(eio, str(tmp_path)) == "host"
-    assert rows.classify(dict(eio, errno=errno.ENOENT), str(tmp_path)) == "failed"
-    assert rows.classify(dict(eio, errno=None), str(tmp_path)) == "failed"                 # the directory answers
-    assert rows.classify(dict(eio, errno=None), str(tmp_path / "absent")) == "host"        # it does not
-    assert rows.classify({"type": "ValueError", "oserror": False, "errno": None}, str(tmp_path / "absent")) == "failed"
+    def described(number):
+        return rows.describe(OSError(number, "made up") if number is not None else OSError("made up"))
+
+    assert rows.classify(described(errno.EIO), "answers") == "host"
+    assert rows.classify(described(errno.ENOENT), "absent") == "failed"
+    assert rows.classify(described(None), rows.probe(str(tmp_path))) == "failed"           # the directory answers
+    assert rows.classify(described(None), rows.probe(str(tmp_path / "absent"))) == "host"  # it does not
 
 
 def test_gate_fails_if_it_changed_the_tree(tmp_path):
@@ -783,22 +784,47 @@ def _spec(row):
         return json.load(handle)
 
 
+def _system_error(spec):
+    if spec.get("filename"):
+        return OSError(spec["errno"], spec["message"], spec["filename"])
+    if spec["errno"] is None:
+        return OSError(spec["message"])
+    return OSError(spec["errno"], spec["message"])
+
+
 def raising(row):
+    """Raise as the spec says: "os" a system error itself; "context" a RuntimeError raised while a system error is
+    handled (what the copied library's event read does); "cause" a RuntimeError raised from a system error; "plain" a
+    RuntimeError with nothing behind it; "value" a ValueError with nothing behind it."""
     spec = _spec(row).get("raise")
     if not spec:
         return "identical", None
     if spec["kind"] == "value":
         raise ValueError(spec["message"])
-    if spec.get("filename"):
-        raise OSError(spec["errno"], spec["message"], spec["filename"])
-    if spec["errno"] is None:
-        raise OSError(spec["message"])
-    raise OSError(spec["errno"], spec["message"])
+    if spec["kind"] == "plain":
+        raise RuntimeError(spec["message"])
+    if spec["kind"] == "os":
+        raise _system_error(spec)
+    if spec["kind"] == "cause":
+        raise RuntimeError("made up: wrapped") from _system_error(spec)
+    try:
+        raise _system_error(spec)
+    except Exception as error:
+        raise RuntimeError("Failed to compute binary data for run: %s" % error)
 
 
 def sleeping(row):
-    if _spec(row).get("sleep"):
+    """Sleep an hour if the spec says "sleep"; sleep "seconds" and then write the file "marker" if it says so."""
+    spec = _spec(row)
+    if spec.get("sleep"):
         time.sleep(3600)
+    if spec.get("seconds"):
+        time.sleep(spec["seconds"])
+    if spec.get("marker"):
+        with open(spec["marker"], "w") as handle:
+            handle.write("ended")
+    if spec.get("raise"):
+        return raising(row)
     return "identical", None
 
 
@@ -850,22 +876,56 @@ def _no_token(text):
     return not any(token in text for token in (LEAK_EXPERIMENT, LEAK_BASE_EXPERIMENT) + LEAK_RUNS)
 
 
-def test_host_error_whatever_the_error_carries(tmp_path, made_up_rows):
-    """T24 (B10, items 1 and A): raised inside the leg's workers -- a host's number with and without a file name,
-    another number, no number with the row's directory answering and with it absent: host, host, failed, failed,
-    host. A host error makes the gate exit non-zero with no verdict; its text names the mount and the manifest rows
-    and holds no experiment, run or directory of an experiment."""
-    import errno
+HOST_NUMBER, OTHER_NUMBER = 5, 13  # EIO, one of the host's; EACCES, not
 
+
+def _raised(raiser, number, filename):
+    """A real exception of the given raiser, number and file name, as a row raises it."""
+    def system():
+        if filename:
+            return OSError(number, "made up", "/made/up/mount/run.nxs.h5")
+        return OSError(number, "made up") if number is not None else OSError("made up")
+    try:
+        if raiser == "plain":
+            raise RuntimeError("made up")
+        if raiser == "os":
+            raise system()
+        if raiser == "cause":
+            raise RuntimeError("made up") from system()
+        try:
+            raise system()
+        except OSError as error:
+            raise RuntimeError("made up: %s" % error)
+    except BaseException as error:  # noqa: BLE001
+        return error
+
+
+@pytest.mark.timeout(120)
+def test_host_error_whatever_the_error_carries(tmp_path, made_up_rows):
+    """T24 (B10; v2 item 1, A; v3 items 1, 4b): the classification of every value -- the raiser (a system error
+    itself; an error raised while a system error is handled, as the copied library's event read does; an error raised
+    from a system error; an error with nothing behind it), the number (one of the host's, another, none), the file
+    name (on the error, not on it) and the probe's four states where it is asked: a host's number anywhere in the
+    chain is the host's, another number the row's, no number follows the probe. One case of each raiser is raised
+    inside the leg's workers; a host error makes the gate exit non-zero with no verdict, and its text names the mount
+    and the manifest rows and holds no experiment, run or directory of an experiment."""
     from gate import rows, runner
 
+    for raiser in ("os", "context", "cause", "plain"):
+        for number in ((HOST_NUMBER, OTHER_NUMBER, None) if raiser != "plain" else (None,)):
+            for filename in ((True, False) if raiser != "plain" else (False,)):
+                described = rows.describe(_raised(raiser, number, filename))
+                for state in ("answers", "error", "silent", "absent"):
+                    expected = ("host" if number == HOST_NUMBER else "failed" if number == OTHER_NUMBER else
+                                "failed" if state == "answers" else "host")
+                    assert rows.classify(described, state) == expected, (raiser, number, filename, state)
     run_file = "/made/up/REF_L/IPTS-%s/nexus/REF_L_%s.nxs.h5" % (LEAK_EXPERIMENT, LEAK_RUNS[0])
-    specs = [{"raise": {"kind": "os", "errno": errno.EIO, "message": "Input/output error", "filename": run_file}},
-             {"raise": {"kind": "os", "errno": errno.EIO, "message": "Unable to read %s" % run_file}},
-             {"raise": {"kind": "os", "errno": errno.EACCES, "message": "denied", "filename": run_file}},
-             {"raise": {"kind": "os", "errno": None, "message": "file read failed: %s" % run_file}},
+    specs = [{"raise": {"kind": "os", "errno": HOST_NUMBER, "message": "read failed", "filename": run_file}},
+             {"raise": {"kind": "context", "errno": HOST_NUMBER, "message": "Unable to read %s" % run_file}},
+             {"raise": {"kind": "cause", "errno": OTHER_NUMBER, "message": "denied", "filename": run_file}},
+             {"raise": {"kind": "context", "errno": None, "message": "file read failed: %s" % run_file}},
              {"ipts": "IPTS-" + LEAK_BASE_EXPERIMENT,
-              "raise": {"kind": "os", "errno": None, "message": "file read failed: %s" % run_file}}]
+              "raise": {"kind": "plain", "message": "file read failed: %s" % run_file}}]
     ctx = _rows_context(tmp_path, specs)
     mount, outcomes = rows.run(ctx, made_up_rows.raising)
     assert [outcome for _number, outcome, _detail in outcomes] == ["host", "host", "failed", "failed", "host"], outcomes
@@ -886,19 +946,30 @@ def test_host_error_whatever_the_error_carries(tmp_path, made_up_rows):
 
 
 def test_absent_mount_and_erroring_mount_differ(tmp_path, monkeypatch):
-    """T25 (B10, item 1): an absent mount is a leg that cannot run; a mount that errors when read, or does not answer,
-    is a host error."""
+    """T25 (B10; v2 item 1; v3 items 4a, 4b): through the real probe, an absent mount is a leg that cannot run and a
+    directory that raises when it is read, made for real (no permissions), is a host error; a mount that does not
+    answer is a host error; one that answers passes."""
     from gate import rows, runner
 
     ctx = _rows_context(tmp_path, [{}])
+    assert rows.preconditions(ctx)[2] == os.path.join(ctx.data_root, "REF_L")
     ctx.data_root = str(tmp_path / "absent")
     with pytest.raises(runner.CannotRun):
         rows.preconditions(ctx)
     ctx = _rows_context(tmp_path / "again", [{}])
-    for state in ("error", "silent"):
-        monkeypatch.setattr(rows, "probe", lambda path, bound=None, state=state: state)
+    mount = os.path.join(ctx.data_root, "REF_L")
+    os.chmod(mount, 0)
+    try:
+        if os.access(mount, os.R_OK):
+            pytest.skip("this account reads a directory without permissions (root): the real probe cannot fail here")
+        assert rows.probe(mount) == "error"
         with pytest.raises(runner.HostError):
             rows.preconditions(ctx)
+    finally:
+        os.chmod(mount, 0o755)
+    monkeypatch.setattr(rows, "probe", lambda path, bound=None: "silent")
+    with pytest.raises(runner.HostError):
+        rows.preconditions(ctx)
 
 
 def test_row_failure_text_holds_no_experiment_or_run(tmp_path, made_up_rows):
@@ -914,25 +985,53 @@ def test_row_failure_text_holds_no_experiment_or_run(tmp_path, made_up_rows):
     assert outcome == "failed" and detail.startswith("manifest row 1: ValueError") and _no_token(detail), detail
 
 
+@pytest.mark.timeout(150)
 def test_a_row_that_does_not_end_is_ended(tmp_path, made_up_rows):
-    """T34 (B10, F): a row reduction that does not return, under a short bound: the leg ends within the bound and a
-    margin, no worker process is left, the row is named; with the probe answering it is a failed row that says it did
-    not end, with the probe silent a host error."""
+    """T34 (B10; F; v3 item 4b): a row reduction that does not return, under a short bound: the leg's wait ends within
+    the bound and a margin, the worker that slept is gone, the row is named; with the probe's four states, an answer
+    makes it a failed row that says it did not end, error, silence or absence a host error."""
     import multiprocessing
     import time
 
     from gate import rows
 
     ctx = _rows_context(tmp_path, [{"sleep": True}, {}])
-    started = time.monotonic()
-    _mount, outcomes = rows.run(ctx, made_up_rows.sleeping, bound=3)
-    assert time.monotonic() - started < 3 + 40
-    assert multiprocessing.active_children() == []
-    assert outcomes[0][1] == "failed" and "manifest row 1" in outcomes[0][2] and "did not end" in outcomes[0][2]
-    assert outcomes[1][1] == "identical"
-    _mount, outcomes = rows.run(ctx, made_up_rows.sleeping, probe_fn=lambda path, bound=None: "silent", bound=3)
-    assert outcomes[0][1] == "host" and "did not end" in outcomes[0][2], outcomes
-    assert multiprocessing.active_children() == []
+    for state, expected in (("answers", "failed"), ("error", "host"), ("silent", "host"), ("absent", "host")):
+        started = time.monotonic()
+        _mount, outcomes = rows.run(ctx, made_up_rows.sleeping, probe_fn=lambda path, bound=None, state=state: state,
+                                    bound=3)
+        assert time.monotonic() - started < 3 + 25, state
+        assert multiprocessing.active_children() == [], state
+        assert outcomes[0][1] == expected and "manifest row 1" in outcomes[0][2], (state, outcomes)
+        assert "did not end" in outcomes[0][2] and outcomes[1][1] == "identical", (state, outcomes)
+
+
+@pytest.mark.timeout(150)
+def test_the_probe_is_made_when_the_row_comes_back(tmp_path, made_up_rows):
+    """T37 (B10; v3 item 2): the directory a row was reading is probed when the row's error comes back, or when the row
+    is ended at its bound, before another row's result is taken. One worker: row 2 runs after row 1 and writes a
+    marker when it ends; the probe answers "silent" until then. For a row that raised with no number and for a row ended at its bound: a mount
+    that recovers before the row's result (the probe always answers) leaves the row's failure; one that recovers
+    between the row's result and the leg's end (at the marker), or never, gives a host error."""
+    from gate import rows
+
+    for first in ({"raise": {"kind": "context", "errno": None, "message": "made up"}}, {"sleep": True}):
+        for recovery, expected in (("before", "failed"), ("between", "host"), ("never", "host")):
+            case = tmp_path / ("%s-%s" % ("sleep" if "sleep" in first else "raise", recovery))
+            marker = case / "row-2-ended"
+            ctx = _rows_context(case, [first, {"seconds": 1, "marker": str(marker)}])
+            ctx.jobs = 1  # one worker: row 2 runs after row 1 has come back or been ended
+
+            def probe(path, bound=None, recovery=recovery, marker=marker):
+                if recovery == "before":
+                    return "answers"
+                if recovery == "between":
+                    return "answers" if marker.exists() else "silent"
+                return "silent"
+
+            _mount, outcomes = rows.run(ctx, made_up_rows.sleeping, probe_fn=probe, bound=3)
+            assert marker.exists() and outcomes[1][1] == "identical", outcomes
+            assert outcomes[0][1] == expected, (first, recovery, outcomes)
 
 
 def test_a_later_leg_can_use_the_rows_machinery(tmp_path, made_up_rows):
