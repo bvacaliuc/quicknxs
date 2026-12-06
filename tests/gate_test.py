@@ -4,6 +4,11 @@ None of these reads the facility mount or the campaign's reference: the reposito
 them is a leg of the gate (`pixi run gate`).
 """
 import os
+import shutil
+import subprocess
+import sys
+
+import pytest
 
 from gate import environment
 
@@ -60,3 +65,70 @@ def test_lock_is_format_6_and_keeps_the_package_editable():
     text = _lock_text()
     assert environment.lock_format(text) == 6
     assert environment.self_package_editable(text)
+
+
+# ------------------------------------------------------------------------------------------------ the bootstrap
+def _git(directory, *args):
+    command = ("git", "-C", str(directory), "-c", "user.name=gate test", "-c", "user.email=gate@example.invalid",
+               "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false") + args
+    return subprocess.run(command, capture_output=True, text=True, timeout=30, check=True).stdout
+
+
+def test_listing_needs_no_display():
+    """T3 (B4): with no Qt platform, display or Wayland display set, the test listing exits 0 and lists tests."""
+    env = {name: value for name, value in os.environ.items()
+           if name not in ("QT_QPA_PLATFORM", "DISPLAY", "WAYLAND_DISPLAY")}
+    result = subprocess.run([sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"],
+                            cwd=REPO, env=env, capture_output=True, text=True, timeout=80)
+    assert result.returncode == 0, (result.returncode, result.stdout[-1000:], result.stderr[-1000:])
+    assert "tests/gate_test.py::test_listing_needs_no_display" in result.stdout
+
+
+@pytest.fixture
+def scratch_project(tmp_path):
+    """A scratch clone of this project's version configuration: a release tag, two commits after it, and the
+    protocol's tags, lightweight and annotated, on HEAD and on the commit behind it."""
+    shutil.copy(os.path.join(REPO, "pyproject.toml"), tmp_path / "pyproject.toml")
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "add", "pyproject.toml")
+    _git(tmp_path, "commit", "-q", "-m", "release")
+    _git(tmp_path, "tag", "v1.2.0")
+    for name in ("one", "two"):
+        (tmp_path / name).write_text(name)
+        _git(tmp_path, "add", name)
+        _git(tmp_path, "commit", "-q", "-m", name)
+    _git(tmp_path, "tag", "qa/made-up-leaf")
+    _git(tmp_path, "tag", "-a", "-m", "made up", "review/made-up-leaf-escalate")
+    _git(tmp_path, "tag", "review/made-up-leaf", "HEAD~1")
+    _git(tmp_path, "tag", "-a", "-m", "made up", "qa/made-up-other", "HEAD~1")
+    return tmp_path
+
+
+def test_version_ignores_protocol_tags(scratch_project):
+    """T16 (B7): with the protocol's tags on HEAD and behind it, the derivation gives the release tag's version."""
+    result = subprocess.run([sys.executable, "-m", "versioningit", str(scratch_project)], capture_output=True,
+                            text=True, timeout=60)
+    assert result.returncode == 0, result.stderr[-1000:]
+    assert result.stdout.strip() == "1.3.0.dev2", result.stdout
+
+
+def test_show_version_task_runs():
+    """T17 (B7): `python -m versioningit` (the `show-version` task) exits 0 in this environment and prints a
+    version."""
+    result = subprocess.run([sys.executable, "-m", "versioningit"], cwd=REPO, capture_output=True, text=True,
+                            timeout=60)
+    assert result.returncode == 0, result.stderr[-1000:]
+    assert result.stdout.strip()
+
+
+def test_pixi_directory_is_ignored(tmp_path):
+    """T18 (B8): this repository's .gitignore matches what pixi creates under .pixi/ and not .pixi/config.toml."""
+    shutil.copy(os.path.join(REPO, ".gitignore"), tmp_path / ".gitignore")
+    _git(tmp_path, "init", "-q")
+
+    def ignored(path):
+        return subprocess.run(["git", "-C", str(tmp_path), "check-ignore", "-q", path], timeout=30).returncode == 0
+
+    assert ignored(".pixi/envs")
+    assert ignored(".pixi/task-cache-v0")
+    assert not ignored(".pixi/config.toml")
