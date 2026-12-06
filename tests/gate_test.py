@@ -506,7 +506,7 @@ def test_leak_rule_exceptions(tmp_path):
     run's place (QuickNXS names an export by run 0) even where the reference holds it: none fails."""
     lines = ["timeout = 86420", "count = %s" % LEAK_RUNS[0], "beam = '%s'" % LEAK_ANGLE_BEAM,
              "experiment = 'IPTS-%s'" % LEAK_BASE_EXPERIMENT, "sizes = [86420, 70707]",
-             "name = 'REF_M_0_Specular_all.dat'", "runs = [7]"]
+             "name = 'REF_M_0_Specular_all.dat'", "name = 'REF_M_7_Specular_all.dat'", "runs = [7]"]
     assert _scan(tmp_path, lines, message="\n".join(lines)) == []
 
 
