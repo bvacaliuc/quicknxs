@@ -93,6 +93,9 @@ class StandIn(object):
                 with open(os.path.join(getattr(self.config, name), "made-up-%s.dat" % name), "w") as handle:
                     handle.write("made up\n")
         StandIn.calls.append(("exit", threading.get_ident(), entered, time.monotonic()))
+        if StandIn.behaviour.get("short"):
+            Q, R, dR, dQ = Q[:-1], R[:-1], dR[:-1], dQ[:-1]
+        StandIn.returned = {"Q": Qc, "Q_per_run": Q}
         return {"Q": Qc, "R": Rc, "dR": dRc, "dQ": dQc, "Q_per_run": Q, "R_per_run": R, "dR_per_run": dR,
                 "dQ_per_run": dQ, "config": self.config, "figures": [fig], "used_log_vals": {"thi": [0.5, 0.5]},
                 "L": Qc, "dL": Qc, "T": Qc, "dT": Qc, "L_per_run": Q, "T_per_run": Q, "dL_per_run": Q, "dT_per_run": Q}
@@ -195,7 +198,7 @@ def test_refused_recipes(adapter, recipe):
              dict(settings=dict(recipe.settings, experiment_id="IPTS-97562")),
              dict(settings=dict(recipe.settings, plotON=True))]
     says = ["runs", "raw", "raw", "direct-beam", "made_up_setting", "_NEXUSpathRB_override", "_DBpath_override",
-            "_Spath_override", "_BINpath_override", "Spath", "RBnum", "experiment_id", "plotON"]
+            "_Spath_override", "_BINpath_override", "Spath, a path setting", "RBnum", "experiment_id", "plotON"]
     for change, word in zip(cases, says):
         bad = copy.deepcopy(recipe)
         for name, value in change.items():
@@ -251,7 +254,8 @@ def test_result_is_plain_and_in_order(adapter, recipe):
     """T5 (B5): the arrays equal the stand-in's; the combined rows come back in the stand-in's order, which has two
     rows at equal Q in an order a sort by Q and then R would change; no part of the result has a type from the
     library or from the stand-in; the settings as the library left them and the version are there; each angle carries
-    its position and its run."""
+    its position and its run; the arrays are copies, not the library's own; fewer angles returned than runs given is
+    the adapter's error."""
     result = adapter.reduce_recipe(recipe)
     q0, q1 = np.array([0.01, 0.02, 0.03]), np.array([0.03, 0.04, 0.05])
     assert [(angle.position, angle.run) for angle in result.angles] == [(1, RUNS[0]), (2, RUNS[1])]
@@ -267,6 +271,14 @@ def test_result_is_plain_and_in_order(adapter, recipe):
     foreign = [kind for kind in _types(result) if kind.__module__.startswith(("lr_reduction", "matplotlib")) or
                kind in (StandIn, _real_config())]
     assert foreign == [], foreign
+    # the arrays are copies, not the library's own
+    assert not np.shares_memory(result.combined.Q, StandIn.returned["Q"])
+    assert not np.shares_memory(result.angles[0].Q, StandIn.returned["Q_per_run"][0])
+    # fewer angles returned than runs given: the adapter's error, not a shorter result
+    StandIn.behaviour = {"short": True}
+    with pytest.raises(adapter.LiqrefError) as raised:
+        adapter.reduce_recipe(recipe)
+    assert "angles for 2 runs" in str(raised.value), str(raised.value)
 
 
 @pytest.mark.timeout(120)
