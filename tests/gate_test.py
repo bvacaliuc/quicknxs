@@ -631,3 +631,19 @@ def test_reference_setup_check(tmp_path):
     missing(reference, cache, "verify")
     os.remove(os.path.join(reference, "reference", "recipes", "IPTS-" + LEAK_EXPERIMENT, "REFL_%s.json" % LEAK_RUNS[0]))
     missing(reference, cache, "manifest row 1")
+
+
+def test_ground_truth_rows_run_under_the_reference_build_conditions(monkeypatch):
+    """B3: every row is reduced in a fresh worker process under the reference build's run conditions -- the
+    non-interactive plotting backend and one thread for each numerical library -- whatever the seat's environment
+    says, and the gate's own environment is left as it was."""
+    from gate import truth
+
+    monkeypatch.setenv("OPENBLAS_NUM_THREADS", "8")
+    monkeypatch.delenv("MKL_NUM_THREADS", raising=False)
+    with truth.run_conditions():
+        for name, value in truth.RUN_CONDITIONS.items():
+            assert os.environ[name] == value
+        seen = truth.in_workers(truth.worker_conditions, jobs=1, tasks=[None])[0]
+    assert seen["conditions"] == truth.RUN_CONDITIONS and seen["pid"] != os.getpid(), seen
+    assert os.environ["OPENBLAS_NUM_THREADS"] == "8" and "MKL_NUM_THREADS" not in os.environ
