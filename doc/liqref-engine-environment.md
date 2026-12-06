@@ -91,7 +91,7 @@ time.
 | Leg | Order | Checks |
 |---|---|---|
 | `suite` | 10 | `python -m pytest`, everything QuickNXS already tests, with warnings as errors |
-| `ground-truth` | 20 | every row of the reference's manifest, reduced by the library in this environment, equals the reference's hashes at nine digits |
+| `ground-truth` | 20 | every row of the reference's manifest, reduced by the library in this environment, equals the reference's hashes at nine digits; each row in a freshly started worker process, under the reference build's run conditions (the non-interactive plotting backend, one thread for OMP, OpenBLAS and MKL), whatever the seat's environment sets |
 | `reference-leak` | 40 | what the branch adds over the base names nothing of the reference |
 
 Exit status: 0 every leg passed; 1 a leg failed (a leg that cannot run fails and says why), a leg file did not load,

@@ -175,6 +175,42 @@ def reduce_row(task):
     return number, outcome, message
 
 
+# The conditions the reference's own `build` reduces under (its scripts/ground_truth_reference.py, `build`): the
+# non-interactive plotting backend and one thread for each numerical library. Set, not defaulted: a seat's own
+# values do not apply to the rows.
+RUN_CONDITIONS = {"MPLBACKEND": "Agg", "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
+
+
+@contextlib.contextmanager
+def run_conditions():
+    """Set RUN_CONDITIONS in this process's environment, which the workers inherit; restore it afterwards."""
+    saved = {name: os.environ.get(name) for name in RUN_CONDITIONS}
+    os.environ.update(RUN_CONDITIONS)
+    try:
+        yield
+    finally:
+        for name, value in saved.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
+
+def in_workers(function, jobs, tasks):
+    """``function`` over ``tasks`` in freshly started worker processes, never in this one: a numerical library this
+    process has already loaded would keep its own thread count."""
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor
+
+    with ProcessPoolExecutor(max_workers=max(1, jobs), mp_context=multiprocessing.get_context("spawn")) as pool:
+        return list(pool.map(function, tasks, chunksize=1))
+
+
+def worker_conditions(_task=None):
+    """What a worker sees: its process id and the run conditions in its environment."""
+    return {"pid": os.getpid(), "conditions": {name: os.environ.get(name) for name in RUN_CONDITIONS}}
+
+
 def run_leg(ctx):
     reference, cache, mount = preconditions(ctx)
     problem = self_check(reference_hashes(reference))
@@ -189,19 +225,10 @@ def run_leg(ctx):
         if real == os.path.realpath(forbidden) or real.startswith(os.path.realpath(forbidden) + os.sep):
             shutil.rmtree(scratch, ignore_errors=True)
             raise CannotRun("the scratch directory would be under %s; set TMPDIR elsewhere" % forbidden)
-    for variable in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
-        os.environ.setdefault(variable, "1")
-    os.environ.setdefault("MPLBACKEND", "Agg")
     tasks = [(number, path, cache, mount, scratch) for number, path in rows]
     try:
-        if ctx.jobs > 1:
-            import multiprocessing
-            from concurrent.futures import ProcessPoolExecutor
-
-            with ProcessPoolExecutor(max_workers=ctx.jobs, mp_context=multiprocessing.get_context("spawn")) as pool:
-                outcomes = list(pool.map(reduce_row, tasks, chunksize=1))
-        else:
-            outcomes = [reduce_row(task) for task in tasks]
+        with run_conditions():
+            outcomes = in_workers(reduce_row, ctx.jobs, tasks)
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
     hosts = [detail for _number, outcome, detail in outcomes if outcome == "host"]
