@@ -7,6 +7,8 @@ requires-python = ">=3.10,<3.13"
 [tool.versioningit.vcs]
 method = "git"
 default-tag = "1.0.0"
+# Release tags only: the campaign protocol's `qa/...` and `review/...` tags are not versions.
+match = ["v[0-9]*"]
 
 [tool.versioningit.next-version]
 method = "minor"
@@ -59,6 +61,7 @@ pytest-xvfb = ">=3.1.1"
 
 [tool.pixi.feature.dev.dependencies]
 ruff = "*"
+versioningit = "*"
 
 [tool.pixi.environments]
 default = { features = ["dev", "test"], solve-group = "default" }
