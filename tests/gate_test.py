@@ -77,10 +77,21 @@ def test_lock_is_format_6_and_keeps_the_package_editable():
 
 
 # ------------------------------------------------------------------------------------------------ the bootstrap
+ISOLATED_GIT = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+
 def _git(directory, *args):
     command = ("git", "-C", str(directory), "-c", "user.name=gate test", "-c", "user.email=gate@example.invalid",
                "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false") + args
-    return subprocess.run(command, capture_output=True, text=True, timeout=30, check=True).stdout
+    return subprocess.run(command, capture_output=True, text=True, timeout=30, check=True,
+                          env=dict(os.environ, **ISOLATED_GIT)).stdout
+
+
+@pytest.fixture
+def isolated_git(monkeypatch):
+    """The scan's own git calls read no user or system configuration either, in the leak tests."""
+    for name, value in ISOLATED_GIT.items():
+        monkeypatch.setenv(name, value)
 
 
 def test_listing_needs_no_display():
@@ -435,6 +446,7 @@ def test_leg_that_cannot_run_is_a_failure(tmp_path):
 # Every token here is made up, and was checked not to occur in the campaign's reference.
 LEAK_EXPERIMENT, LEAK_BASE_EXPERIMENT = "97531", "97533"
 LEAK_RUNS, LEAK_BEAM_RUN = ("864201", "864202"), "864190"
+LEAK_RECIPE_BEAM_RUN = "864191"  # in the made-up recipe only, in the shape the exported recipes have (one string)
 LEAK_BEAM, LEAK_ANGLE_BEAM = "DB_made_up_7in_A1.txt", "A2_DB.txt"
 LEAK_SHA1 = "ae2d6b1cccc2f27c58315e81d9efebfa13c005b9"
 LEAK_DATA, LEAK_NINE = "2ba181f84d6ebbc5", "1dea63ed63cabd36"
@@ -442,7 +454,7 @@ LEAK_CASES = {  # class -> a line that holds one token of that class in its cont
     "experiment": "experiment = 'IPTS-%s'" % LEAK_EXPERIMENT,
     "run (raw file name)": "path = 'REF_L_%s.nxs.h5'" % LEAK_RUNS[0],
     "run (list of runs)": "values = [%s, 70707]" % LEAK_RUNS[1],
-    "run (run setting)": "run_number = %s" % LEAK_RUNS[0],
+    "run (run setting)": "run_number = %s" % LEAK_RECIPE_BEAM_RUN,
     "direct-beam file name": "beam = '%s'" % LEAK_BEAM,
     "hash (40 hex digits)": "digest = '%s'" % LEAK_SHA1,
     "hash (16 hex digits)": "digest = '%s'" % LEAK_NINE,
@@ -458,7 +470,8 @@ def _leak_reference(tmp_path):
     recipes = reference / "reference" / "recipes" / ("IPTS-" + LEAK_EXPERIMENT)
     recipes.mkdir(parents=True)
     recipe = {"ipts": "IPTS-" + LEAK_EXPERIMENT, "sequence": LEAK_RUNS[0], "runs": [int(run) for run in LEAK_RUNS],
-              "direct_beam": [{"name": LEAK_BEAM, "sha1": LEAK_SHA1, "db_runs": [int(LEAK_BEAM_RUN), 0, 7]},
+              "direct_beam": [{"name": LEAK_BEAM, "sha1": LEAK_SHA1, "db_runs": "[%s %s 0 7]" % (
+                                  LEAK_BEAM_RUN, LEAK_RECIPE_BEAM_RUN)},
                               {"name": LEAK_ANGLE_BEAM, "sha1": LEAK_SHA1, "db_runs": [int(LEAK_BEAM_RUN)]}],
               "expected": {"combined": {"data_sha1": LEAK_DATA, "data_sha1_9digits": LEAK_NINE},
                            "per_angle": [{"position": 1, "run": int(LEAK_RUNS[0]), "data_sha1": LEAK_DATA,
@@ -499,7 +512,7 @@ def _scan(tmp_path, added_lines, message="made up"):
     return leak.scan(_leak_repo(tmp_path, added_lines, message), "base", tokens)
 
 
-def test_leak_rule_finds_each_class(tmp_path):
+def test_leak_rule_finds_each_class(tmp_path, isolated_git):
     """T9 (B9): one made-up case per class -- an experiment, a run as a raw file name, in a list and as a setting, a
     direct-beam file name, a hash at each recorded length -- is found in a file, and in a commit message."""
     for number, (kind, line) in enumerate(sorted(LEAK_CASES.items())):
@@ -511,7 +524,7 @@ def test_leak_rule_finds_each_class(tmp_path):
             (kind, findings)
 
 
-def test_leak_rule_exceptions(tmp_path):
+def test_leak_rule_exceptions(tmp_path, isolated_git):
     """T10 (B9): a five-digit number that is no run of the reference, a run of the reference standing alone, an
     angle-only direct-beam name, an experiment the base already names, and a number of fewer than four digits in a
     run's place (QuickNXS names an export by run 0) even where the reference holds it: none fails."""
@@ -521,7 +534,7 @@ def test_leak_rule_exceptions(tmp_path):
     assert _scan(tmp_path, lines, message="\n".join(lines)) == []
 
 
-def test_leak_report_gives_place_and_class_not_value(tmp_path):
+def test_leak_report_gives_place_and_class_not_value(tmp_path, isolated_git):
     """T11 (B9): the report names the file and line, or the commit, and the class; never the token."""
     from gate import leak
 
@@ -656,7 +669,7 @@ def test_ground_truth_rows_run_under_the_reference_build_conditions(monkeypatch)
     with rows.run_conditions():
         for name, value in rows.RUN_CONDITIONS.items():
             assert os.environ[name] == value
-        seen = [payload for _status, payload, _pid in rows.map_bounded(rows.worker_conditions, 1, [None] * 3, 60)]
+        seen = [payload for _status, payload, _pid in rows.map_bounded(rows.worker_conditions, [None] * 3, 1, 60)]
     assert all(one["conditions"] == rows.RUN_CONDITIONS for one in seen), seen
     assert len({one["pid"] for one in seen}) == 1 and seen[0]["pid"] != os.getpid(), seen
     assert os.environ["OPENBLAS_NUM_THREADS"] == "8" and "MKL_NUM_THREADS" not in os.environ
@@ -936,3 +949,136 @@ def test_a_later_leg_can_use_the_rows_machinery(tmp_path, made_up_rows):
         seen = json.loads((log / ("row-%d.json" % number)).read_text())
         assert seen["pid"] != os.getpid() and seen["conditions"] == rows.RUN_CONDITIONS, seen
         assert seen["scratch_exists"] and not os.path.exists(seen["scratch"]), seen
+
+
+# ------------------------------------------------------------------------------------------------ the leak scan, v2
+def _repo(tmp_path, name="v2-repo"):
+    """A scratch repository with a base branch and a work branch cut from it."""
+    repo = tmp_path / name
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "base")
+    (repo / "old.py").write_text("maintainer = 'IPTS-%s'\n" % LEAK_BASE_EXPERIMENT)
+    _git(repo, "add", "old.py")
+    _git(repo, "commit", "-q", "-m", "the base")
+    _git(repo, "checkout", "-q", "-b", "work")
+    return repo
+
+
+def _commit(repo, files, message="made up"):
+    for name, content in files.items():
+        path = repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(content, bytes):
+            path.write_bytes(content)
+        else:
+            path.write_text(content)
+        _git(repo, "add", "--", name)
+    _git(repo, "commit", "-q", "-m", message)
+    return _git(repo, "rev-parse", "HEAD").strip()
+
+
+def _tokens(tmp_path):
+    from gate import leak
+
+    return leak.Tokens.from_reference(_leak_reference(tmp_path))
+
+
+def test_every_recorded_run_is_a_token(tmp_path):
+    """T27 (B9, item 3): the direct-beam runs of a recipe as a list of numbers, a list of strings and one string of
+    numbers: each run is a token."""
+    import json
+
+    from gate import leak
+
+    reference = _leak_reference(tmp_path)
+    recipe = os.path.join(reference, "reference", "recipes", "IPTS-" + LEAK_EXPERIMENT, "REFL_%s.json" % LEAK_RUNS[0])
+    with open(recipe) as handle:
+        data = json.load(handle)
+    data["direct_beam"] = [{"name": "A1_DB.txt", "sha1": LEAK_SHA1, "db_runs": [864211, 864212]},
+                           {"name": "A2_DB.txt", "sha1": LEAK_SHA1, "db_runs": ["864213", "864214"]},
+                           {"name": "A3_DB.txt", "sha1": LEAK_SHA1, "db_runs": "[864215 864216]"}]
+    with open(recipe, "w") as handle:
+        json.dump(data, handle)
+    tokens = leak.Tokens.from_reference(reference)
+    for run in range(864211, 864217):
+        assert str(run) in tokens.runs, (run, sorted(tokens.runs))
+
+
+NAMES = ("plain.txt", "notes-\u00e9.txt", "tab\tname.txt", 'quote"name.txt')
+CONFIGURATIONS = ({}, {"diff.noprefix": "true"}, {"diff.mnemonicPrefix": "true"}, {"core.quotePath": "false"})
+
+
+def test_leak_scan_reads_every_name_and_configuration(tmp_path, isolated_git, monkeypatch):
+    """T26 (B9, item 2): a made-up token in files named plainly, with a non-ASCII letter, with a tab, with a quote,
+    under each configuration of the seat's git that changes how paths are printed: each is found, committed and in
+    the working tree. A diff line the scan cannot attribute to a path makes the leg unable to run."""
+    from gate import leak, runner
+
+    tokens = _tokens(tmp_path)
+    for number, configuration in enumerate(CONFIGURATIONS):
+        repo = _repo(tmp_path, "names-%d" % number)
+        for key, value in configuration.items():
+            _git(repo, "config", key, value)
+        _commit(repo, {name: "experiment = 'IPTS-%s'\n" % LEAK_EXPERIMENT for name in NAMES[:2]})
+        for name in NAMES[2:]:
+            (repo / name).write_text("x = 1\nexperiment = 'IPTS-%s'\n" % LEAK_EXPERIMENT)
+        findings = leak.scan(str(repo), "base", tokens)
+        kinds = [finding.kind for finding in findings]
+        assert kinds.count("experiment") == len(NAMES), (configuration, findings)
+    try:
+        leak.added_lines("diff --git a/x b/x\n--- a/x\n+++ b/x\n+a line before any hunk\n")
+    except leak.Unattributable:
+        pass
+    else:
+        raise AssertionError("a line outside a hunk was not refused")
+    monkeypatch.setattr(leak, "scan", lambda *args: (_ for _ in ()).throw(leak.Unattributable("made up")))
+    leg = [leg for leg in runner.discover(os.path.join(REPO, "gate", "legs")) if leg.NAME == "reference-leak"][0]
+    status, _seconds, text = runner.run_leg(leg, runner.Context(repo=str(repo), reference=_leak_reference(
+        tmp_path / "again"), base="base"))
+    assert status == runner.FAIL and "cannot run" in text, text
+
+
+def test_paths_are_places_and_reports_show_no_token(tmp_path, isolated_git):
+    """T28 (B9, item 4): a made-up run in a file's name, in a directory's, in both; the file text, binary, untracked:
+    each path is a finding of its own, and no printed place holds the token."""
+    from gate import leak
+
+    tokens = _tokens(tmp_path)
+    repo = _repo(tmp_path)
+    run, other = LEAK_RUNS
+    _commit(repo, {"data/REF_L_%s.txt" % run: "made up\n", "REF_L_%s/notes.txt" % other: "made up\n",
+                   "REF_L_%s/REF_L_%s.bin" % (run, other): b"\0\1made up\0"})
+    (repo / ("REF_L_%s_untracked.txt" % run)).write_text("made up\n")
+    findings = leak.scan(str(repo), "base", tokens)
+    paths = [finding for finding in findings if "path" in finding.place]
+    assert len(paths) >= 4, findings
+    report = leak.report(findings)
+    assert run not in report and other not in report, report
+
+
+def test_leak_scan_reads_every_commit(tmp_path, isolated_git):
+    """T29 (B9, correction B): a token added in one commit and removed in the next is a finding that names that
+    commit; so is one a merge commit adds itself; a merge that brings the base's own commits is no finding."""
+    from gate import leak
+
+    tokens = _tokens(tmp_path)
+    repo = _repo(tmp_path)
+    added = _commit(repo, {"note.txt": "experiment = 'IPTS-%s'\n" % LEAK_EXPERIMENT})
+    _commit(repo, {"note.txt": "nothing here\n"})
+    _git(repo, "checkout", "-q", "base")
+    _commit(repo, {"base-later.txt": "maintainer = 'IPTS-%s'\n" % LEAK_BASE_EXPERIMENT})
+    _git(repo, "checkout", "-q", "work")
+    _git(repo, "merge", "-q", "--no-edit", "base")
+    _git(repo, "checkout", "-q", "-b", "side")
+    _commit(repo, {"side.txt": "side\n"})
+    _git(repo, "checkout", "-q", "work")
+    _git(repo, "merge", "-q", "--no-ff", "--no-commit", "side")
+    (repo / "evil.txt").write_text("run_number = %s\n" % LEAK_RUNS[0])
+    _git(repo, "add", "evil.txt")
+    _git(repo, "commit", "-q", "-m", "merge side")
+    evil = _git(repo, "rev-parse", "HEAD").strip()
+    findings = leak.scan(str(repo), "base", tokens)
+    places = [finding.place for finding in findings]
+    assert any(place.startswith("commit %s note.txt:1" % added[:12]) for place in places), places
+    assert any(place.startswith("commit %s evil.txt:1" % evil[:12]) for place in places), places
+    assert not any("base-later.txt" in place for place in places), places
