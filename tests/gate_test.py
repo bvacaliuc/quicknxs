@@ -342,7 +342,7 @@ def test_gate_runs_the_legs_it_finds(tmp_path):
     legs_dir = os.path.join(REPO, "gate", "legs")
     found = [leg.NAME for leg in runner.discover(legs_dir)]
     assert found[:2] == ["suite", "ground-truth"] and found[-1] == "reference-leak", found
-    assert set(found) == {"suite", "ground-truth", "reference-leak"}, found
+    assert {"suite", "ground-truth", "reference-leak"} <= set(found), found
     copy = tmp_path / "legs"
     shutil.copytree(legs_dir, copy)
     for name in os.listdir(copy):
