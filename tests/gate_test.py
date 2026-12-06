@@ -1148,3 +1148,34 @@ def test_gate_fails_on_a_differing_copy_and_without_the_facility_interpreter(tmp
     status, text = _run_gate(ctx, _legs(tmp_path / "facility" / "legs", ("first", 10, "pass")))
     assert status == runner.EXIT_FAIL and "QUICKNXS_LIQREF_FACILITY_PYTHON is not set" in text, text
     assert "facility release" in text.splitlines()[-1], text
+
+
+# ------------------------------------------------------------------------------------------------ correction C
+RECORD_CHILD = "import sys; from gate import magref_baseline as m; sys.exit(m.main(sys.argv[1:]))"
+
+
+def test_record_does_not_depend_on_the_clone_directory(tmp_path):
+    """T35 (B5, correction C): two records of this tree, made from two directories that each hold the three sample
+    files, with made-up MAGREF sets, compare with no difference."""
+    from gate import magref_baseline
+
+    reference = tmp_path / "reference"
+    (reference / "reference").mkdir(parents=True)
+    (reference / "reference" / "test-runs.tsv").write_text(
+        "purpose\tinstrument\texperiment\truns\tdirect_beam_experiment\tdirect_beam_runs\n"
+        "magref-specular\tREF_M\tIPTS-%s\t%s\tIPTS-%s\t%s\n"
+        "magref-declared-correct\tREF_M\tIPTS-%s\t%s\t\t\n" % (LEAK_EXPERIMENT, LEAK_RUNS[0], LEAK_EXPERIMENT,
+                                                                LEAK_BEAM_RUN, LEAK_EXPERIMENT, LEAK_RUNS[1]))
+    records = []
+    for name in ("one", "another"):
+        clone = tmp_path / name / "clone"
+        (clone / "tests").mkdir(parents=True)
+        for sample in magref_baseline.SAMPLE_FILES:
+            shutil.copy(os.path.join(REPO, "tests", sample), clone / "tests" / sample)
+        out = tmp_path / name / "record"
+        result = subprocess.run([sys.executable, "-c", RECORD_CHILD, "record", "--out", str(out), "--reference",
+                                 str(reference), "--data-root", str(tmp_path / "no-mount"), "--inputs", str(clone)],
+                                cwd=REPO, capture_output=True, text=True, timeout=80)
+        assert result.returncode == 0, result.stderr[-2000:]
+        records.append(str(out))
+    assert magref_baseline.compare(*records) == []
