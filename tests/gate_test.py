@@ -662,6 +662,7 @@ def test_reference_setup_check(tmp_path):
     missing(reference, cache, "manifest row 1")
 
 
+@pytest.mark.timeout(60)
 def test_ground_truth_rows_run_under_the_reference_build_conditions(monkeypatch):
     """B3: the rows are reduced in worker processes started for the leg, never in the gate's own process, and a worker
     reduces more than one row; under the reference build's run conditions -- the non-interactive plotting backend and
@@ -674,7 +675,7 @@ def test_ground_truth_rows_run_under_the_reference_build_conditions(monkeypatch)
     with rows.run_conditions():
         for name, value in rows.RUN_CONDITIONS.items():
             assert os.environ[name] == value
-        seen = [payload for _status, payload, _pid in rows.map_bounded(rows.worker_conditions, [None] * 3, 1, 60)]
+        seen = [result[1] for result in rows.map_bounded(rows.worker_conditions, [None] * 3, 1, 30)]
     assert all(one["conditions"] == rows.RUN_CONDITIONS for one in seen), seen
     assert len({one["pid"] for one in seen}) == 1 and seen[0]["pid"] != os.getpid(), seen
     assert os.environ["OPENBLAS_NUM_THREADS"] == "8" and "MKL_NUM_THREADS" not in os.environ
@@ -850,12 +851,13 @@ def made_up_rows(tmp_path_factory):
     return importlib.import_module("gate_made_up_rows")
 
 
-def _rows_context(tmp_path, specs, **fields):
+def _rows_context(tmp_path, specs, row_bound=None, **fields):
     """A gate context whose made-up reference has one manifest row per spec (each recipe made up, with the spec's
     keys), a cache with a direct-beam directory, and a mount with one experiment's nexus directory."""
     import json
 
     ctx = _context(tmp_path / "gate", **fields)
+    ctx.row_bound = row_bound
     reference = tmp_path / "rows-reference"
     recipes = reference / "reference" / "recipes"
     recipes.mkdir(parents=True)
@@ -926,7 +928,7 @@ def test_host_error_whatever_the_error_carries(tmp_path, made_up_rows):
              {"raise": {"kind": "context", "errno": None, "message": "file read failed: %s" % run_file}},
              {"ipts": "IPTS-" + LEAK_BASE_EXPERIMENT,
               "raise": {"kind": "plain", "message": "file read failed: %s" % run_file}}]
-    ctx = _rows_context(tmp_path, specs)
+    ctx = _rows_context(tmp_path, specs, row_bound=30)
     mount, outcomes = rows.run(ctx, made_up_rows.raising)
     assert [outcome for _number, outcome, _detail in outcomes] == ["host", "host", "failed", "failed", "host"], outcomes
     assert all(_no_token(detail or "") for _number, _outcome, detail in outcomes), outcomes
@@ -972,6 +974,7 @@ def test_absent_mount_and_erroring_mount_differ(tmp_path, monkeypatch):
         rows.preconditions(ctx)
 
 
+@pytest.mark.timeout(60)
 def test_row_failure_text_holds_no_experiment_or_run(tmp_path, made_up_rows):
     """T32 (B3, item 7c): a row whose reduction raises with an experiment, a run and a sequence in its message is
     reported without them."""
@@ -980,12 +983,12 @@ def test_row_failure_text_holds_no_experiment_or_run(tmp_path, made_up_rows):
     message = "could not read /SNS/REF_L/IPTS-%s/nexus/REF_L_%s.nxs.h5 (sequence %s)" % (
         LEAK_EXPERIMENT, LEAK_RUNS[0], LEAK_RUNS[1])
     ctx = _rows_context(tmp_path, [{"raise": {"kind": "value", "message": message}}])
-    _mount, outcomes = rows.run(ctx, made_up_rows.raising)
+    _mount, outcomes = rows.run(ctx, made_up_rows.raising, bound=30)
     (number, outcome, detail), = outcomes
     assert outcome == "failed" and detail.startswith("manifest row 1: ValueError") and _no_token(detail), detail
 
 
-@pytest.mark.timeout(150)
+@pytest.mark.timeout(200)
 def test_a_row_that_does_not_end_is_ended(tmp_path, made_up_rows):
     """T34 (B10; F; v3 item 4b): a row reduction that does not return, under a short bound: the leg's wait ends within
     the bound and a margin, the worker that slept is gone, the row is named; with the probe's four states, an answer
@@ -1010,9 +1013,10 @@ def test_a_row_that_does_not_end_is_ended(tmp_path, made_up_rows):
 def test_the_probe_is_made_when_the_row_comes_back(tmp_path, made_up_rows):
     """T37 (B10; v3 item 2): the directory a row was reading is probed when the row's error comes back, or when the row
     is ended at its bound, before another row's result is taken. One worker: row 2 runs after row 1 and writes a
-    marker when it ends; the probe answers "silent" until then. For a row that raised with no number and for a row ended at its bound: a mount
-    that recovers before the row's result (the probe always answers) leaves the row's failure; one that recovers
-    between the row's result and the leg's end (at the marker), or never, gives a host error."""
+    marker when it ends; the probe answers "silent" until then. For a row that raised with no number and for a row
+    ended at its bound: a mount that recovers before the row's result (the probe always answers) leaves the row's
+    failure; one that recovers between the row's result and the leg's end (at the marker), or never, gives a host
+    error."""
     from gate import rows
 
     for first in ({"raise": {"kind": "context", "errno": None, "message": "made up"}}, {"sleep": True}):
@@ -1034,6 +1038,7 @@ def test_the_probe_is_made_when_the_row_comes_back(tmp_path, made_up_rows):
             assert outcomes[0][1] == expected, (first, recovery, outcomes)
 
 
+@pytest.mark.timeout(60)
 def test_a_later_leg_can_use_the_rows_machinery(tmp_path, made_up_rows):
     """T36 (B3, D): the machinery run with a made-up row reduction gives that reduction's outcomes, in workers, under
     the run conditions, with the scratch directory gone afterwards."""
@@ -1045,7 +1050,7 @@ def test_a_later_leg_can_use_the_rows_machinery(tmp_path, made_up_rows):
     log.mkdir()
     ctx = _rows_context(tmp_path, [{"log": str(log)}, {"log": str(log), "outcome": "mismatch",
                                                          "detail": "manifest row 2: combined file: made up"}])
-    result = rows.leg(ctx, made_up_rows.recording)
+    result = rows.leg(ctx, made_up_rows.recording, bound=30)
     assert not result.passed and result.summary == "2 manifest rows: 1 identical, 1 mismatch", result.summary
     assert result.details == ["manifest row 2: combined file: made up"], result.details
     for number in (1, 2):
@@ -1263,6 +1268,7 @@ def test_gate_fails_on_a_differing_copy_and_without_the_facility_interpreter(tmp
 RECORD_CHILD = "import sys; from gate import magref_baseline as m; sys.exit(m.main(sys.argv[1:]))"
 
 
+@pytest.mark.timeout(150)
 def test_record_does_not_depend_on_the_clone_directory(tmp_path):
     """T35 (B5, correction C): two records of this tree, made from two directories that each hold the three sample
     files, with made-up MAGREF sets, compare with no difference."""

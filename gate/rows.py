@@ -7,12 +7,15 @@ the outcomes. ``reduce`` is a module-level function (the workers are spawned, so
 that takes a ``Row`` and returns ``(outcome, detail)``; ``detail`` is None or a text that names no experiment, run or
 sequence. The ground-truth leg passes the library's reduction (gate/truth.py); a later leg passes another.
 
-Host faults (B10). An error a row raises is the host's when its number is one of ``HOST_ERRNOS``, with or without a
-file name on it; an error with no number is the host's only if a bounded probe of the directory that row was reading
-fails or does not answer at that moment; anything else is the row's (a failed row). A row that has not ended after
-``bound`` seconds is ended, its worker stopped, and the same probe decides: a host error, or a failed row that says it
-did not end. A host error names the mount and the manifest rows, never a directory of an experiment. A mount that is
-absent is a leg that cannot run; a mount that errors when read, or does not answer, is a host error.
+Host faults (B10). An error a row raises is read with everything it was raised from, its causes and its contexts
+(``describe``). It is the host's if any error of that chain carries one of ``HOST_ERRNOS``, with or without a file name
+on it; the row's if the chain carries another number; and if no error of the chain carries a number, whatever their
+types, the directory the row was reading is probed (with a bound) when the error comes back, and any state but an
+answer makes it the host's. At a row's bound the wait for it ends, its worker is told to stop, and the same probe,
+made then, decides: a host error, or a failed row that says it did not end. A worker held in a read that the system
+does not interrupt cannot be stopped by the gate. A host error names the mount and the manifest rows, never a
+directory of an experiment. A mount that is absent is a leg that cannot run; a mount that errors when read, or does
+not answer, is a host error.
 """
 import collections
 import contextlib
@@ -124,13 +127,38 @@ def directory_read(row):
         return row.mount
 
 
-def classify(raised, directory, probe_fn=probe):
-    """"host" or "failed" for an error a row raised (``raised``: its type, errno, whether it is an OSError)."""
-    if raised.get("errno") in HOST_ERRNOS:
+def describe(error):
+    """What a row raised, as the parent reads it: its type and message, and its chain -- the error and everything it
+    was raised from, its causes and its contexts -- each with its type, its number (an int or None) and whether a
+    file name was on it."""
+    chain, seen, waiting = [], set(), [error]
+    while waiting:
+        current = waiting.pop(0)
+        if current is None or id(current) in seen:
+            continue
+        seen.add(id(current))
+        number = current.errno if isinstance(current, OSError) else None
+        chain.append({"type": type(current).__name__, "errno": number if isinstance(number, int) else None,
+                      "filename": bool(getattr(current, "filename", None))})
+        waiting.extend([current.__cause__, current.__context__])
+    return {"type": type(error).__name__, "message": str(error), "chain": chain}
+
+
+def needs_probe(raised):
+    """Whether no error of the chain carries a number: then only a probe can say whose error it is."""
+    return all(link["errno"] is None for link in raised["chain"])
+
+
+def classify(raised, state):
+    """"host" or "failed": a host's number anywhere in the chain is the host's; another number is the row's; with no
+    number, ``state`` (the probe of the directory the row was reading, made when the error came back) decides: any
+    state but "answers" is the host's."""
+    numbers = [link["errno"] for link in raised["chain"] if link["errno"] is not None]
+    if any(number in HOST_ERRNOS for number in numbers):
         return "host"
-    if raised.get("oserror") and raised.get("errno") is None:
-        return "host" if probe_fn(directory) != "answers" else "failed"
-    return "failed"
+    if numbers:
+        return "failed"
+    return "failed" if state == "answers" else "host"
 
 
 # ------------------------------------------------------------------------------------------------ the workers
@@ -147,10 +175,8 @@ def _worker(conn, function):
         conn.send(("started", None))
         try:
             message = ("ok", function(task))
-        except BaseException as error:  # noqa: BLE001 -- whatever a row raises is reported, not propagated
-            message = ("raised", {"type": type(error).__name__, "oserror": isinstance(error, OSError),
-                                  "errno": getattr(error, "errno", None) if isinstance(error, OSError) else None,
-                                  "message": str(error)})
+        except BaseException as error:  # noqa: BLE001 -- what a row raises is reported, not propagated
+            message = ("raised", describe(error))
         conn.send(message)
 
 
@@ -172,12 +198,15 @@ def _stuck(worker, bound):
     return now - worker["sent"] > bound + START_ALLOWANCE
 
 
-def map_bounded(function, tasks, jobs, bound=ROW_BOUND):
+def map_bounded(function, tasks, jobs, bound=ROW_BOUND, probe_task=None):
     """``function`` over ``tasks`` in spawned worker processes (at most ``jobs`` at once, each reducing task after
-    task); a task still running after ``bound`` seconds is ended by stopping its worker, which is replaced. Returns,
-    in the order of ``tasks``, ``(status, payload, pid)``: ("ok", the result), ("raised", what was raised),
-    ("timeout", seconds), ("died", exit code). A row's bound runs from when its worker takes it up; a row never taken
-    up is stuck after the bound and START_ALLOWANCE. No worker is left running when it returns."""
+    task). Returns, in the order of ``tasks``, ``(status, payload, pid, state)``: ("ok", the result), ("raised", what
+    was raised, see ``describe``), ("timeout", seconds), ("died", exit code). A task's bound runs from when its worker
+    takes it up; a task never taken up is stuck after the bound and START_ALLOWANCE. At a task's bound the wait for it
+    ends and its worker is told to stop (terminate, then kill) and is replaced. ``probe_task(task)``, if given, is
+    called for a task that raised with no number in its chain, or that was ended at its bound, when that happens and
+    before another task's result is taken; its answer is the ``state`` (None otherwise). A worker held in a read that
+    the system does not interrupt cannot be stopped by the gate."""
     context = multiprocessing.get_context("spawn")
     results = [None] * len(tasks)
     waiting = list(range(len(tasks)))[::-1]
@@ -212,15 +241,19 @@ def map_bounded(function, tasks, jobs, bound=ROW_BOUND):
                     if status == "started":
                         worker["started"] = time.monotonic()
                         continue
-                    results[worker["task"]] = (status, payload, worker["process"].pid)
+                    state = probe_task(tasks[worker["task"]]) if (probe_task and status == "raised" and
+                                                                  needs_probe(payload)) else None
+                    results[worker["task"]] = (status, payload, worker["process"].pid, state)
                     worker["task"] = None
                     if status == "died":
                         _stop(worker)
                         workers[slot] = start()
                 elif _stuck(worker, bound):
                     since = worker["started"] if worker["started"] is not None else worker["sent"]
-                    results[worker["task"]] = ("timeout", round(time.monotonic() - since, 1), worker["process"].pid)
+                    seconds, pid = round(time.monotonic() - since, 1), worker["process"].pid
                     _stop(worker)
+                    results[worker["task"]] = ("timeout", seconds, pid, probe_task(tasks[worker["task"]])
+                                               if probe_task else None)
                     workers[slot] = start()
     finally:
         for worker in workers:
@@ -260,11 +293,12 @@ def run(ctx, reduce, probe_fn=probe, bound=None):
     rows = [Row(number, recipe, cache, mount, scratch) for number, recipe in numbered]
     try:
         with run_conditions():
-            results = map_bounded(reduce, rows, ctx.jobs, bound or getattr(ctx, "row_bound", None) or ROW_BOUND)
+            results = map_bounded(reduce, rows, ctx.jobs, bound or getattr(ctx, "row_bound", None) or ROW_BOUND,
+                                  probe_task=lambda row: probe_fn(directory_read(row)))
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
     outcomes = []
-    for row, (status, payload, _pid) in zip(rows, results):
+    for row, (status, payload, _pid, state) in zip(rows, results):
         label = "manifest row %d" % row.number
         if status == "ok":
             outcome, detail = payload
@@ -272,22 +306,27 @@ def run(ctx, reduce, probe_fn=probe, bound=None):
                 detail = redacted(detail)
             outcomes.append((row.number, outcome, detail))
         elif status == "raised":
-            kind = classify(payload, directory_read(row), probe_fn)
-            reason = "%s%s" % (payload["type"], " (%s)" % errno.errorcode.get(payload["errno"], payload["errno"])
-                               if payload["errno"] is not None else "")
+            kind = classify(payload, state)
+            numbers = [link["errno"] for link in payload["chain"] if link["errno"] is not None]
+            reason = "%s%s" % (payload["type"], " (%s)" % ", ".join(errno.errorcode.get(number, str(number))
+                                                                  for number in numbers) if numbers else "")
+            if kind == "host" and not numbers:
+                reason += ", and the directory it was reading %s" % _said(state)
             outcomes.append((row.number, kind, "%s: %s: %s" % (label, reason, redacted(payload["message"]))
                              if kind == "failed" else "%s: %s" % (label, reason)))
         elif status == "timeout":
-            state = probe_fn(directory_read(row))
             if state == "answers":
                 outcomes.append((row.number, "failed", "%s: did not end within %.0f s" % (label, payload)))
             else:
                 outcomes.append((row.number, "host", "%s: did not end within %.0f s, and the directory it was "
-                                                      "reading %s" % (label, payload, "did not answer" if state ==
-                                                                      "silent" else "is " + state)))
+                                                      "reading %s" % (label, payload, _said(state))))
         else:
             outcomes.append((row.number, "failed", "%s: its worker died (exit code %s)" % (label, payload)))
     return mount, outcomes
+
+
+def _said(state):
+    return {"silent": "did not answer", "error": "raised an error", "absent": "is absent"}.get(state, str(state))
 
 
 def result(mount, outcomes):
