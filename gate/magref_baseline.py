@@ -19,8 +19,8 @@ records of one tree from clones in different directories compare equal).
 
 ``compare`` lists every difference between two records, by file and line: a file present in one record
 only, a line that differs, a line one file has and the other has not. The two header lines that carry
-the program's version and the date are left out, and nothing else. It exits 0 only when there is no
-difference.
+the program's version and the date are left out, and so is the record's own ``record.json`` (its host, date and
+paths); nothing else. It exits 0 only when there is no difference.
 
 No output of a record, and no hash of one, belongs in the repository.
 """

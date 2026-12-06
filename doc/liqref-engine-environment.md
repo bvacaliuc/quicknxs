@@ -107,8 +107,8 @@ time.
 | Leg | Order | Checks |
 |---|---|---|
 | `suite` | 10 | `python -m pytest`, everything QuickNXS already tests, with warnings as errors |
-| `ground-truth` | 20 | every row of the reference's manifest, reduced by the library in this environment, equals the reference's hashes at nine digits. The rows are reduced in worker processes started for the leg, never in the gate's own process, and a worker reduces more than one row (`QUICKNXS_GATE_JOBS` of them at once), under the reference build's run conditions (the non-interactive plotting backend, one thread for OMP, OpenBLAS and MKL), whatever the seat's environment sets |
-| `reference-leak` | 40 | what the branch adds over the base names nothing of the reference: what every commit since the merge base adds (a merge commit for what it adds itself), what the working tree adds beyond them (tracked or not), the name of every added path, the commits' messages and the branch's name |
+| `ground-truth` | 20 | every row of the reference's manifest, reduced by the library in this environment, equals the reference's hashes at nine digits. The rows are reduced in worker processes started for the leg, never in the gate's own process, and a worker reduces more than one row (`QUICKNXS_GATE_JOBS` of them at once), under the reference build's run conditions (the non-interactive plotting backend, one thread for OMP, OpenBLAS and MKL), over the seat's own values of those variables |
+| `reference-leak` | 40 | what the branch adds over the base names nothing of the reference: what each commit since the merge base adds (a merge commit for what it adds beyond its parents), what the working tree adds beyond them (tracked or not), the name of each added path (a renamed path under its new name), the commits' messages and the branch's name |
 
 Exit status: 0 every leg passed; 1 a leg failed (a leg that cannot run fails and says why), a leg file did not load,
 a fact could not be read, or the run changed the working tree; 2 no verdict, the facility mount failed under a leg;
@@ -124,21 +124,45 @@ find it by its module's name) that takes a `gate.rows.Row` and returns `(outcome
 scratch directory, the workers, the bound, the host faults and the tally are the machinery's
 (`tests/gate_test.py::test_a_later_leg_can_use_the_rows_machinery`).
 
-**Host faults and rows that do not end.** An error a row raises is the host's when its number is one of the input or
-output errors a failing network mount gives (EIO, ESTALE, ETIMEDOUT, ENOTCONN and the like), with or without a file
-name on it; an error with no number is the host's only if a probe of the directory that row was reading (one
-`stat` and one directory entry, given 30 s) fails or does not answer at that moment; anything else is the row's. A
-row that has not ended 600 s after its worker took it up is ended and its worker stopped, and the same probe decides:
-a host error, or a failed row that says it did not end. The slowest of the 45 rows took 7.06 s with four workers on an
-analysis node (the median 0.86 s); `QUICKNXS_GATE_ROW_BOUND` changes the bound. A mount that is absent is a leg that
-cannot run; a mount that errors when read, or does not answer, is a host error. A host error names the mount and the
-manifest rows, never a directory of an experiment, and gives no verdict on the subject (exit 2).
+**Host faults and rows that do not end.** An error a row raises is read with everything it was raised from, its
+causes and its contexts: the copied library catches a failed read of a run and raises an error of its own while
+handling it, so the system error is found behind it. The error is the host's if any error of that chain carries the
+number of an input or output error a failing network mount gives (EIO, ESTALE, ETIMEDOUT, ENOTCONN and the like),
+with or without a file name on it; the row's if the chain carries another number; and if no error of the chain carries
+a number, the directory the row was reading is probed (one `stat` and one directory entry, given 30 s) when the error
+comes back, before another row's result is taken, and any state but an answer makes it the host's. A row that has not
+ended 600 s after its worker took it up is ended: the wait for it ends, its worker is told to stop, and the same probe,
+made then, decides between a host error and a failed row that says it did not end. The bound is far above the slowest
+row measured on an analysis node (the measurement, and the command that made it, are in the campaign's ledger);
+`QUICKNXS_GATE_ROW_BOUND` changes it. A worker held in a read that the system does not interrupt cannot be stopped by
+the gate (inferred, not shown: such a process does not act on a signal, the kill included, until the read returns). A
+mount that is absent is a leg that cannot run; a mount that errors when read, or does not answer, is a host error. A
+host error names the mount and the manifest rows, never a directory of an experiment, and gives no verdict on the
+subject (exit 2).
 
-**A token of the reference in a commit.** The `reference-leak` leg reads every commit since the merge base, so that a
-token is seen before the push, while the commit can still be made again without it. A commit already pushed is not
-answered by a later one: the published history keeps it and is never rewritten, so the leg stays red at every later
-tip, and what becomes of the branch is the maintainer's decision. A path that holds a token is printed with the token
-left out.
+**What the `reference-leak` leg reads, and what it does not.** Names of changed paths are listed by git
+NUL-separated with rename detection off; contents are read from git's objects and the added lines are computed by the
+leg, so no diff of contents is asked of git. What is read therefore does not depend on the seat's git configuration
+or attributes in six respects: the prefixes a diff prints, the quoting of names, a textconv driver, an external diff
+driver, an attribute that marks a path as binary or as having no diff, and rename detection
+(`tests/gate_test.py::test_leak_scan_reads_every_name_and_configuration`); no other respect is claimed. Every added
+line is read as text: UTF-8, and a file holding a NUL byte (what git takes for binary) byte for byte; a token written
+in another encoding (UTF-16, say) or inside compressed content (gzip, a compressed HDF5 dataset, a git-lfs object) is
+not seen. A changed file whose content cannot be read makes the leg unable to run.
+
+The tokens are read from the exported reference: every table `reference/*.tsv` by its columns' names (a column named
+`ipts` or for an experiment; for runs, a sequence or files, whose numbers of four digits or more are runs;
+`direct_beam`; for hashes; and an `IPTS-<n>` in any cell), so that a table added later is read too; and in each
+recipe, every `IPTS-<n>`, the numbers of its file name, `sequence`, `runs`, `config.RBnum`, `config.Sname`,
+`config.DBname`, each direct-beam file's name, hash, runs and path, and the expected runs and hashes. Other fields are
+not read: the numbers of settings (the time-of-flight limits) are not runs
+(`tests/gate_test.py::test_every_recorded_run_is_a_token`).
+
+**A token of the reference in a commit.** The leg reads each commit since the merge base, so that a token is seen
+before the push, while the commit can still be made again without it. A commit already pushed is not answered by a
+later one: the published history keeps it and is not rewritten, so the commit is read again, and the leg is red
+again, at each later tip until the branch is merged; what becomes of the branch is the maintainer's decision. A path
+that holds a token is printed with the token left out.
 
 **What the gate needs**, all from the environment; no path of the facility's installation is written in this
 repository:

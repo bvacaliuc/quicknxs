@@ -79,9 +79,9 @@ class Tokens(object):
             experiments.update(match.group(1) for match in _EXPERIMENT.finditer(str(text or "")))
 
         def numbers(field):
-            """Every whole number a field records, whatever its shape: a number, a list of numbers or of strings, one
-            string of numbers (the exported recipes write direct-beam runs as "[<run> <run> ...]"), a cell of
-            several."""
+            """The whole numbers a field records, in any of these shapes: a number, a list of numbers or of strings,
+            one string of numbers (the exported recipes write direct-beam runs as "[<run> <run> ...]"), a cell of
+            several (by commas, spaces or "position:run" pairs), a file's name or a path with numbers in it."""
             if field is not None:
                 runs.update(re.findall(r"\d+", json.dumps(field) if not isinstance(field, str) else field))
 
@@ -275,8 +275,8 @@ def _commit_places(repo, commit, parents):
 
 
 def _added(repo, merge_base):
-    """(place prefix, kind, path, line number, text) of everything the branch adds over the merge base: every
-    commit since it, then the working tree beyond HEAD, tracked or not."""
+    """(place prefix, kind, path, line number, text) of what the branch adds over the merge base, as the module's
+    description lists it: each commit since it, then the working tree beyond HEAD, tracked or not."""
     places = []
     for line in _git(repo, "rev-list", "--reverse", "--topo-order", "--parents", "%s..HEAD" % merge_base).split("\n"):
         if line.strip():
@@ -300,7 +300,7 @@ def _added(repo, merge_base):
 
 
 def safe(text, tokens):
-    """``text`` with every token of the reference in it left out, whatever its context."""
+    """``text`` with each token of the reference that occurs in it replaced, in a run's context or not."""
     values = sorted(tokens.runs | tokens.experiments | tokens.beams | tokens.hashes, key=len, reverse=True)
     for value in values:
         text = re.sub(re.escape(value), "\u2026", text, flags=re.IGNORECASE)
@@ -337,7 +337,7 @@ def _only(kind, token):
 
 
 def scan(repo, base, tokens):
-    """Every finding of what the current branch of ``repo`` adds over ``base`` (a ref). Raises Unattributable."""
+    """The findings in what the current branch of ``repo`` adds over ``base`` (a ref). Raises Unattributable."""
     merge_base = _git(repo, "merge-base", "HEAD", base).strip()
     places = []
     for prefix, kind, path, number, text in _added(repo, merge_base):

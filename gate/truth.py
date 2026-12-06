@@ -98,7 +98,7 @@ def _sha1(path):
 
 def reduce_row(row):
     """Reduce one manifest row (a ``rows.Row``) with the library in this process and compare its files; return
-    (outcome, detail). Whatever the library raises is raised on: the machinery classifies it (gate/rows.py)."""
+    (outcome, detail). What the library raises is not caught here: the machinery classifies it (gate/rows.py)."""
     with open(row.recipe, encoding="utf-8") as handle:
         recipe = json.load(handle)
     beams = os.path.join(row.cache, "direct-beam", recipe["ipts"])

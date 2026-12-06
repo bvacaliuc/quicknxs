@@ -8,12 +8,13 @@ that takes a ``Row`` and returns ``(outcome, detail)``; ``detail`` is None or a 
 sequence. The ground-truth leg passes the library's reduction (gate/truth.py); a later leg passes another.
 
 Host faults (B10). An error a row raises is read with everything it was raised from, its causes and its contexts
-(``describe``). It is the host's if any error of that chain carries one of ``HOST_ERRNOS``, with or without a file name
-on it; the row's if the chain carries another number; and if no error of the chain carries a number, whatever their
-types, the directory the row was reading is probed (with a bound) when the error comes back, and any state but an
-answer makes it the host's. At a row's bound the wait for it ends, its worker is told to stop, and the same probe,
-made then, decides: a host error, or a failed row that says it did not end. A worker held in a read that the system
-does not interrupt cannot be stopped by the gate. A host error names the mount and the manifest rows, never a
+(``describe``). It is the host's if any error of that chain carries one of ``HOST_ERRNOS``, with or without a file
+name on it; the row's if the chain carries another number; and if no error of the chain carries a number (a system
+error or any other type), the directory the row was reading is probed (with a bound) when the error comes back, and
+any state but an answer makes it the host's. At a row's bound the wait for it ends, its worker is told to stop, and
+the same probe, made then, decides: a host error, or a failed row that says it did not end. A worker held in a read
+that the system does not interrupt cannot be stopped by the gate (inferred, not shown: such a process does not act on
+a signal, the kill included, until the read returns). A host error names the mount and the manifest rows, never a
 directory of an experiment. A mount that is absent is a leg that cannot run; a mount that errors when read, or does
 not answer, is a host error.
 """
@@ -35,12 +36,13 @@ from gate.runner import HOST_ERRNOS, CannotRun, HostError, LegResult
 
 Row = collections.namedtuple("Row", "number recipe cache mount scratch")
 PASSING = ("identical", "equal to nine digits")
-# The bound on one row: the slowest row measured on an analysis node took a few seconds with four workers
-# (doc/liqref-engine-environment.md); a row still running after ten minutes is not slow, it is stuck.
+# The bound on one row: far above the slowest row measured on an analysis node with four workers (the measurement
+# and its command are in the campaign's ledger); a row still running after ten minutes is taken to be stuck.
 ROW_BOUND = 600.0
 PROBE_BOUND = 30.0  # seconds a probe of a directory may take before it counts as "does not answer"
-# A row's bound runs from the moment its worker takes it up; a worker started cold can take seconds to do so (5 s was
-# measured on an analysis node), which this allowance covers before a row that was never taken up counts as stuck.
+# A row's bound runs from the moment its worker takes it up; a worker started cold can take seconds to do so (about
+# 5 s was seen once under pytest on an analysis node; the ledger has the run), which this allowance covers before a
+# row that was never taken up counts as stuck.
 START_ALLOWANCE = 120.0
 # The conditions the reference's own `build` reduces under (its scripts/ground_truth_reference.py, `build`): the
 # non-interactive plotting backend and one thread for each numerical library. Set, not defaulted: a seat's own
@@ -206,7 +208,7 @@ def map_bounded(function, tasks, jobs, bound=ROW_BOUND, probe_task=None):
     ends and its worker is told to stop (terminate, then kill) and is replaced. ``probe_task(task)``, if given, is
     called for a task that raised with no number in its chain, or that was ended at its bound, when that happens and
     before another task's result is taken; its answer is the ``state`` (None otherwise). A worker held in a read that
-    the system does not interrupt cannot be stopped by the gate."""
+    the system does not interrupt cannot be stopped by the gate (inferred, not shown: see the module's description)."""
     context = multiprocessing.get_context("spawn")
     results = [None] * len(tasks)
     waiting = list(range(len(tasks)))[::-1]

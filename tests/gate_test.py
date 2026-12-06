@@ -666,8 +666,8 @@ def test_reference_setup_check(tmp_path):
 def test_ground_truth_rows_run_under_the_reference_build_conditions(monkeypatch):
     """B3: the rows are reduced in worker processes started for the leg, never in the gate's own process, and a worker
     reduces more than one row; under the reference build's run conditions -- the non-interactive plotting backend and
-    one thread for each numerical library -- whatever the seat's environment says; the gate's own environment is left
-    as it was."""
+    one thread for each numerical library -- over a seat's own values (here OPENBLAS_NUM_THREADS=8, MKL unset); the
+    gate's own environment is left as it was."""
     from gate import rows
 
     monkeypatch.setenv("OPENBLAS_NUM_THREADS", "8")
@@ -1092,8 +1092,8 @@ def _tokens(tmp_path):
 
 
 def test_every_recorded_run_is_a_token(tmp_path):
-    """T27 (B9; v2 item 3; v3 item 5): every run number the reference records is a token, whatever the shape of the
-    cell. In a recipe: direct-beam runs as a list of numbers, a list of strings, one string of numbers. In made-up
+    """T27 (B9; v2 item 3; v3 item 5): the run numbers the reference records are tokens, in each shape of cell
+    below. In a recipe: direct-beam runs as a list of numbers, a list of strings, one string of numbers. In made-up
     tables, in the columns named for runs, for a sequence and for files: a cell of one number; of several separated
     by commas and by spaces; of pairs of a position and a run; of a file's name with numbers in it; of a path -- in a
     table the leg was written for (known-failures.tsv, not-clean.tsv) and in one added later. An experiment that only
