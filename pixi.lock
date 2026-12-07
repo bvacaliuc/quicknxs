@@ -2728,7 +2728,7 @@ packages:
 - pypi: ./
   name: quicknxs-v1
   version: 1.3.0.dev175
-  sha256: 62054a2fe147684e12c09224ffb0feffb9a8dd49b280884e77098761051df637
+  sha256: 411c092a1834f68c49a1851e94592e4a38ba1b887575b953e3f20a7bac6235c5
   requires_python: '>=3.10,<3.13'
   editable: true
 - conda: https://conda.anaconda.org/conda-forge/linux-64/readline-8.3-h853b02a_0.conda
