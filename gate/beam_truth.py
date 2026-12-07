@@ -41,6 +41,7 @@ def reduce_row(row):
     if problems:
         return "not as recorded", "%s: %s" % (label, "; ".join(sorted(set(problems))))
     staged = os.path.join(row.scratch, "beams-row-%02d" % row.number)
+    os.makedirs(staged)  # the row's own staging directory: `stage` makes none (B8, v2)
     direct_beam.stage(beams, staged)
     settings = {key: value for key, value in reference["config"].items() if key not in OWNED}
     recipe = Recipe(runs=list(reference["runs"]), settings=settings, experiment=reference["ipts"],
