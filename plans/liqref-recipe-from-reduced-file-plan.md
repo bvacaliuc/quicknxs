@@ -40,7 +40,7 @@ Today K2's adapter reduces a recipe, and nothing makes a recipe from a file: the
 stored sequence would be typed. The base opens a reduced file as a recipe only for QuickNXS's own format, whose
 header is not the new workflow's (the backlog map, F12).
 
-## 2. Verified facts (2026-12-06; K2's branch at `6e5ca80`, the library's copy at `bb0b41e`, the base `fbd8672`)
+## 2. Verified facts (2026-12-06; K2's branch at `6e5ca80`, the same at its passing tip `76c8af1` in every file cited; the library's copy at `bb0b41e`; the base `fbd8672`; V10 on 2026-12-07)
 
 | # | Fact | Where |
 |---|---|---|
@@ -53,6 +53,7 @@ header is not the new workflow's (the backlog map, F12).
 | V7 | **The base's own parser** of QuickNXS's reduced files is `HeaderParser`; it is the MAGREF path and reads another header | `quicknxs/qio.py:360` at `fbd8672` |
 | V8 | **K2's leg** makes a recipe from each reference recipe, reduces it through the adapter, writes each curve as the library writes a data block (`write_block`) and holds it to the recipe's hashes with K1's comparison, inside K1's rows machinery (`rows.leg(ctx, reduce)`, a function of a module) | `gate/program_truth.py`, `gate/legs/ground_truth_program.py` at `6e5ca80` |
 | V9 | **K1's test of the legs,** after K2's and K3's one-line edit, asserts that K1's three legs are among those found, with `suite` and `ground-truth` first and `reference-leak` last: a leg ordered between 20 and 40 keeps it | `tests/gate_test.py`, `test_gate_runs_the_legs_it_finds`, on K2's branch |
+| V10 | **`subname` names files and nothing else.** The library uses it in the names of the files it writes and in the pattern by which it finds per-angle files, and nowhere in what it computes; K2's adapter writes no file. The reference's recipes carry a `subname` that the reference's own tool wrote, and the stored files hold another; on the 45 rows no other setting differs (the leg's first run) | `nr_reduction_calc.py:45-51, 196-218, 242`; `new_reduction_from_file.py:105-125, 234`; `nr_reduction_config.py:37`; the Developer's delivery |
 
 Not established by reading, and what the leg of B11 shows: that a stored file opened by this reader and reduced
 through the adapter gives the reference's numbers on every row.
@@ -74,7 +75,7 @@ it comes about are listed.
 | B8 | **The notes are plain data of a closed list of kinds:** runs taken from the per-angle files; runs taken from the header; runs that differ from the header's; a list completed; settings left to the adapter; the header's directories not used; a direct-beam file found; a direct-beam file missing; the writer not stated. Each note holds its kind, what it is about (a setting or a name) and a sentence. Nothing else is returned beside B1's | every kind is produced by a test |
 | B9 | **One error type.** Every refusal is K2's `LiqrefError`. An error of the system while the file is read or its directory listed is raised as that type too, with the system's error as its cause, so that a caller which reads causes can tell a host's fault | the file: absent; a directory; unreadable by its own mode; in a directory that cannot be searched; in a directory that cannot be listed |
 | B10 | **Nothing of the file is run, and nothing it names is opened.** The object is parsed as JSON and by nothing else. No path that the header holds is opened or listed. Only the opened file's own directory is listed, and names in it are compared whole: the suffix is text, not a pattern | a setting whose text would do something if it were evaluated (it is data in the recipe); a header whose directories point at another directory (not listed: the listing calls are counted); a suffix with pattern characters |
-| B11 | **The gate gets a leg,** `ground-truth-from-file`, ordered 27: after K2's leg and before the leak leg (V9). A file under `gate/legs/` and its row reduction in `gate/file_truth.py`, inside K1's rows machinery, as K2's leg is (V8). For every row of the manifest it opens the stored file that the row's recipe names as its source, read under the gate's data root, with the raw directory of the row's experiment and the direct-beam copies the seat's cache verified, and nothing else given. It then holds: the runs opened to the recipe's runs; the lists completed to the completions the recipe records, none where it records none; the settings opened to the recipe's settings, but for those the adapter sets; and the reduction of the opened recipe through the adapter to the recipe's hashes, by K1's comparison, written as K2's leg writes. A row whose stored file gives other runs, completions or settings than its recipe fails as "differs from the recipe", naming the manifest row and which of the three, and no value. A failure never holds an experiment, a sequence or a run | — |
+| B11 | **The gate gets a leg,** `ground-truth-from-file`, ordered 27: after K2's leg and before the leak leg (V9). A file under `gate/legs/` and its row reduction in `gate/file_truth.py`, inside K1's rows machinery, as K2's leg is (V8). For every row of the manifest it opens the stored file that the row's recipe names as its source, read under the gate's data root, with the raw directory of the row's experiment and the direct-beam copies the seat's cache verified, and nothing else given. It then holds: the runs opened to the recipe's runs; the lists completed to the completions the recipe records, none where it records none; the settings opened to the recipe's settings, but for those the adapter sets and for `subname` (V10, D-7); and the reduction of the opened recipe through the adapter to the recipe's hashes, by K1's comparison, written as K2's leg writes. A row whose stored file gives other runs, completions or settings than its recipe fails as "differs from the recipe", naming the manifest row and which of the three, and no value. A failure never holds an experiment, a sequence or a run | — |
 
 ## 4. Files to change
 
@@ -196,6 +197,10 @@ listed with it (B9's row).
 - **D-6 — the leg reduces again,** though K2's leg already reduces the same recipes: R3's acceptance is "open,
   reduce, and R1 holds", and a reader that drops or changes a setting the comparison of settings does not
   look at would show only there.
+- **D-7 — `subname` is left out of the leg's comparison of settings** (amended at build). It is the one setting
+  the reference's own tool put into its recipes for its own files' names, as it put the four the adapter sets.
+  It names output files and changes no number (V10). The reader itself still returns it with the settings,
+  as the file has it: only the leg's comparison leaves it out.
 
 ## Clause, test, mutation (the table the gate audits)
 
@@ -214,6 +219,13 @@ listed with it (B9's row).
 
 ## Revision history
 
-- **v1 — 2026-12-06 (A-30):** staged, not dispatched. Written against K2's branch at `6e5ca80`, which is built
+- **v1 — 2026-12-06 (A-30), dispatched 2026-12-07 (A-51), attempt 1 of 3.** Written against K2's branch at `6e5ca80`, which was built
   and not yet passed; the library's copy at `bb0b41e`; the base `fbd8672`; and the reference's account of how
-  its own recipes were made from the same kind of file (V5, V6). Sealed again when K2 passes.
+  its own recipes were made from the same kind of file (V5, V6). Sealed when K2 passed, at `76c8af1`: between the two commits nothing changed in `quicknxs/`, in the rows
+  machinery, in the two truth modules, in the runner or in K2's own files; what moved is K1's leak leg, its test
+  file and its document, which this text does not cite by line.
+- **v1 amended at build — 2026-12-07 (A-53).** B11's exception gains `subname` (V10, D-7). The leg's first run
+  found every row's settings different from its recipe in that one setting; the Developer left it out of the
+  comparison, said so in the leg and in its commit, and flagged it. The text follows the build. Still v1,
+  attempt 1 of 3: nothing was gated. The same commit corrects this history's first line and the heading of
+  section 2, which the sealing of A-51 had meant to change and did not.
