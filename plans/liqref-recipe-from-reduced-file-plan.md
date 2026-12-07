@@ -1,0 +1,219 @@
+# Plan: `liqref-recipe-from-reduced-file` — a reduced file of the new workflow opens as a recipe, and what its header lacks is made good in the open
+
+**Campaign:** `liqref` · **Leaf:** `liqref-recipe-from-reduced-file` (K4; refs `triage/liqref-recipe-from-reduced-file`, `feature/liqref-recipe-from-reduced-file`, `qa/liqref-recipe-from-reduced-file`) ·
+**Status:** dispatched 2026-12-07 as v1, attempt 1 of 3. Written against K2's branch at `6e5ca80` and sealed to the tip K2 passed with, `76c8af1`: every file this text cites is the same at both ·
+**Base:** K2's branch at its passing tip `76c8af1`, which holds K1's passing tip `c4b04b3`: the feature branch is cut from that commit. This work item needs K2's adapter and K1's gate. The base is `feature/liqref` once K1 and K2 are merged ·
+**PR:** draft; stacked on K2's request; only the human merges ·
+**Requirement:** R3, its half without a window (the window's half is K11) · **Review domains:** design (block), test (block), security (advise) ·
+**Gate:** `pixi run gate` from the repository root.
+
+Campaign: liqref
+
+## Declared scope
+
+**In.** Four new files and nothing else.
+
+1. `quicknxs/liqref/reduced_file.py`: the reader (B1 to B10).
+2. `gate/legs/ground_truth_from_file.py` and `gate/file_truth.py`: the gate's leg and its row reduction (B11).
+3. `tests/liqref_reduced_file_test.py`: the pins of section 6 that need no facility.
+
+**Out.**
+
+- Every existing file. The parser of QuickNXS's own reduced files (`quicknxs/qio.py`, `HeaderParser`) is the
+  MAGREF path and is not changed, read or called. K1's and K2's legs, their comparison and the rows machinery are
+  used as they are.
+- The window: which reader a file goes to, where the notes are shown, what a user answers (K11).
+- What is inside a direct-beam file: its hash, its source runs, its direct pixel, a file that changed (K5).
+  This work item only says whether a file of the name is there.
+- Writing a reduced file, and reading back what QuickNXS will write (K6, K17).
+- Any change to the library; Mantid; anything of the reference.
+
+## 1. Request and symptom
+
+R3 of the work document: "**A reduced file is a recipe.** Opening `REFL_<sequence>_combined…dat`, automated or
+made by hand, fills the sequence and the settings from its header. The four gaps … are bridged in the open:
+runs from the per-angle files beside it; a short per-angle list completed and marked; the direct beam found by
+name; the writing version noted." Its acceptance: "for each reference sequence: open, reduce, and R1 holds with
+nothing typed."
+
+Today K2's adapter reduces a recipe, and nothing makes a recipe from a file: the runs and the settings of a
+stored sequence would be typed. The base opens a reduced file as a recipe only for QuickNXS's own format, whose
+header is not the new workflow's (the backlog map, F12).
+
+## 2. Verified facts (2026-12-06; K2's branch at `6e5ca80`, the library's copy at `bb0b41e`, the base `fbd8672`)
+
+| # | Fact | Where |
+|---|---|---|
+| V1 | **The header the new workflow writes.** `save_results` writes the data with `np.savetxt(…, header=head, delimiter='\t')`, so every header line starts with `# `. The header holds, between two rule lines, one line `Config: <JSON>`: the whole configuration, made safe for JSON. It holds no line that names the release that wrote it | `quicknxs/liqref_engine/lr_reduction/save_reduced_data.py:10-46, 48-109, 113` |
+| V2 | **How the library itself reads it.** `load_from_file` takes the first line that starts with `# Config:` and parses what follows `# Config: ` as JSON; `json_to_config` sets each entry on a fresh configuration and raises on a name the configuration does not have | `quicknxs/liqref_engine/lr_reduction/new_reduction_from_file.py:441-476` |
+| V3 | **The names.** A sequence's combined file is `REFL_<sequence>_combined<subname>.dat` and each angle's file `REFL_<sequence>_<position>_<run><subname>.dat`, positions from 1; the eight-column variants end `_8col.dat`. `<subname>` is a setting (`subname`) | `new_reduction_from_file.py:64, 105-107, 114-119`; `save_reduced_data.py:36-43` |
+| V4 | **K2's adapter, as built.** `Recipe(runs, settings, experiment, raw_directory, direct_beam_directory)`; `reduce_recipe(recipe)` returns a `Result`; one error type, `LiqrefError(message, run=None)`. The adapter sets seven settings on every call (`OWNED`: `RBnum`, `experiment_id`, `plotON` and the four path settings) and refuses a recipe whose settings give one of them another value, a path property, or a name the configuration does not have. Importing the module imports neither the library, nor pyplot, nor Qt | `quicknxs/liqref/adapter.py:1-43, 54-58, 61-78, 128-162, 183` |
+| V5 | **What the reference did with the same files** to make its recipes: the runs from the per-angle files beside the stored file; no path from the header; five per-run lists (`tof_min`, `tof_max`, `ThetaShift`, `ScaleFactor`, `useBS`) completed with their last value where they are shorter than the sequence, and recorded; lists that define the reduction never completed; the release that reduced recorded, because the header names none. A sequence is taken only if its per-angle files form the positions 1 to n, each once | the reference's `01-ground-truth.md`, section 2 ("One repair of the recipe") and section 3; its `scripts/ground_truth_replay.py`, the description at its head |
+| V6 | **A reference recipe names its source:** the path of the stored file its settings were read from, the runs, the settings as replayed with the four path settings empty, and the completions that were made | the reference's `reference/README.md`, the table of files |
+| V7 | **The base's own parser** of QuickNXS's reduced files is `HeaderParser`; it is the MAGREF path and reads another header | `quicknxs/qio.py:360` at `fbd8672` |
+| V8 | **K2's leg** makes a recipe from each reference recipe, reduces it through the adapter, writes each curve as the library writes a data block (`write_block`) and holds it to the recipe's hashes with K1's comparison, inside K1's rows machinery (`rows.leg(ctx, reduce)`, a function of a module) | `gate/program_truth.py`, `gate/legs/ground_truth_program.py` at `6e5ca80` |
+| V9 | **K1's test of the legs,** after K2's and K3's one-line edit, asserts that K1's three legs are among those found, with `suite` and `ground-truth` first and `reference-leak` last: a leg ordered between 20 and 40 keeps it | `tests/gate_test.py`, `test_gate_runs_the_legs_it_finds`, on K2's branch |
+
+Not established by reading, and what the leg of B11 shows: that a stored file opened by this reader and reduced
+through the adapter gives the reference's numbers on every row.
+
+## 3. Design — behaviours
+
+"Values" are the values a guard's test takes; each one named is taken by a test, and for each kind the ways
+it comes about are listed.
+
+| # | Behaviour | Values |
+|---|---|---|
+| B1 | **One module, one function, no window.** `quicknxs/liqref/reduced_file.py` offers one function that takes the path of a combined file, the directory of the raw runs, the directory of the direct-beam files and, if the caller has one, the experiment; it returns what was opened as plain data: K2's `Recipe`, the sequence, the suffix of the file's name, and the notes of B8. Importing the module imports neither Qt, nor `quicknxs.config`, nor Mantid, nor the library, nor pyplot, and creates no file in the user's home or in the working directory. The function reads the file it is given and lists that file's directory; it opens no other file and writes nothing | — |
+| B2 | **What is a file of the new workflow.** Its name is `REFL_<digits>_combined<suffix>.dat`; among its header lines (those before the first line that does not start with `#`) one starts with `# Config:`, and what follows is a JSON object. The first such line is taken, as the library takes it (V2). Anything else is refused with a sentence that says what is wrong, and a file without that line is said not to be a file of the new workflow | the name: with a suffix, without one, with a suffix that holds characters a pattern would read (`.`, `+`, `(`), a name of another form. The line: absent; twice (the first wins); not JSON; JSON that is a list, a number, a string; the same file read by the library's own loader gives the same object. The header: no data line after it; a header line longer than the reader's bound; an empty file |
+| B3 | **The runs come from the per-angle files beside it:** the files of the same directory named `REFL_<sequence>_<position>_<run><suffix>.dat`, with the opened file's own sequence and suffix. Positions 1 to n, each once, give the runs in the order of their positions. A missing position or one that two files claim is refused, with the positions named. When no such file is beside it, the header's own list of runs is taken if it is as long as its list of direct-beam names, and refused if it is shorter. When both are there and differ, the per-angle files' runs are taken and the difference is a note | per-angle files: forming 1 to n; a gap; a position twice; files of another sequence, of another suffix and eight-column files beside them (not counted); none. The header's list: as long as the direct-beam names, shorter, absent, not a list. Both: equal, different |
+| B4 | **The settings are the header's, but for what the adapter sets.** Every entry of the object goes into the recipe's settings, except the seven the adapter sets on every call (V4): those are left out, and a note names the ones that were there. The experiment is the caller's if one is given, else the header's; with neither the file is refused. No directory is taken from the header: the two directories are the caller's, and the header's own, where it holds them, are a note and are not used. Whether each setting is one the library has is not looked at here: the adapter refuses an unknown one at reduction | the seven: each present, all absent. The experiment: in the header only, from the caller only, both (the caller's wins), neither. The header's directories: present, empty, absent |
+| B5 | **A short list is completed and marked.** For `tof_min`, `tof_max`, `ThetaShift`, `ScaleFactor` and `useBS`: a list with at least one entry and fewer entries than there are runs is completed with its last entry, and each completion is a note that names the setting and its length before and after. No other setting is changed: a list that defines the reduction and is too short stays as it is, and the library refuses it at reduction (V5) | each of the five; a length of 0, of 1, of one less than the runs, of as many, of one more; a value that is not a list; another per-run list too short (unchanged) |
+| B6 | **The direct beam is found by name.** Each different name among the header's direct-beam names for the runs is looked for in the direct-beam directory given, and a note says for each whether a file of that name is there. The reader does not open those files. A name that is not found is a note and not a refusal: a caller can mend it, and a reduction without the file ends in the adapter's error | every name found; one missing; a name used by several angles (looked for once); the list absent or not a list (refused); a name that is a path with a directory in it (refused: a name is a file's name) |
+| B7 | **The writer is noted.** The header names no release (V1): a note says that the file does not say which release wrote it, and gives the file's time of modification | — |
+| B8 | **The notes are plain data of a closed list of kinds:** runs taken from the per-angle files; runs taken from the header; runs that differ from the header's; a list completed; settings left to the adapter; the header's directories not used; a direct-beam file found; a direct-beam file missing; the writer not stated. Each note holds its kind, what it is about (a setting or a name) and a sentence. Nothing else is returned beside B1's | every kind is produced by a test |
+| B9 | **One error type.** Every refusal is K2's `LiqrefError`. An error of the system while the file is read or its directory listed is raised as that type too, with the system's error as its cause, so that a caller which reads causes can tell a host's fault | the file: absent; a directory; unreadable by its own mode; in a directory that cannot be searched; in a directory that cannot be listed |
+| B10 | **Nothing of the file is run, and nothing it names is opened.** The object is parsed as JSON and by nothing else. No path that the header holds is opened or listed. Only the opened file's own directory is listed, and names in it are compared whole: the suffix is text, not a pattern | a setting whose text would do something if it were evaluated (it is data in the recipe); a header whose directories point at another directory (not listed: the listing calls are counted); a suffix with pattern characters |
+| B11 | **The gate gets a leg,** `ground-truth-from-file`, ordered 27: after K2's leg and before the leak leg (V9). A file under `gate/legs/` and its row reduction in `gate/file_truth.py`, inside K1's rows machinery, as K2's leg is (V8). For every row of the manifest it opens the stored file that the row's recipe names as its source, read under the gate's data root, with the raw directory of the row's experiment and the direct-beam copies the seat's cache verified, and nothing else given. It then holds: the runs opened to the recipe's runs; the lists completed to the completions the recipe records, none where it records none; the settings opened to the recipe's settings, but for those the adapter sets; and the reduction of the opened recipe through the adapter to the recipe's hashes, by K1's comparison, written as K2's leg writes. A row whose stored file gives other runs, completions or settings than its recipe fails as "differs from the recipe", naming the manifest row and which of the three, and no value. A failure never holds an experiment, a sequence or a run | — |
+
+## 4. Files to change
+
+| File | What |
+|---|---|
+| `quicknxs/liqref/reduced_file.py` (new) | the reader: the function, the notes (B1 to B10) |
+| `gate/legs/ground_truth_from_file.py` (new) | the leg: `NAME`, `ORDER = 27`, `run(ctx)` (B11) |
+| `gate/file_truth.py` (new) | the leg's row reduction, a function of a module that the machinery's workers import (B11) |
+| `tests/liqref_reduced_file_test.py` (new) | section 6 |
+
+## 5. Failure-mode matrix
+
+| # | Case | Class | Expected | Covered by |
+|---|---|---|---|---|
+| 1 | a stored file of the automated reduction, its per-angle files beside it | common | opened; the runs from the per-angle files; notes for what was left to the adapter and for the writer | B1 to B8; T1; G1 |
+| 2 | the header's per-run lists are shorter than the sequence | edge, seen in the reference | the five lists completed and marked; another short list left for the library to refuse | B5; T6; G3 |
+| 3 | the per-angle files do not form the positions 1 to n | edge, seen in the reference | refused, the positions named | B3; T4 |
+| 4 | a combined file copied alone, without its per-angle files | edge | the header's runs if they are complete; refused otherwise | B3; T4 |
+| 5 | a file of QuickNXS's own format, or any other text file | common once the window offers both | refused: not a file of the new workflow | B2; T3 |
+| 6 | a direct-beam file of the header is not in the directory given | common | a note; the reduction, if a caller asks for it, ends in the adapter's error | B6; T7 |
+| 7 | the header was edited by hand and its JSON is broken | edge | refused, with the parser's sentence | B2; T3 |
+| 8 | the header's settings name a setting the library does not have (another release wrote it) | edge | opened; the adapter refuses at reduction and names the setting | B4; T12; K2's B2 |
+| 9 | the file or its directory cannot be read, or the mount fails | common on the analysis cluster | the reader's error with the system's as its cause; in the gate, the machinery decides whose fault it is | B9; T9; K1's rule |
+| 10 | a header holds text meant to be run | pathological | it is data; nothing runs | B10; T10 |
+| 11 | the stored file of a reference row was written again after the reference was made | edge | the leg's row "differs from the recipe"; the reference is the maintainer's to rebuild; never a pass | B11; G2 |
+| 12 | LIQREF cannot be made to work without changing MAGREF | not expected here: no existing file is touched | — | Declared scope |
+
+## 6. Red-Green seed
+
+The fixtures are written by the library's own writer (V1) on made-up arrays, so that they carry the header's
+real shape. Every number in them is made up.
+
+| Test | Pins |
+|---|---|
+| T1 `test_opens_a_sequence` | B1, B3, B4, B8: a made-up sequence of three angles, written by the library's writer: the recipe holds the three runs in the order of the positions, the settings but for the seven, the header's experiment and the caller's two directories; the sequence and the suffix are the name's |
+| T2 `test_import_is_clean` | B1: in a child process whose home is a scratch directory, importing the reader leaves Qt, `quicknxs.config`, `mantid`, the library and pyplot out of the loaded modules and creates no file |
+| T3 `test_what_is_not_such_a_file_is_refused` | B2: every value of B2's row; each refusal is the one error type and says what is wrong |
+| T4 `test_runs_from_the_per_angle_files` | B3: every value of B3's row |
+| T5 `test_settings_experiment_and_directories` | B4: every value of B4's row; the notes name the settings left out and the directories not used |
+| T6 `test_a_short_list_is_completed_and_marked` | B5: every value of B5's row |
+| T7 `test_direct_beams_are_found_by_name` | B6: every value of B6's row; no direct-beam file is opened (the opening calls are counted) |
+| T8 `test_notes_are_a_closed_list` | B7, B8: each kind is produced; a note holds its kind, what it is about and a sentence; the writer's note gives the file's time of modification |
+| T9 `test_system_errors_carry_their_cause` | B9: every value of B9's row: the one error type, with the system's error as its cause |
+| T10 `test_nothing_of_the_file_is_run_or_followed` | B10: every value of B10's row |
+| T11 `test_reads_what_the_library_reads` | B2, V2: for a file written by the library's writer, the object the reader takes is the one the library's own loader returns |
+| T12 `test_the_adapter_takes_what_was_opened` | B4, V4: the opened recipe is taken by K2's adapter with a stand-in for the library, as K2's suite has one: no setting is refused; a header with a setting the stand-in's configuration does not have is opened, and refused by the adapter |
+
+On the facility, by the Developer and again by the Integrator, written with the verdict:
+
+- **G1** the new leg passes on every row of the manifest, and each row's outcome is the one K1's library-direct
+  leg gives for that row in the same run of the gate.
+- **G2** the leg is shown to fail: in a scratch copy of the reference, one row's recipe is pointed at a scratch
+  copy of its stored file's directory with one per-angle file taken away, then with one setting of the header
+  changed; each time the leg names that row and says which of runs, completions or settings differs.
+- **G3** every row whose recipe records a completion is reported by the leg with the same completions.
+
+## 7. Mutate-once gate
+
+Each mutation is tried once; the suite is red each time. A mutation that leaves the suite green is a finding.
+For every value named in section 3, the guard is broken for that value alone and the test is seen to go red.
+
+| # | Clause | Test | Mutation | Red |
+|---|---|---|---|---|
+| M1 | B2 | T3, T11 | the last `# Config:` line taken; the line found anywhere in the file, not in the header; a list accepted as the object | T3, each; T11 |
+| M2 | B2 | T3 | the name's form not checked; the suffix used as a pattern | T3, T10 |
+| M3 | B3 | T4 | a gap passed over; a doubled position taken once; files of another suffix counted; the header's runs preferred to the per-angle files' | T4, each |
+| M4 | B4 | T5, T12 | one of the seven carried into the settings, each in turn; the header's directory used; the header's experiment preferred to the caller's | T5, T12, each |
+| M5 | B5 | T6 | one of the five not completed, each in turn; a list of length 0 completed; a list that defines the reduction completed; a completion without its note | T6, each |
+| M6 | B6 | T7 | a missing name refused; a name looked for once per angle; a direct-beam file opened | T7, each |
+| M7 | B7, B8 | T8 | a kind of note dropped, each in turn | T8, each |
+| M8 | B9 | T9 | the system's error raised as it is; the cause dropped | T9, each |
+| M9 | B10 | T10 | the object evaluated instead of parsed; the header's directory listed | T10, each |
+| M10 | B1 | T2 | the library imported when the module is | T2 |
+| M11 | B11 | G2 | the leg made to compare the runs only | G2's second run |
+
+## 8. Acceptance criteria
+
+1. From the repository root on the facility, with the charter's exports: `pixi run gate` returns zero, with
+   K1's legs, K2's leg and the new leg, each with its wall time; G1, G2 and G3 are written with the verdict.
+2. What this branch adds beyond K2's branch is the four new files and no other: `git diff --stat <K2's commit
+   that this branch holds>..HEAD`.
+3. The suite passes with warnings as errors and lists no fewer tests than its base plus this file's; ruff is
+   clean on the new files with the repository's configuration.
+4. Every row of section 7 has its observed result in a commit body; the mutation ledger lists the frame, where
+   each value of section 3 is taken, and every change without a row.
+5. K1's leg for the reference passes on this branch: nothing of the reference is in what any commit adds, in
+   the names of its paths, in the commit messages, the branch name or the pull request's text.
+6. Every sentence of the kind "doing X causes Y" or "cannot" in comments, commit bodies and the pull request
+   is checked by the command that would falsify it, with the observation, or marked as inferred.
+7. The branch holds K2's passing tip, and with it K1's.
+
+## 9. Learnings relied on
+
+K1's learnings (the ledger's `plans/liqref-engine-environment-learning.md`), as they bear here. *A guard that
+holds one shape is the defect:* the fixtures are written by the library's own writer, and T11 holds the reader
+to the library's own loader, so that the header's real shape is what is read. *Make the guard's test see the
+case it claims:* the values of section 3 are each broken alone (section 7). *A sentence that says every, never,
+always, cannot or whatever* is pinned by a named test, or reworded to what a test shows, or marked as inferred.
+*Run a new guard on the branch it guards before trusting it:* the leg is run on the facility, on every row,
+before the `qa/` tag. From K3's stop on K1's test of the legs: this leg is ordered between K1's `ground-truth`
+and its `reference-leak` (V9). From K1's four reviews: where a kind is listed, the ways it comes about are
+listed with it (B9's row).
+
+## 10. Decisions
+
+- **D-1 — the reader parses the one line itself, and is held to the library's loader by a test.** The library's
+  loader lives in a module that imports pyplot and reads the whole data block. Two lines of reading do not
+  need that, and T11 fails if the two ever read a file differently.
+- **D-2 — the runs are the per-angle files' first.** That is what the reference did (V5) and what R3 says. The
+  header's list is the answer only when no per-angle file is beside the file and the list is complete.
+- **D-3 — a refusal for what makes the file not a recipe, a note for what a user can mend.** A broken header,
+  a gap in the positions and a missing experiment are refusals. A direct-beam file that is not in the
+  directory, a list that was completed and directories that were not used are notes: the window (K11) shows
+  them, and the gate compares them.
+- **D-4 — the leg holds the opened settings to the recipe's, and looks at no clock.** A stored file written
+  again after the reference was made shows as settings that differ, with no time zone between the seat and
+  the reference.
+- **D-5 — one error type,** K2's. R9's cases in a user's hands are K12's.
+- **D-6 — the leg reduces again,** though K2's leg already reduces the same recipes: R3's acceptance is "open,
+  reduce, and R1 holds", and a reader that drops or changes a setting the comparison of settings does not
+  look at would show only there.
+
+## Clause, test, mutation (the table the gate audits)
+
+| Clause | Behaviour | Test or observation | Mutation |
+|---|---|---|---|
+| one module, clean import, reads one file and one directory | B1 | T1, T2, T7, T10 | M10 |
+| what is a file of the new workflow, read as the library reads it | B2 | T3, T11 | M1, M2 |
+| the runs from the per-angle files | B3 | T4 | M3 |
+| the settings but for the adapter's; the experiment; no directory from the header | B4 | T5, T12 | M4 |
+| a short list completed and marked | B5 | T6, G3 | M5 |
+| the direct beam found by name, not opened | B6 | T7 | M6 |
+| the writer noted; the notes a closed list | B7, B8 | T8 | M7 |
+| one error type with the system's cause | B9 | T9 | M8 |
+| nothing run, nothing followed | B10 | T10 | M9 |
+| a stored file opens as its recipe and reduces to the reference | B11, R3 | G1, G2 | M11 |
+
+## Revision history
+
+- **v1 — 2026-12-06 (A-30):** staged, not dispatched. Written against K2's branch at `6e5ca80`, which is built
+  and not yet passed; the library's copy at `bb0b41e`; the base `fbd8672`; and the reference's account of how
+  its own recipes were made from the same kind of file (V5, V6). Sealed again when K2 passes.
