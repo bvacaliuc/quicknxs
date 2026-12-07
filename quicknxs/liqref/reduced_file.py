@@ -46,6 +46,7 @@ import datetime
 import json
 import os
 import re
+import stat
 
 from quicknxs.liqref.adapter import OWNED, LiqrefError, Recipe
 
@@ -75,8 +76,16 @@ class Opened:
 
 
 def _header(path):
-    """(the first `# Config:` object, whether data follows the header, the file's time of modification)."""
+    """(the first `# Config:` object, the file's time of modification). A file that is not a regular file -- a named
+    pipe, a socket, a device -- is refused without being opened; a directory is refused by the system's own error.
+    After the header, the reader reads at most LINE_BOUND bytes for the first line that is not blank."""
     config_line, data, empty, too_long = None, False, True, False
+    try:
+        mode = os.stat(path).st_mode
+    except OSError as error:
+        raise LiqrefError("the file could not be read (%s)" % type(error).__name__) from error
+    if stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode) or stat.S_ISCHR(mode) or stat.S_ISBLK(mode):
+        raise LiqrefError("the file is not a regular file: it is not opened")
     try:
         with open(path, "rb") as handle:
             modified = os.fstat(handle.fileno()).st_mtime
@@ -86,13 +95,17 @@ def _header(path):
                     break
                 empty = False
                 if not raw.startswith(b"#"):
-                    data = bool(raw.strip()) or any(line.strip() for line in handle)
+                    data = bool(raw.strip()) or bool(handle.read(LINE_BOUND).strip())
                     break
                 if len(raw) > LINE_BOUND:
                     too_long = True
                     break
-                if config_line is None and raw.startswith(CONFIG.rstrip().encode()):
-                    config_line = raw.decode("utf-8", errors="replace")
+                try:
+                    text = raw.decode("utf-8")
+                except UnicodeDecodeError as error:
+                    raise LiqrefError("a line of the file's header is not UTF-8 text") from error
+                if config_line is None and text.startswith(CONFIG.rstrip()):
+                    config_line = text
     except OSError as error:
         raise LiqrefError("the file could not be read (%s)" % type(error).__name__) from error
     if empty:
@@ -111,7 +124,8 @@ def _header(path):
     if not isinstance(config, dict):
         raise LiqrefError("the header's '# Config:' line holds JSON that is not a JSON object")
     if not data:
-        raise LiqrefError("the file holds no data after its header")
+        raise LiqrefError("the file holds no data after its header (nothing but blank lines in the %d bytes after it)"
+                          % LINE_BOUND)
     return config, modified
 
 
@@ -129,16 +143,23 @@ def _runs(directory, sequence, suffix, config, notes):
             found[int(match.group(1))].append(int(match.group(2)))
     header = config.get("RBnum")
     if found:
-        last = max(found)
-        missing = [position for position in range(1, last + 1) if position not in found]
+        # Looked for within 1 to the number of files found only, so that a file with a very large position costs
+        # nothing more to refuse (B9, v3): a position beyond that number is "larger than the files found".
+        files = sum(len(runs) for runs in found.values())
+        beyond = sorted(position for position in found if position > files)
+        missing = [position for position in range(1, files + 1) if position not in found]
         doubled = sorted(position for position, runs in found.items() if len(runs) > 1)
         outside = sorted(position for position in found if position < 1)
-        if missing or doubled or outside:
-            raise LiqrefError("the per-angle files beside it do not form the positions 1 to %d, each once (%s)" % (
-                last, "; ".join(part for part in (
-                    "missing: position %s" % ", ".join(map(str, missing)) if missing else "",
-                    "claimed twice: position %s" % ", ".join(map(str, doubled)) if doubled else "",
-                    "out of range: position %s" % ", ".join(map(str, outside)) if outside else "") if part)))
+        if beyond or missing or doubled or outside:
+            raise LiqrefError("the per-angle files beside it do not form the positions 1 to n, each once (%s)" %
+                              "; ".join(part for part in (
+                                  "missing: position %s" % _at_most_ten(missing) if missing else "",
+                                  "claimed twice: position %s" % _at_most_ten(doubled) if doubled else "",
+                                  "out of range: position %s" % _at_most_ten(outside) if outside else "",
+                                  "%d per-angle file%s at a position larger than the number of per-angle files found "
+                                  "(%d)" % (len(beyond), "" if len(beyond) == 1 else "s", files) if beyond else "")
+                                  if part))
+        last = files
         runs = [found[position][0] for position in range(1, last + 1)]
         notes.append(Note("runs from the per-angle files", "runs",
                           "the runs are taken from the %d per-angle files beside it, in the order of their positions"
@@ -157,6 +178,12 @@ def _runs(directory, sequence, suffix, config, notes):
     notes.append(Note("runs from the header", "RBnum",
                       "no per-angle file is beside it: the runs are the header's RBnum"))
     return list(header)
+
+
+def _at_most_ten(positions):
+    """The first ten positions, and how many more."""
+    shown = ", ".join(map(str, positions[:10]))
+    return shown if len(positions) <= 10 else "%s and %d more" % (shown, len(positions) - 10)
 
 
 def _beams(config, directory, notes):
@@ -183,6 +210,14 @@ def open_reduced_file(path, raw_directory, direct_beam_directory, experiment=Non
     """Open the combined file at ``path`` as a recipe (see the module's description); return an Opened. Raises
     LiqrefError."""
     path = os.fspath(path)
+    if not isinstance(path, str):
+        raise LiqrefError("the file's path is not text")
+    try:
+        if "\x00" in path:
+            raise ValueError("a NUL character")
+        os.fsencode(path)
+    except (ValueError, UnicodeError) as error:
+        raise LiqrefError("the file's path is text the system cannot take (%s)" % type(error).__name__) from error
     directory, name = os.path.split(path)
     match = _NAME.match(name)
     if not match:
@@ -210,7 +245,10 @@ def open_reduced_file(path, raw_directory, direct_beam_directory, experiment=Non
             notes.append(Note("a list completed", key, "%s had %d entries for %d runs: completed to %d with its "
                               "last entry" % (key, len(value), len(runs), len(runs))))
     _beams(config, direct_beam_directory, notes)
-    when = datetime.datetime.fromtimestamp(modified, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    try:
+        when = datetime.datetime.fromtimestamp(modified, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    except (OverflowError, OSError, ValueError):
+        when = "at a time no date holds (%r seconds)" % modified
     notes.append(Note("the writer not stated", name, "the file does not say which release of the library wrote it; "
                       "it was last modified %s" % when))
     recipe = Recipe(runs=runs, settings=settings, experiment=experiment, raw_directory=os.fspath(raw_directory),
