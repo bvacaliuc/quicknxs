@@ -296,3 +296,203 @@ def test_a_sequence_of_direct_beams(tmp_path, beam, monkeypatch):
     answer = beam.tell_sequence([86471, 86472, 86473], ["DB_made_up_1.txt", "DB_made_up_2.txt", "DB_made_up_1.txt"],
                                 str(directory), records)
     assert [case for _run, case in answer.cases] == ["verified", "gone", "verified"] and answer.stopped == [86472]
+
+
+# ------------------------------------------------------------------------------------------------ v2
+AUDIT = r"""
+import os, sys
+path = sys.argv[1]
+seen = []
+sys.addaudithook(lambda event, args: seen.append(os.fspath(args[0])) if event == "open" and args and
+                 isinstance(args[0], (str, bytes, os.PathLike)) else None)
+from quicknxs.liqref import direct_beam
+direct_beam.read_direct_beam(path)
+print("opened:", sum(1 for p in seen if os.path.abspath(str(p)) == os.path.abspath(path)))
+"""
+
+
+@pytest.mark.timeout(120)
+def test_v2_the_object_read_once_and_refused_as_one_type(tmp_path, beam):
+    """T2 (v2; B2, D-6): the file read once by any way of opening (an audit hook on `open` in a child); a header
+    without the two errors: both absent; the time of modification is the file's (set to a made-up past time first).
+    A byte that is not UTF-8 in a header, a row that holds text, rows of different lengths: K2's error with the
+    parser's or the decoder's error as its cause; two columns: K2's error."""
+    from quicknxs.liqref.adapter import LiqrefError
+
+    path = write_beam(tmp_path / "a" / "DB_made_up_1.txt")
+    done = subprocess.run([sys.executable, "-c", AUDIT, path], capture_output=True, text=True, timeout=100)
+    assert done.returncode == 0 and done.stdout.strip() == "opened: 1", (done.stdout, done.stderr[-500:])
+    header = {key: value for key, value in HEADER.items() if key not in ("db_pixel_err", "tthd_err")}
+    read = beam.read_direct_beam(write_beam(tmp_path / "b" / "DB_made_up_1.txt", header=header))
+    assert read.db_pixel_err is None and read.tthd_err is None
+    os.utime(path, (946684800.0, 946684800.0))
+    assert beam.read_direct_beam(path).origin.mtime == 946684800.0
+    for case, change, cause in (("latin", lambda b: b.replace(b"spectrum", b"spectr\xfcm", 1), UnicodeDecodeError),
+                                ("text", lambda b: b.rstrip(b"\n") + b"\n1.0\tmade\t2.0\n", ValueError),
+                                ("ragged", lambda b: b.rstrip(b"\n") + b"\n1.0\t2.0\n", ValueError)):
+        target = write_beam(tmp_path / case / "DB_made_up_1.txt")
+        content = _bytes(target)
+        with open(target, "wb") as handle:
+            handle.write(change(content))
+        with pytest.raises(LiqrefError) as raised:
+            beam.read_direct_beam(target)
+        assert isinstance(raised.value.__cause__, cause), (case, raised.value.__cause__)
+    _refused(lambda: beam.read_direct_beam(write_beam(tmp_path / "two" / "DB_made_up_1.txt",
+                                                      rows=np.ones((3, 2)))), "three columns")
+
+
+@pytest.mark.timeout(60)
+def test_v2_a_name_is_a_name(tmp_path, beam, monkeypatch):
+    """T4 (v2; B5, D-6): a record named `../x`, `a/b`, by an absolute path, or holding a NUL: K2's error, and nothing
+    is looked at (the calls are counted). A record with only a name whose file is gone, a file of that name in a
+    directory beside the one given: "gone", nothing else looked into."""
+    directory = tmp_path / "beams"
+    directory.mkdir()
+    write_beam(tmp_path / "beside" / "DB_made_up_1.txt")
+    looked = []
+    for name in ("os.lstat", "os.stat", "os.listdir", "os.scandir"):
+        module, function = name.split(".")
+        real = getattr(os, function)
+        monkeypatch.setattr(os, function, lambda *a, real=real, **k: (looked.append(a[0] if a else None),
+                                                                       real(*a, **k))[1])
+    for name in ("../DB_made_up_1.txt", "beside/DB_made_up_1.txt", str(tmp_path / "beside" / "DB_made_up_1.txt"),
+                 "DB_made\x00_up.txt"):
+        looked.clear()
+        _refused(lambda name=name: beam.tell(beam.Record(name), str(directory)), "")
+        assert looked == [], (name, looked)
+    looked.clear()
+    answer = beam.tell(beam.Record("DB_made_up_1.txt"), str(directory))
+    assert answer.case == "gone"
+    assert all(os.path.dirname(os.fspath(p)) == str(directory) for p in looked if p is not None), looked
+
+
+@pytest.mark.timeout(60)
+def test_v2_the_hash_comes_first_and_each_field_is_shown(tmp_path, beam):
+    """T5 (v2; B5, B6, B10): a record with a hash and a copy that no longer parses (a letter in a row; a fourth
+    column): "changed", with both hashes, not the parser's error. Each stop holds its fields, asserted by value, with
+    a recorded time that is not the file's: changed (name, path, the file's hash, the recorded hash, the file's time,
+    the recorded time), gone (name, source runs), lacking (what is lacking)."""
+    directory = tmp_path / "beams"
+    path = write_beam(directory / "DB_made_up_1.txt")
+    good = _sha1(path)
+    os.utime(path, (946684800.0, 946684800.0))
+    for case, change in (("letter", lambda b: b.rstrip(b"\n") + b"\n1.0\tx\t2.0\n"),
+                         ("fourth", lambda b: b.replace(b"\t1.5", b"\t1.5\t9.0"))):
+        bad = write_beam(tmp_path / case / "DB_made_up_1.txt")
+        with open(bad, "wb") as handle:
+            handle.write(change(_bytes(bad)))
+        answer = beam.tell(beam.Record("DB_made_up_1.txt", sha1=good), os.path.dirname(bad))
+        assert answer.case == "changed" and not answer.goes_on, (case, answer)
+        assert answer.details["file_sha1"] == _sha1(bad) and answer.details["recorded_sha1"] == good, answer.details
+    record = beam.Record("DB_made_up_1.txt", sha1="0" * 40, mtime=1500000000.0)
+    answer = beam.tell(record, str(directory))
+    assert answer.details == {"name": "DB_made_up_1.txt", "path": os.path.abspath(path), "file_sha1": good,
+                              "recorded_sha1": "0" * 40, "file_mtime": 946684800.0,
+                              "recorded_mtime": 1500000000.0}, answer.details
+    answer = beam.tell(beam.Record("DB_made_up_9.txt", db_runs="[86473]"), str(directory))
+    assert answer.details == {"name": "DB_made_up_9.txt", "db_runs": "[86473]"}, answer.details
+    header = {key: value for key, value in HEADER.items() if key != "tthd"}
+    lacks = write_beam(tmp_path / "lacks" / "DB_made_up_1.txt", header=header)
+    answer = beam.tell(beam.Record("DB_made_up_1.txt"), os.path.dirname(lacks))
+    assert answer.details == {"name": "DB_made_up_1.txt", "lacking": ["tthd"]}, answer.details
+
+
+@pytest.mark.timeout(60)
+def test_v2_the_rule_exactly(tmp_path, beam):
+    """T6 (v2; B7, D-6): "at" values binary numbers do not hold exactly; the floor only for a file without an error;
+    a file without an error, three times the computed error and one pixel each binding; an error that is not finite
+    or below zero refused; a file without a direct pixel refused (K2's error)."""
+    def read(pixel, error):
+        header = dict(HEADER, db_pixel=pixel)
+        if error is None:
+            header.pop("db_pixel_err")
+        else:
+            header["db_pixel_err"] = error
+        return beam.read_direct_beam(write_beam(tmp_path / ("%s-%s" % (pixel, error)) / "DB_made_up_1.txt",
+                                                header=header))
+
+    assert beam.TOLERANCE == 1e-9
+    for (pixel, error), computed, computed_error, disagree in (
+            (("142.25", "0.30"), 143.15, 0.10, False), (("127.01", None), 128.01, 0.0, True),
+            (("142.25", "0.1"), 142.75, 0.1, True),
+            (("142.25", None), 143.45, 0.5, False), (("142.25", None), 142.75, 0.1, False),
+            (("142.25", None), 143.25, 0.1, True)):
+        answer = beam.compare_pixel(read(pixel, error), computed, computed_error)
+        assert answer.disagree is disagree, (pixel, error, computed, computed_error, answer)
+    plain = read("142.25", "0.5")
+    for computed, computed_error in ((143.0, float("nan")), (143.0, float("inf")), (143.0, -0.1),
+                                     (float("nan"), 0.1)):
+        _refused(lambda c=computed, e=computed_error: beam.compare_pixel(plain, c, e), "")
+    lacking = beam.read_direct_beam(write_beam(tmp_path / "nopixel" / "DB_made_up_1.txt",
+                                               header={k: v for k, v in HEADER.items() if k != "db_pixel"}))
+    _refused(lambda: beam.compare_pixel(lacking, 143.0, 0.1), "direct pixel")
+
+
+@pytest.mark.timeout(60)
+def test_v2_staging_refuses_and_writes_nothing_else(tmp_path, beam):
+    """T7 (v2; B8, D-6): staging into a directory that does not exist (refused, none made), into one that cannot be
+    written (K2's error, the system's as its cause); a file of that name already there holding other bytes (refused,
+    its bytes as they were); read, tell apart, stage: the directory read from lists as before."""
+    source = tmp_path / "experiment"
+    path = write_beam(source / "DB_made_up_1.txt")
+    before = sorted(os.listdir(str(source)))
+    answer = beam.tell(beam.Record("DB_made_up_1.txt", sha1=_sha1(path)), str(source))
+    _refused(lambda: beam.stage([answer.beam], str(tmp_path / "nowhere")), "does not exist")
+    assert not (tmp_path / "nowhere").exists()
+    taken = tmp_path / "taken"
+    taken.mkdir()
+    (taken / "DB_made_up_1.txt").write_bytes(b"other bytes\n")
+    _refused(lambda: beam.stage([answer.beam], str(taken)), "already")
+    assert _bytes(str(taken / "DB_made_up_1.txt")) == b"other bytes\n"
+    staged = tmp_path / "staged"
+    staged.mkdir()
+    beam.stage([answer.beam], str(staged))
+    assert sorted(os.listdir(str(source))) == before
+    if os.geteuid() == 0:
+        pytest.skip("permissions do not bind for the superuser: the unwritable value is not run")
+    locked = tmp_path / "locked"
+    locked.mkdir()
+    os.chmod(str(locked), 0o500)
+    try:
+        error = _refused(lambda: beam.stage([answer.beam], str(locked)), "")
+        assert isinstance(error.__cause__, PermissionError), error.__cause__
+    finally:
+        os.chmod(str(locked), 0o700)
+
+
+@pytest.mark.timeout(60)
+def test_v2_a_sequence_names_every_stopped_run(tmp_path, beam):
+    """T8 (v2; B9): runs and names of different lengths: refused; a name shared by several runs that stops: every one
+    of its runs is named."""
+    directory = tmp_path / "beams"
+    write_beam(directory / "DB_made_up_1.txt")
+    _refused(lambda: beam.tell_sequence([86471, 86472], ["DB_made_up_1.txt"], str(directory), {}), "lengths")
+    answer = beam.tell_sequence([86471, 86472, 86473], ["DB_made_up_1.txt", "DB_made_up_2.txt", "DB_made_up_2.txt"],
+                                str(directory), {})
+    assert answer.stopped == [86472, 86473], answer
+
+
+@pytest.mark.timeout(60)
+def test_the_leg_says_changed_for_a_copy_that_no_longer_parses(tmp_path):
+    """T9 (v2; B5, B10): a made-up manifest row whose direct-beam copy in the cache was changed so that it no longer
+    parses: the leg's outcome is the case's ("not as recorded", the case not verified), not the parser's error, and
+    its detail names the row and no file's name or value."""
+    import json
+
+    from gate import beam_truth, rows
+
+    cache, mount, scratch = tmp_path / "cache", tmp_path / "REF_L", tmp_path / "scratch"
+    beams = cache / "direct-beam" / "IPTS-97581"
+    mount.mkdir()
+    scratch.mkdir()
+    good = write_beam(beams / "DB_made_up_1.txt")
+    recorded = _sha1(good)
+    with open(good, "ab") as handle:
+        handle.write(b"1.0\tx\t2.0\n")
+    recipe = {"ipts": "IPTS-97581", "runs": [86471], "config": {},
+              "direct_beam": [{"name": "DB_made_up_1.txt", "sha1": recorded, "db_pixel": "142.25",
+                               "tthd": "-0.75", "db_runs": RUNS_TEXT}]}
+    path = tmp_path / "recipe.json"
+    path.write_text(json.dumps(recipe))
+    outcome, detail = beam_truth.reduce_row(rows.Row(4, str(path), str(cache), str(mount), str(scratch)))
+    assert outcome == "not as recorded" and detail == "manifest row 4: a direct beam's case is not verified", detail
