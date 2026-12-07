@@ -10,7 +10,11 @@ not seen. Names are listed NUL-separated with rename detection off, and contents
 added lines computed here (no diff text is asked of git), so what is read does not depend on the seat's git
 configuration or attributes in six respects: the prefixes a diff prints, the quoting of names, a textconv driver, an
 external diff driver, an attribute that marks a path as binary or as having no diff, and rename detection. No other
-respect is claimed. Tokens are matched in context, not as bare strings:
+respect is claimed. Added content that cannot be read -- a committed file, a tracked file changed in the working
+tree, an untracked file -- makes the leg unable to run, and the path is named. An untracked symbolic link is read as
+git would add it, as the path it points to, not through it. An untracked path that git cannot add (a FIFO, a socket,
+a device) is named and not opened. Each commit's message is read whole, from the commit object. Tokens are matched in
+context, not as bare strings:
 
 - an experiment of the reference, written ``IPTS-<n>`` (or ``IPTS_<n>``, ``IPTS <n>``, any case);
 - a run of the reference (a number of four digits or more) where it stands as a run: in a raw file name
@@ -31,6 +35,7 @@ import glob
 import json
 import os
 import re
+import stat
 import subprocess
 
 EXPERIMENT = "experiment"
@@ -193,7 +198,11 @@ class Finding(object):
 
 
 class Unattributable(Exception):
-    """A changed file whose content the scan cannot read, so its lines cannot be attributed: the leg cannot run."""
+    """Added content the scan cannot read, so its lines cannot be attributed: the leg cannot run. ``path`` names it."""
+
+    def __init__(self, path, why):
+        Exception.__init__(self, "%s: %s" % (path, why))
+        self.path, self.why = path, why
 
 
 # Every git call fixes how paths are printed; names are listed NUL-separated (-z) with rename detection off, and no
@@ -243,20 +252,59 @@ def _new_lines(before, after):
             if tag in ("insert", "replace") for index in range(start, end)]
 
 
+def _working_content(repo, path, what):
+    """The content git would add for ``path`` of the working tree: a symbolic link's target (not read through it), a
+    file's bytes. Raises Unattributable if it cannot be read."""
+    full = os.path.join(repo, path)
+    try:
+        if os.path.islink(full):
+            return os.fsencode(os.readlink(full))
+        with open(full, "rb") as handle:
+            return handle.read()
+    except OSError as error:
+        raise Unattributable(path, "%s could not be read (%s)" % (what, type(error).__name__))
+
+
 def _file_added(repo, old, new, path):
     """[(line number, text)] that ``new`` (the working tree when None) adds to ``path`` over ``old``, both read from
-    git's objects (the new one from the file itself for the working tree). Unreadable content cannot be attributed."""
+    git's objects (the new one from the working tree as git would add it, for the working tree). Unreadable content
+    raises Unattributable, naming the path."""
     if new:
         data = _read_blob(repo, new, path)
         if data is None:
-            raise Unattributable("a changed file's content could not be read at %s" % new[:12])
+            raise Unattributable(path, "its content at commit %s could not be read" % new[:12])
     else:
-        try:
-            with open(os.path.join(repo, path), "rb") as handle:
-                data = handle.read()
-        except OSError as error:
-            raise Unattributable("a changed file of the working tree could not be read (%s)" % type(error).__name__)
+        data = _working_content(repo, path, "a tracked file changed in the working tree")
     return _new_lines(_lines(_read_blob(repo, old, path)), _lines(data))
+
+
+def _unaddable(repo):
+    """The untracked, not ignored paths of the working tree that git cannot add (a FIFO, a socket, a device). They are
+    found by their mode (``os.lstat``) and never opened."""
+    listed = _git(repo, "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z").split("\0")
+    ignored = {name.rstrip("/") for name in listed if name}
+    found = []
+    for directory, subdirectories, names in os.walk(repo):
+        relative = os.path.relpath(directory, repo)
+        relative = "" if relative == "." else relative
+        subdirectories[:] = [name for name in subdirectories if os.path.join(relative, name) not in ignored and
+                             not (relative == "" and name == ".git")]
+        for name in names:
+            path = os.path.join(relative, name)
+            try:
+                mode = os.lstat(os.path.join(directory, name)).st_mode
+            except OSError:
+                continue
+            if path not in ignored and (stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode) or stat.S_ISCHR(mode) or
+                                        stat.S_ISBLK(mode)):
+                found.append(path)
+    return sorted(found)
+
+
+def _message(repo, commit):
+    """The whole of a commit's message, read from the commit object (whatever characters it holds)."""
+    raw = _git(repo, "cat-file", "commit", commit, raw=True)
+    return raw.partition(b"\n\n")[2].decode("utf-8", "replace")
 
 
 def _commit_places(repo, commit, parents):
@@ -289,11 +337,7 @@ def _added(repo, merge_base):
             places.append(("working tree", "line", path, number, text))
     for path in [name for name in _git(repo, "ls-files", "--others", "--exclude-standard", "-z").split("\0") if name]:
         places.append(("working tree", "path", path, None, path))
-        try:
-            with open(os.path.join(repo, path), "rb") as handle:
-                data = handle.read()
-        except OSError:
-            continue
+        data = _working_content(repo, path, "an untracked file")
         for number, text in enumerate(_lines(data), 1):
             places.append(("working tree", "line", path, number, text))
     return places
@@ -336,20 +380,24 @@ def _only(kind, token):
     return Tokens(hashes=[token])
 
 
-def scan(repo, base, tokens):
-    """The findings in what the current branch of ``repo`` adds over ``base`` (a ref). Raises Unattributable."""
+def scan(repo, base, tokens, unread=None):
+    """The findings in what the current branch of ``repo`` adds over ``base`` (a ref). Raises Unattributable, naming the
+    path with every token left out. ``unread``, if a list, receives the untracked paths git cannot add (not opened)."""
     merge_base = _git(repo, "merge-base", "HEAD", base).strip()
     places = []
-    for prefix, kind, path, number, text in _added(repo, merge_base):
+    try:
+        added = _added(repo, merge_base)
+    except Unattributable as error:
+        raise Unattributable(safe(error.path, tokens), error.why)
+    if unread is not None:
+        unread.extend(safe(path, tokens) for path in _unaddable(repo))
+    for prefix, kind, path, number, text in added:
         shown = safe(path, tokens)
         places.append(("%s path %s" % (prefix, shown) if kind == "path" else
                        "%s %s:%d" % (prefix, shown, number) if prefix != "working tree" else "%s:%d" % (shown, number),
                        text))
-    for block in _git(repo, "log", "--format=%H%x00%B%x01", "%s..HEAD" % merge_base).split("\x01"):
-        if "\x00" not in block:
-            continue
-        commit, message = block.strip("\n").split("\x00", 1)
-        for index, line in enumerate(message.splitlines(), 1):
+    for commit in _git(repo, "rev-list", "%s..HEAD" % merge_base).split():
+        for index, line in enumerate(_message(repo, commit).splitlines(), 1):
             places.append(("commit %s message line %d" % (commit[:12], index), line))
     places.append(("the branch name", _git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip()))
     findings, cache = [], {}

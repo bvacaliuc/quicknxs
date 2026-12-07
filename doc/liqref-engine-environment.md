@@ -108,7 +108,7 @@ time.
 |---|---|---|
 | `suite` | 10 | `python -m pytest`, everything QuickNXS already tests, with warnings as errors |
 | `ground-truth` | 20 | every row of the reference's manifest, reduced by the library in this environment, equals the reference's hashes at nine digits. The rows are reduced in worker processes started for the leg, never in the gate's own process, and a worker reduces more than one row (`QUICKNXS_GATE_JOBS` of them at once), under the reference build's run conditions (the non-interactive plotting backend, one thread for OMP, OpenBLAS and MKL), over the seat's own values of those variables |
-| `reference-leak` | 40 | what the branch adds over the base names nothing of the reference: what each commit since the merge base adds (a merge commit for what it adds beyond its parents), what the working tree adds beyond them (tracked or not), the name of each added path (a renamed path under its new name), the commits' messages and the branch's name |
+| `reference-leak` | 40 | what the branch adds over the base names nothing of the reference: what each commit since the merge base adds (a merge commit for what it adds beyond its parents), what the working tree adds beyond them (tracked or not), the name of each added path (a renamed path under its new name), the whole of each commit's message and the branch's name |
 
 Exit status: 0 every leg passed; 1 a leg failed (a leg that cannot run fails and says why), a leg file did not load,
 a fact could not be read, or the run changed the working tree; 2 no verdict, the facility mount failed under a leg;
@@ -148,7 +148,11 @@ driver, an attribute that marks a path as binary or as having no diff, and renam
 (`tests/gate_test.py::test_leak_scan_reads_every_name_and_configuration`); no other respect is claimed. Every added
 line is read as text: UTF-8, and a file holding a NUL byte (what git takes for binary) byte for byte; a token written
 in another encoding (UTF-16, say) or inside compressed content (gzip, a compressed HDF5 dataset, a git-lfs object) is
-not seen. A changed file whose content cannot be read makes the leg unable to run.
+not seen. Added content that cannot be read -- a committed file, a tracked file changed in the working tree, an
+untracked file -- makes the leg unable to run, and the leg names the path. An untracked symbolic link is read as git
+would add it, as the path it points to, not through it. An untracked path that git cannot add (a FIFO, a socket, a
+device) is not opened: the leg names it and goes on (`tests/gate_test.py::test_added_content_that_cannot_be_read`).
+Each commit's message is read whole, from the commit object, whatever characters it holds.
 
 The tokens are read from the exported reference: every table `reference/*.tsv` by its columns' names (a column named
 `ipts` or for an experiment; for runs, a sequence or files, whose numbers of four digits or more are runs;
