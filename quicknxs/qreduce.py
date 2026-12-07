@@ -2772,8 +2772,11 @@ class Reflectivity(object, metaclass=OptionsDocMeta):
        scale='Scaling factor for the reflectivity',
        sample_length='Length of the sample in mm, used to calculate the Q-resolution',
        extract_fan='Treat every x-pixel separately and join the data afterwards',
-       subtract_background='Subtract the background-vs-TOF from the intensity (the v2/QuickNXS-4.x "BG X" toggle; default True). Set False to match a reference reduced with BG X off.',
-       offspec_flux_floor='Off-spec only: mask TOF bins whose direct-beam flux is below this fraction of the DB peak flux (removes the 1/flux blow-up at unilluminated edges). Default MANTID_OFFSPEC_FLUX_FLOOR.',
+       subtract_background=('Subtract the background-vs-TOF from the intensity (the v2/QuickNXS-4.x "BG X" toggle; '
+                            'default True). Set False to match a reference reduced with BG X off.'),
+       offspec_flux_floor=('Off-spec only: mask TOF bins whose direct-beam flux is below this fraction of the DB peak '
+                           'flux (removes the 1/flux blow-up at unilluminated edges). '
+                           'Default MANTID_OFFSPEC_FLUX_FLOOR.'),
        normalization='another Reflectivity object used for normalization',
        bg_tof_constant='treat background to be independent of wavelength for better statistics',
        bg_poly_regions='use polygon regions in x/λ to determine which points to use for the background',
