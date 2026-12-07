@@ -4,7 +4,8 @@
 ``REFL_<sequence>_combined<suffix>.dat``, and returns an ``Opened``: K2's ``Recipe``, the sequence, the suffix and the
 notes. Importing this module imports neither Qt, nor ``quicknxs.config``, nor Mantid, nor the library, nor pyplot,
 and creates no file (tests/liqref_reduced_file_test.py, T2). The function reads the file it is given and lists that
-file's directory; it opens no other file, lists no other directory and writes nothing.
+file's directory; it opens no direct-beam file and lists no other directory (T7, T10, which count those calls); that
+it opens no other file and writes nothing is read in the code, not run.
 
 B2. A file of the new workflow: its name is ``REFL_<digits>_combined<suffix>.dat``; among its header lines (those
 before the first line that does not start with ``#``) one starts with ``# Config:``, and what follows ``# Config: ``
