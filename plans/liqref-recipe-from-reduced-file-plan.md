@@ -1,8 +1,8 @@
 # Plan: `liqref-recipe-from-reduced-file` — a reduced file of the new workflow opens as a recipe, and what its header lacks is made good in the open
 
-**Campaign:** `liqref` · **Leaf:** `liqref-recipe-from-reduced-file` (K4; refs `triage/liqref-recipe-from-reduced-file-v2`, `feature/liqref-recipe-from-reduced-file`, `qa/liqref-recipe-from-reduced-file`) ·
-**Status:** v2 dispatched 2026-12-07, attempt 2 of 3. v1 was built at `22cbf6c`: the gate passed, the leg and the facility's checks hold, and the review gate rejected it on one item in the reader and seven values that no test takes (`todo.md` at `75daa28`). v1 was dispatched 2026-12-07, attempt 1 of 3. Written against K2's branch at `6e5ca80` and sealed to the tip K2 passed with, `76c8af1`: every file this text cites is the same at both ·
-**Base:** K2's branch at its passing tip `76c8af1`, which holds K1's passing tip `c4b04b3`: the feature branch is cut from that commit; v2 continues it from `75daa28`, the review's commit. This work item needs K2's adapter and K1's gate. The base is `feature/liqref` once K1 and K2 are merged ·
+**Campaign:** `liqref` · **Leaf:** `liqref-recipe-from-reduced-file` (K4; refs `triage/liqref-recipe-from-reduced-file-v3`, `feature/liqref-recipe-from-reduced-file`, `qa/liqref-recipe-from-reduced-file`) ·
+**Status:** v3 dispatched 2026-12-07, attempt 3 of 3, the last before the cap. v2 was built at `1e3743d`: the gate passed, every item of v1's review and all but two rows of v2's table are answered, and the review gate rejected it on two items in the reader and those two rows (`todo.md` at `19784fa`). v2 was dispatched 2026-12-07, attempt 2 of 3. v1 was built at `22cbf6c`: the gate passed, the leg and the facility's checks hold, and the review gate rejected it on one item in the reader and seven values that no test takes (`todo.md` at `75daa28`). v1 was dispatched 2026-12-07, attempt 1 of 3. Written against K2's branch at `6e5ca80` and sealed to the tip K2 passed with, `76c8af1`: every file this text cites is the same at both ·
+**Base:** K2's branch at its passing tip `76c8af1`, which holds K1's passing tip `c4b04b3`: the feature branch is cut from that commit; v3 continues it from `19784fa`, the second review's commit. This work item needs K2's adapter and K1's gate. The base is `feature/liqref` once K1 and K2 are merged ·
 **PR:** draft; stacked on K2's request; only the human merges ·
 **Requirement:** R3, its half without a window (the window's half is K11) · **Review domains:** design (block), test (block), security (advise) ·
 **Gate:** `pixi run gate` from the repository root.
@@ -54,6 +54,25 @@ runs are the per-angle files' runs), the value is not taken.
 The values are in the table "Values added in v2", after section 3: each belongs to the row it names and is
 taken by the test it names. Some come from the same review's advisories, where the plan's own list was short
 or a check was looser than its sentence; they are marked.
+
+### What v3 asks
+
+v2's build answers all eight items of the first review and twelve of the fourteen rows of v2's table. Four
+items are left (`todo.md` at `19784fa`):
+
+1. **A per-angle file with a very large position** makes the reader list every missing position before it
+   refuses, and the interpreter runs out of memory first (B3, B9). On a shared host that is everyone's memory.
+2. **A path the system cannot take** (a NUL character, a lone surrogate) leaves the reader as the system's own
+   error (B9).
+3. **The position in another script's digits** is a value of v2's table that no test takes.
+4. **The header's direct-beam directory used for the lookup** of B6 is not seen: the test of v2 looks at the
+   recipe's directories only.
+
+B9 said "every refusal is K2's error". Each of three reviews found one more input that left the reader as
+another error: a sentence that says "every" has no last case. v3 takes the sentence back and puts a closed
+list in its place ("B9, exact", after section 3): what is on it is refused with the one error type, and the
+list says what is not claimed. Two advisories that the reviews carried twice are on it, with the fix the
+review itself names: a named pipe given as the file, and a search for data that has no bound.
 
 ## 2. Verified facts (2026-12-06; K2's branch at `6e5ca80`, the same at its passing tip `76c8af1` in every file cited; the library's copy at `bb0b41e`; the base `fbd8672`; V10 on 2026-12-07)
 
@@ -113,6 +132,43 @@ it comes about are listed.
 
 The reader's description no longer says "creates no file" without setting apart the interpreter's own bytecode
 cache (the wording corrected, as for K2's adapter).
+
+### B9, exact (v3): what the reader refuses with the one error type, as a closed list
+
+The cause is carried where the system or a parser raised one.
+
+| Of | Refused |
+|---|---|
+| the path | not text (bytes); text the system cannot take: a NUL character, a lone surrogate |
+| the file | not there; not a regular file: a directory, or a named pipe, which is refused promptly and neither read nor written to; unreadable by its mode; in a directory that cannot be searched or listed |
+| the header | bytes that are not UTF-8; a line longer than the bound; no `# Config:` line; what follows it not JSON, not an object, or nested deeper than the parser goes; no data after the header: the first line that is not blank must come within the bound after the header's end, and the reader reads no further to find one |
+| the name | the values of B2's row, with those added in v2 and v3 |
+| the per-angle files | a gap; a position twice; a position 0; **a position larger than the number of per-angle files found: refused at once, without a list of what is missing.** A refusal for missing positions names at most ten of them and says how many more there are |
+| the header's values | the values of B4's, B5's and B6's rows that are refusals |
+
+Not claimed: what the interpreter raises when the two directories or the experiment are handed in as something
+that is not text (the caller's error). A time of modification that no date holds is not a refusal: the note
+says so and gives the seconds.
+
+### Values added in v3 (each belongs to the row named, and is taken by the test named)
+
+| Row | Value added | Test | The build that must go red |
+|---|---|---|---|
+| B3, B9 | a per-angle file whose position is `10**8`, and one whose position is `10**30`, beside the opened file: refused with K2's error, promptly, in a child process whose memory the test limits | T4 | the missing positions listed one by one (this branch at `1e3743d`) |
+| B3 | a gap of more than ten positions: the refusal names ten and says how many more | T4 | every missing position named |
+| B9 | a path with a NUL character; with a lone surrogate; given as bytes: K2's error | T9 | the system's or the interpreter's own error let through |
+| B9 | a named pipe given as the file: K2's error, promptly (the test runs under a time limit and shows first that the path is a pipe); nothing is read from it | T9 | the pipe opened as a file |
+| B9, B2 | a header followed by more blank lines than the bound holds: refused as holding no data; the reader's reads stop at the bound (counted) | T3 | the rest of the file read to find a line |
+| B2, B3 | a per-angle file whose position is written in the digits of another script, beside three files that form 1 to 3: three runs, and that file is not one of the sequence's | T4 | any digit accepted for the position |
+| B4, B6 | a header whose direct-beam directory names another, empty directory, with both direct-beam files in the caller's directory: both names are noted as found | T5 | the header's directory used for the lookup |
+| B3 | the per-angle files written in another order than their positions: the order of the positions (advisory, taken) | T1 or T4 | the order of the directory's listing |
+| B2 | a name with a line end after `.dat`: refused (advisory, taken) | T3 | the end of the name matched before a line end |
+| B7 | the file's time of access set apart from its time of modification: the note gives the time of modification (advisory, taken) | T8 | the time of access used |
+| B7 | a time of modification that no date holds: the note says so and gives the seconds. Where the filesystem does not take such a time, the test says so and the value is counted as not run | T8 | the interpreter's error let through |
+| B11 | T13 gains the row that goes on (both copies there, the recorded ones) and a row with two copies of which the second is not the recorded one (advisory, taken) | T13 | "cannot" for every row; the first copy only looked at |
+
+The next commit's body corrects the two sentences of earlier bodies that the review found untrue (`08fa066`:
+"refused on arrival"; `1e3743d`: "unchanged but for the directories' note").
 
 ## 4. Files to change
 
@@ -206,6 +262,10 @@ For every value named in section 3, the guard is broken for that value alone and
 8. **(v2)** The builds named in the last column of "Values added in v2", and the review's eight (`todo.md` at
    `75daa28`), each leave the suite red; the commit body says which test. No `todo.md` is in the tree at the
    tag. What v2 changes is in the four declared files.
+9. **(v3)** The builds named in the last column of "Values added in v3", and the two builds the second review
+   left green (`todo.md` at `19784fa`, items 3 and 4), each leave the suite red; the commit body says which
+   test. The test of the large position passes under the memory limit it sets. No `todo.md` is in the tree at
+   the tag. What v3 changes is in the reader and its test file.
 
 ## 9. Learnings relied on
 
@@ -298,3 +358,31 @@ comparison (D-7).
 - a way of opening a file: the built-in `open`, `os.open`, `io.open`, `pathlib`, numpy;
 - a time: the file's time of modification, the clock;
 - a direct-beam copy in the cache: there and the recorded one, missing, another content.
+
+### v3 — 2026-12-07, dispatched, attempt 3 of 3: rejected at the review gate on two items in the reader and two rows of v2's table
+
+**The rejection** (`todo.md` at `19784fa`; the gated commit `1e3743d`; the gate passed, the leg 45 identical;
+124 mutations, all red; all eight items of the first review red):
+
+1. B3, B9: a per-angle file with a very large position: the interpreter runs out of memory before any
+   refusal.
+2. B9: a path with a NUL character or a lone surrogate leaves as the system's own error.
+3. A row of v2's table: the position in another script's digits, which no test takes.
+4. A row of v2's table: the header's direct-beam directory used for the lookup, which the test does not see.
+
+**What changes in this text.** "What v3 asks"; **B9 as a closed list**, in place of "every refusal"; "Values
+added in v3", twelve rows: the review's four, two for the two advisories carried since the first review (a
+named pipe; a search for data without a bound), one for a path given as bytes, and five from this review's
+advisories; acceptance 9. The declared scope names the same four files; v3 touches two of them.
+
+**Type domains** (what each added value acts on):
+
+- a per-angle file's position: 1 to n; 0; a gap of one, of more than ten; larger than the number of files
+  found by a little, by eight digits, by thirty; in the digits `0` to `9`, in another script's;
+- the path handed in: text; text with a NUL character, with a lone surrogate; bytes;
+- what the path names: a regular file; a directory; a named pipe; nothing;
+- what follows the header: a line of data; blank lines within the bound and then data; more blank lines than
+  the bound holds;
+- where a direct-beam file is: in the caller's directory, in the header's, in neither;
+- the order the per-angle files were written in: that of their positions, another;
+- a file's times: modification and access equal, set apart; a time a date holds, one it does not.
