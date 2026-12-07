@@ -9,13 +9,17 @@ git takes for binary) byte for byte as Latin-1; a token written in another encod
 not seen. Names are listed NUL-separated with rename detection off, and contents are read from git's objects with the
 added lines computed here (no diff text is asked of git), so what is read does not depend on the seat's git
 configuration or attributes in six respects: the prefixes a diff prints, the quoting of names, a textconv driver, an
-external diff driver, an attribute that marks a path as binary or as having no diff, and rename detection. No other
-respect is claimed. Added content that cannot be read -- a committed file, a tracked file changed in the working
+external diff driver, an attribute that marks a path as binary or as having no diff, and rename detection; nor, a
+seventh, on the language the seat's git speaks (git runs with ``LC_ALL=C``, without ``LANGUAGE``). No other respect is
+claimed. Added content that cannot be read -- a committed file, a tracked file changed in the working
 tree (by its own mode, or in a directory that cannot be searched: git reports it deleted, and the leg asks the
 system), an untracked file, content in a directory git says it could not open -- makes the leg unable to run, and the
-path is named with every token left out. An untracked symbolic link is read as git would add it, as the path it points
-to, not through it. An untracked path that git cannot add (a FIFO, a socket, a device) is named and not opened. Each
-commit's message is read whole, from the commit object. Tokens are matched in context, not as bare strings:
+path and the reason are named with every token left out. Only what the branch adds can stop the leg: git's notices are
+listened for on the working tree's diff and its untracked listing, not while the base is read or ignored paths are
+listed. An untracked symbolic link is
+read as git would add it, as the path it points to, not through it. An untracked path that git cannot add (a FIFO, a
+socket, a device) is named and not opened. Each commit's message is read whole, from the commit object. Tokens are
+matched in context, not as bare strings:
 
 - an experiment of the reference, written ``IPTS-<n>`` (or ``IPTS_<n>``, ``IPTS <n>``, any case);
 - a run of the reference (a number of four digits or more) where it stands as a run: in a raw file name
@@ -219,41 +223,50 @@ GIT_NOTICE = re.compile(r"could not open directory|unable to access|permission d
 _QUOTED = re.compile(r"'([^']*)'")
 
 
-def _git(repo, *args, check=True, raw=False):
-    """git's standard output. Raises Unattributable, naming the path, where git says on its standard error that it
-    could not reach one (GIT_NOTICE)."""
-    result = subprocess.run(("git", "-C", repo) + GIT_FIXED + args, capture_output=True, timeout=300)
+# git speaks one language for the leg, whatever the seat's (K21 v2, B1.3): its notices are read in English.
+GIT_ENVIRONMENT = {"LC_ALL": "C"}
+GIT_UNSET = ("LANGUAGE",)
+
+
+def _git(repo, *args, check=True, raw=False, notices=False):
+    """git's standard output, git run with GIT_ENVIRONMENT and without GIT_UNSET. With ``notices`` (the calls that
+    read what the branch adds in the working tree: its diff against HEAD and its untracked listing; K21 v2, B1.2),
+    raises Unattributable, naming the path, where git says on its standard error that it could not reach one
+    (GIT_NOTICE); every other call's notices are not listened for."""
+    env = {name: value for name, value in os.environ.items() if name not in GIT_UNSET}
+    env.update(GIT_ENVIRONMENT)
+    result = subprocess.run(("git", "-C", repo) + GIT_FIXED + args, capture_output=True, timeout=300, env=env)
     said = result.stderr.decode("utf-8", errors="replace").strip()
     if check and result.returncode != 0:
         raise RuntimeError("git %s: %s" % (" ".join(args[:3]), said))
-    for line in said.splitlines():
+    for line in said.splitlines() if notices else ():
         if GIT_NOTICE.search(line):
             quoted = _QUOTED.search(line)
             raise Unattributable(quoted.group(1) if quoted else "git " + args[0], "git could not reach it: %s" %
-                                 line.strip()[:300])
+                                 line.strip())
     return result.stdout if raw else result.stdout.decode("utf-8", errors="surrogateescape")
 
 
 def _deleted(repo, path):
-    """Look at a path git reports as deleted from the working tree (K21, B1): the system says that it is not there,
-    or it is a directory now (whose content git lists as untracked): a deletion. The system refuses to say, or a file
-    is still there: Unattributable."""
+    """Look at a path git reports as deleted from the working tree (K21, B1). Only where the system refuses to say
+    whether it is there (a directory above it that cannot be searched) is it content that cannot be read:
+    Unattributable. In every other state it adds nothing as a deletion -- the file is gone, taken out of the index, a
+    directory now, under a directory that became a file or a link -- and what stands at its place now, if anything,
+    falls under the rules for untracked paths (git lists it and it is read, or git would not add it)."""
     try:
-        mode = os.lstat(os.path.join(repo, path)).st_mode
+        os.lstat(os.path.join(repo, path))
     except (FileNotFoundError, NotADirectoryError):
         return
     except OSError as error:
         raise Unattributable(path, "git reports it deleted, and the system refuses to say whether it is there (%s)" %
                              type(error).__name__)
-    if not stat.S_ISDIR(mode):
-        raise Unattributable(path, "git reports it deleted, and it is there")
 
 
 def _changed(repo, old, new=None):
     """[(status, path)] of what changed from ``old`` to ``new`` (the working tree when None). Deletions are left out;
     for the working tree each one is looked at first (``_deleted``)."""
     out = _git(repo, "diff", "--name-status", "-z", "--no-renames", "--no-ext-diff", old, *([new] if new else []),
-               "--")
+               "--", notices=new is None)
     fields = out.split("\0")
     changed = []
     for index in range(0, len(fields) - 1, 2):
@@ -370,7 +383,8 @@ def _added(repo, merge_base):
             places.append(("working tree", "path", path, None, path))
         for number, text in _file_added(repo, "HEAD", None, path):
             places.append(("working tree", "line", path, number, text))
-    for path in [name for name in _git(repo, "ls-files", "--others", "--exclude-standard", "-z").split("\0") if name]:
+    untracked = _git(repo, "ls-files", "--others", "--exclude-standard", "-z", notices=True).split("\0")
+    for path in [name for name in untracked if name]:
         places.append(("working tree", "path", path, None, path))
         data = _working_content(repo, path, "an untracked file")
         for number, text in enumerate(_lines(data), 1):
@@ -415,15 +429,24 @@ def _only(kind, token):
     return Tokens(hashes=[token])
 
 
+REFUSAL_CUT = 300  # characters of a refusal's reason, cut after its tokens are left out
+
+
 def scan(repo, base, tokens, unread=None):
-    """The findings in what the current branch of ``repo`` adds over ``base`` (a ref). Raises Unattributable, naming the
-    path with every token left out. ``unread``, if a list, receives the untracked paths git cannot add (not opened)."""
+    """The findings in what the current branch of ``repo`` adds over ``base`` (a ref). Raises Unattributable, wherever
+    in the scan the refusal arose, naming the path and giving the reason with every token left out, the reason cut to
+    REFUSAL_CUT characters only after that (K21 v2, B1.1). ``unread``, if a list, receives the untracked paths git
+    cannot add (not opened)."""
+    try:
+        return _scan(repo, base, tokens, unread)
+    except Unattributable as error:
+        raise Unattributable(safe(error.path, tokens), safe(error.why, tokens)[:REFUSAL_CUT])
+
+
+def _scan(repo, base, tokens, unread):
     merge_base = _git(repo, "merge-base", "HEAD", base).strip()
     places = []
-    try:
-        added = _added(repo, merge_base)
-    except Unattributable as error:
-        raise Unattributable(safe(error.path, tokens), safe(error.why, tokens))
+    added = _added(repo, merge_base)
     if unread is not None:
         unread.extend(safe(path, tokens) for path in _unaddable(repo))
     for prefix, kind, path, number, text in added:
