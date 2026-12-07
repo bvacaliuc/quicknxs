@@ -683,10 +683,15 @@ def test_v3_paths_the_system_cannot_take_and_a_pipe(tmp_path, reader, places):
     stop) and nothing is read from it."""
     import stat
 
-    base = str(tmp_path / "REFL_86460_combined.dat")
-    for path in (base.replace("REFL", "RE\x00FL"), base.replace("REFL", "REFL\ud800").replace("REFL\ud800_", "REFL_"),
-                 os.fsencode(base)):
-        _refused(reader, path, places, "")
+    # each path is otherwise one the reader would open: a valid name, and for the bytes a file that is there
+    real = write_sequence(tmp_path / "real")
+    for path in (os.path.join(str(tmp_path), "a\x00b", "REFL_86460_combined.dat"),
+                 os.path.join(str(tmp_path), "a\ud800b", "REFL_86460_combined.dat"), os.fsencode(real)):
+        from quicknxs.liqref.adapter import LiqrefError
+
+        with pytest.raises(LiqrefError) as raised:  # the path handed over as it is (the helper makes it text)
+            reader.open_reduced_file(path, *places)
+        assert "path" in str(raised.value), (path, str(raised.value))
     pipe = tmp_path / "piped" / "REFL_86460_combined.dat"
     pipe.parent.mkdir()
     os.mkfifo(str(pipe))
