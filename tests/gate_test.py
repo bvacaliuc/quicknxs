@@ -1628,7 +1628,8 @@ def test_a_tracked_path_that_is_no_longer_a_file(tmp_path, isolated_git, monkeyp
 def test_a_nested_repository_is_named_and_passed(tmp_path, isolated_git):
     """T42 (K21, B3): an untracked directory that is a repository of its own, with a made-up run in a file of its
     own, is not read (git adds it as a pointer to a commit): no finding, and the leg names it and passes. An ordinary
-    untracked directory beside it is read: a made-up run in it is a finding."""
+    untracked directory beside it is read: a made-up run in it is a finding. The repository's own name is added as
+    a path (git adds the pointer under it): a made-up run in it is a finding."""
     from gate import leak, runner
 
     tokens = _tokens(tmp_path)
@@ -1650,6 +1651,12 @@ def test_a_nested_repository_is_named_and_passed(tmp_path, isolated_git):
     (repo / "plain" / "p.txt").write_text("run = 'REF_L_%s.nxs.h5'\n" % LEAK_RUNS[1])
     findings = leak.scan(str(repo), "base", tokens)
     assert [(finding.place, finding.kind) for finding in findings] == [("plain/p.txt:1", "run (raw file name)")]
+    # the repository's own name is added (git adds the pointer under it): a made-up run in it is a finding
+    shutil.rmtree(repo / "plain")
+    os.rename(str(nest), str(repo / ("REF_L_%s_clone" % LEAK_RUNS[1])))
+    findings = leak.scan(str(repo), "base", tokens)
+    assert [(finding.place, finding.kind) for finding in findings] == [
+        ("working tree path REF_L_\u2026_clone", "run (raw file name)")], findings
 
 
 STAND_IN_GIT = """#!{python}

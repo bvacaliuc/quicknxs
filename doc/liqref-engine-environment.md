@@ -148,11 +148,21 @@ driver, an attribute that marks a path as binary or as having no diff, and renam
 (`tests/gate_test.py::test_leak_scan_reads_every_name_and_configuration`); no other respect is claimed. Every added
 line is read as text: UTF-8, and a file holding a NUL byte (what git takes for binary) byte for byte; a token written
 in another encoding (UTF-16, say) or inside compressed content (gzip, a compressed HDF5 dataset, a git-lfs object) is
-not seen. Added content that cannot be read -- a committed file, a tracked file changed in the working tree, an
-untracked file -- makes the leg unable to run, and the leg names the path. An untracked symbolic link is read as git
-would add it, as the path it points to, not through it. An untracked path that git cannot add (a FIFO, a socket, a
-device) is not opened: the leg names it and goes on (`tests/gate_test.py::test_added_content_that_cannot_be_read`).
-Each commit's message is read whole, from the commit object, whatever characters it holds.
+not seen. Added content that cannot be read makes the leg unable to run, and the leg names the path, with every
+token left out of its text and no error chained to it (`test_a_refusal_shows_no_token`): a committed file whose
+content git cannot give; a tracked file changed in the working tree that cannot be read by its own mode, whose
+directory cannot be searched (git then reports it deleted, and the leg asks the system: "not there", or a directory
+now, is a deletion; a refusal is not), or whose directory cannot be listed; an untracked file that cannot be read by
+its own mode or that lies in a directory git cannot list or enter. Wherever git says on its standard error that it
+could not open or reach a path, or ends with an error, or does not end within its time, the leg cannot run
+(`test_content_that_cannot_be_reached`). A FIFO, a socket or a device where a tracked file was is never opened: the
+leg cannot run and names it; a directory where one was is read as git reports it, the file deleted and the directory's
+content untracked (`test_a_tracked_path_that_is_no_longer_a_file`). A symbolic link is read as git would add it, as
+the path it points to, not through it. An untracked path that git cannot add (a FIFO, a socket, a device) is not
+opened, and an untracked repository of its own is not read (git adds it as a pointer to a commit; its name is read as
+an added path): the leg names each and goes on (`test_added_content_that_cannot_be_read`,
+`test_a_nested_repository_is_named_and_passed`). Each commit's message is read whole, from the commit object, whatever
+characters it holds.
 
 The tokens are read from the exported reference: every table `reference/*.tsv` by its columns' names (a column named
 `ipts` or for an experiment; for runs, a sequence or files, whose numbers of four digits or more are runs;
