@@ -211,22 +211,66 @@ GIT_FIXED = ("-c", "core.quotePath=false", "-c", "diff.noprefix=false", "-c", "d
              "-c", "diff.relative=false", "-c", "color.ui=never")
 
 
+GIT = "git"
+GIT_TIMEOUT = 300.0
+# What git says on its standard error when it could not reach a path: its listing is then not the whole of what is
+# there (K21, B1). Observed with git 2.52: "warning: could not open directory 'd/': Permission denied" and "warning:
+# unable to access 'u/.gitignore': Permission denied".
+GIT_NOTICE = re.compile(r"could not open directory|unable to access|permission denied", re.IGNORECASE)
+_QUOTED = re.compile(r"'([^']*)'")
+
+
 def _git(repo, *args, check=True, raw=False):
-    result = subprocess.run(("git", "-C", repo) + GIT_FIXED + args, capture_output=True, timeout=300)
+    """git's standard output. Raises Unattributable if git cannot be started, does not end within GIT_TIMEOUT, ends
+    with an error (when ``check``), or says on its standard error that it could not reach a path (GIT_NOTICE)."""
+    failed = None
+    try:
+        result = subprocess.run((GIT, "-C", repo) + GIT_FIXED + args, capture_output=True, timeout=GIT_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        failed = Unattributable("git " + args[0], "git did not end within %.0f s" % GIT_TIMEOUT)
+    except OSError as error:
+        failed = Unattributable("git " + args[0], "git could not be started (%s)" % type(error).__name__)
+    if failed is not None:
+        raise failed
+    said = result.stderr.decode("utf-8", errors="replace").strip()
     if check and result.returncode != 0:
-        raise RuntimeError("git %s: %s" % (" ".join(args[:3]), result.stderr.decode(errors="replace").strip()))
+        raise Unattributable("git " + args[0], "git ended with status %d: %s" % (result.returncode, said[-300:]))
+    for line in said.splitlines():
+        if GIT_NOTICE.search(line):
+            quoted = _QUOTED.search(line)
+            raise Unattributable(quoted.group(1) if quoted else "git " + args[0], "git could not reach it: %s" %
+                                 line.strip()[:300])
     return result.stdout if raw else result.stdout.decode("utf-8", errors="surrogateescape")
 
 
+def _deleted(repo, path):
+    """Look at a path git reports as deleted from the working tree (K21, B1, B2): the system says that it is not there,
+    or it is a directory now (whose content git lists as untracked): a deletion. The system refuses to say, or a file
+    is still there: Unattributable."""
+    try:
+        mode = os.lstat(os.path.join(repo, path)).st_mode
+    except (FileNotFoundError, NotADirectoryError):
+        return
+    except OSError as error:
+        raise Unattributable(path, "git reports it deleted, and the system refuses to say whether it is there (%s)" %
+                             type(error).__name__)
+    if not stat.S_ISDIR(mode):
+        raise Unattributable(path, "git reports it deleted, and it is there")
+
+
 def _changed(repo, old, new=None):
-    """[(status, path)] of what changed from ``old`` to ``new`` (the working tree when None), deletions left out."""
+    """[(status, path)] of what changed from ``old`` to ``new`` (the working tree when None). Deletions are left out;
+    for the working tree each one is looked at first (``_deleted``)."""
     out = _git(repo, "diff", "--name-status", "-z", "--no-renames", "--no-ext-diff", old, *([new] if new else []),
                "--")
     fields = out.split("\0")
     changed = []
     for index in range(0, len(fields) - 1, 2):
         status, path = fields[index], fields[index + 1]
-        if status and not status.startswith("D"):
+        if status.startswith("D"):
+            if new is None:
+                _deleted(repo, path)
+        elif status:
             changed.append((status[0], path))
     return changed
 
@@ -252,17 +296,30 @@ def _new_lines(before, after):
             if tag in ("insert", "replace") for index in range(start, end)]
 
 
+def _kind(mode):
+    return ("a FIFO" if stat.S_ISFIFO(mode) else "a socket" if stat.S_ISSOCK(mode) else
+            "a directory" if stat.S_ISDIR(mode) else "a device")
+
+
 def _working_content(repo, path, what):
     """The content git would add for ``path`` of the working tree: a symbolic link's target (not read through it), a
-    file's bytes. Raises Unattributable if it cannot be read."""
+    regular file's bytes. Anything else -- a FIFO, a socket, a directory, a device -- is not opened (its kind is read
+    with ``os.lstat``; K21, B2). Raises Unattributable if the content cannot be read or the path is not a file."""
     full = os.path.join(repo, path)
     try:
-        if os.path.islink(full):
+        mode = os.lstat(full).st_mode
+        if stat.S_ISLNK(mode):
             return os.fsencode(os.readlink(full))
-        with open(full, "rb") as handle:
-            return handle.read()
+        if stat.S_ISREG(mode):
+            # O_NONBLOCK: a path that became a FIFO after the lstat does not hold the scan (inferred, not run)
+            descriptor = os.open(full, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0))
+            with os.fdopen(descriptor, "rb") as handle:
+                if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                    raise Unattributable(path, "%s is no longer a file: not read" % what)
+                return handle.read()
     except OSError as error:
         raise Unattributable(path, "%s could not be read (%s)" % (what, type(error).__name__))
+    raise Unattributable(path, "%s is %s, not a file: not opened" % (what, _kind(mode)))
 
 
 def _file_added(repo, old, new, path):
@@ -335,12 +392,21 @@ def _added(repo, merge_base):
             places.append(("working tree", "path", path, None, path))
         for number, text in _file_added(repo, "HEAD", None, path):
             places.append(("working tree", "line", path, number, text))
+    passed = []
     for path in [name for name in _git(repo, "ls-files", "--others", "--exclude-standard", "-z").split("\0") if name]:
+        if path.endswith("/"):
+            # git lists a repository of its own as one entry and adds it as a pointer to a commit: its name is added,
+            # its content is not (K21, B3)
+            if not os.path.lexists(os.path.join(repo, path, ".git")):
+                raise Unattributable(path, "git lists this directory as one entry, and it holds no repository")
+            places.append(("working tree", "path", path.rstrip("/"), None, path.rstrip("/")))
+            passed.append((path, "a repository of its own: git adds it as a pointer to a commit, not its content"))
+            continue
         places.append(("working tree", "path", path, None, path))
         data = _working_content(repo, path, "an untracked file")
         for number, text in enumerate(_lines(data), 1):
             places.append(("working tree", "line", path, number, text))
-    return places
+    return places, passed
 
 
 def safe(text, tokens):
@@ -382,15 +448,27 @@ def _only(kind, token):
 
 def scan(repo, base, tokens, unread=None):
     """The findings in what the current branch of ``repo`` adds over ``base`` (a ref). Raises Unattributable, naming the
-    path with every token left out. ``unread``, if a list, receives the untracked paths git cannot add (not opened)."""
+    path and saying why with every token left out, raised anew so that no error behind it, which holds the path as it
+    was, is chained to it (K21, B4). ``unread``, if a list, receives (path, why) for each untracked path that is named
+    and passed: one git cannot add (not opened), a repository of its own (not read)."""
+    try:
+        findings, passed = _scan(repo, base, tokens)
+    except Unattributable as error:
+        refused = Unattributable(safe(error.path, tokens), safe(error.why, tokens))
+    else:
+        refused = None
+    if refused is not None:
+        raise refused
+    if unread is not None:
+        unread.extend((safe(path, tokens), safe(why, tokens)) for path, why in passed)
+    return findings
+
+
+def _scan(repo, base, tokens):
     merge_base = _git(repo, "merge-base", "HEAD", base).strip()
     places = []
-    try:
-        added = _added(repo, merge_base)
-    except Unattributable as error:
-        raise Unattributable(safe(error.path, tokens), error.why)
-    if unread is not None:
-        unread.extend(safe(path, tokens) for path in _unaddable(repo))
+    added, passed = _added(repo, merge_base)
+    passed = passed + [(path, "git cannot add it: not opened") for path in _unaddable(repo)]
     for prefix, kind, path, number, text in added:
         shown = safe(path, tokens)
         places.append(("%s path %s" % (prefix, shown) if kind == "path" else
@@ -405,7 +483,7 @@ def scan(repo, base, tokens, unread=None):
         for kind, token in find(text, tokens):
             if not _base_holds(repo, merge_base, kind, token, cache):
                 findings.append(Finding(place, kind, token))
-    return findings
+    return findings, passed
 
 
 def report(findings):
