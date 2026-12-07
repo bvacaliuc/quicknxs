@@ -10,13 +10,15 @@ not seen. Names are listed NUL-separated with rename detection off, and contents
 added lines computed here (no diff text is asked of git), so what is read does not depend on the seat's git
 configuration or attributes in six respects: the prefixes a diff prints, the quoting of names, a textconv driver, an
 external diff driver, an attribute that marks a path as binary or as having no diff, and rename detection; nor, a
-seventh, on the language the seat's git speaks (git runs with ``LC_ALL=C``, without ``LANGUAGE``). No other respect is
-claimed. Added content that cannot be read -- a committed file, a tracked file changed in the working
-tree (by its own mode, or in a directory that cannot be searched: git reports it deleted, and the leg asks the
-system), an untracked file, content in a directory git says it could not open -- makes the leg unable to run, and the
-path and the reason are named with every token left out. Only what the branch adds can stop the leg: git's notices are
-listened for on the working tree's diff and its untracked listing, not while the base is read or ignored paths are
-listed. An untracked symbolic link is
+seventh, on the language the seat's git speaks: git runs with ``LC_ALL=C`` and without ``LANGUAGE`` wherever the leg
+reads git's text (``_git``); ``_read_blob`` and the leg's ``_exists`` run git as the seat has it, and read none of its
+text. No other respect is claimed. Added content that cannot be read -- a committed file, a tracked file changed in
+the working tree (by its own mode, or in a directory that cannot be searched: git reports it deleted, and the leg asks
+the system), an untracked file, content in a directory git says it could not open -- makes the leg unable to run, and
+the path and the reason are named with every token left out. git's notices are listened for on two calls only, the
+working tree's diff and its untracked listing, whatever path a notice there names (the seat's own git configuration
+included); a notice met while the base is read or ignored paths are listed does not stop the leg. An untracked
+symbolic link is
 read as git would add it, as the path it points to, not through it. An untracked path that git cannot add (a FIFO, a
 socket, a device) is named and not opened. Each commit's message is read whole, from the commit object. Tokens are
 matched in context, not as bare strings:

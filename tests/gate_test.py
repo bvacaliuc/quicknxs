@@ -1524,6 +1524,12 @@ def _refused(leak, repo, tokens, says, **options):
     return raised.value
 
 
+def _reported_deleted(repo, path):
+    """Assert that git reports ``path`` as deleted against HEAD in the working tree (the state a value names)."""
+    listed = _git(repo, "diff", "--name-status", "HEAD")
+    assert "D\t%s" % path in listed.splitlines(), (path, listed)
+
+
 def _no_superuser():
     if os.geteuid() == 0:
         pytest.skip("permissions do not bind for the superuser: these values are not run (not passed)")
@@ -1586,28 +1592,37 @@ def test_content_that_cannot_be_reached(tmp_path, isolated_git):
     # (v2) the other ways git reports a path deleted: each is a deletion, and what stands there now is read as an
     # untracked path is (git lists it, or would not add it)
     finding = "run = 'REF_L_%s.nxs.h5'\n" % LEAK_RUNS[0]
-    repo = _repo(tmp_path, "uncached")
+    # (v3) the file taken out of the index and still on disk, before any commit: git reports it deleted against
+    # HEAD (shown first); not ignored, it is read as untracked (the finding); ignored, nothing is read or refused
+    for ignored in (False, True):
+        repo = _repo(tmp_path, "uncached-ignored" if ignored else "uncached")
+        _commit(repo, {"d/f.txt": line})
+        _git(repo, "rm", "-q", "--cached", "d/f.txt")
+        if ignored:
+            (repo / ".gitignore").write_text("d/\n")
+        (repo / "d" / "f.txt").write_text(finding)
+        _reported_deleted(repo, "d/f.txt")
+        expected = [] if ignored else [("d/f.txt:1", "run (raw file name)")]
+        assert [(f.place, f.kind) for f in leak.scan(str(repo), "base", tokens)] == expected, ignored
+    # the same, committed: git then reports nothing deleted (another state, kept)
+    repo = _repo(tmp_path, "uncached-committed")
     _commit(repo, {"d/f.txt": line})
     _git(repo, "rm", "-q", "--cached", "d/f.txt")
     _git(repo, "commit", "-q", "-m", "made up: untracked")
     (repo / "d" / "f.txt").write_text(finding)
     assert [(f.place, f.kind) for f in leak.scan(str(repo), "base", tokens)] == [("d/f.txt:1", "run (raw file name)")]
-    repo = _repo(tmp_path, "uncached-ignored")
-    _commit(repo, {"d/f.txt": line})
-    _git(repo, "rm", "-q", "--cached", "d/f.txt")
-    _commit(repo, {".gitignore": "d/\n"})
-    (repo / "d" / "f.txt").write_text(finding)
-    assert leak.scan(str(repo), "base", tokens) == []
     repo = _repo(tmp_path, "file-to-directory")
     _commit(repo, {"d/f.txt": line})
     os.remove(repo / "d" / "f.txt")
     (repo / "d" / "f.txt").mkdir()
     (repo / "d" / "f.txt" / "inner").write_text(line)
+    _reported_deleted(repo, "d/f.txt")
     assert leak.scan(str(repo), "base", tokens) == []
     repo = _repo(tmp_path, "directory-to-file")
     _commit(repo, {"d/f.txt": line})
     shutil.rmtree(repo / "d")
     (repo / "d").write_text(line)
+    _reported_deleted(repo, "d/f.txt")
     assert leak.scan(str(repo), "base", tokens) == []
     repo = _repo(tmp_path, "directory-to-link")
     _commit(repo, {"d/f.txt": line})
@@ -1616,6 +1631,7 @@ def test_content_that_cannot_be_reached(tmp_path, isolated_git):
     elsewhere.mkdir()
     (elsewhere / "f.txt").write_text(finding)
     os.symlink(str(elsewhere), str(repo / "d"))
+    _reported_deleted(repo, "d/f.txt")
     assert leak.scan(str(repo), "base", tokens) == []
     for name, mode, says in (("untracked-own", None, "u/g.txt"), ("untracked-no-list", 0o311, "u"),
                              ("untracked-no-enter", 0o600, "u")):
@@ -1635,7 +1651,8 @@ def test_content_that_cannot_be_reached(tmp_path, isolated_git):
 def _leg_text(repo, tmp_path):
     from gate import runner
 
-    reference = _leak_reference(tmp_path / ("leg-reference-%s" % os.path.basename(str(repo))))
+    place = tmp_path / ("leg-reference-%s" % os.path.basename(str(repo)))
+    reference = str(place / "leak-reference") if (place / "leak-reference").is_dir() else _leak_reference(place)
     leg = [leg for leg in runner.discover(os.path.join(REPO, "gate", "legs")) if leg.NAME == "reference-leak"][0]
     return runner.run_leg(leg, runner.Context(repo=str(repo), reference=reference, base="base"))
 
@@ -1683,16 +1700,25 @@ def test_a_refusal_shows_no_token(tmp_path, isolated_git):
     (repo / directory / name).write_text(line)
     with _mode(repo / directory, 0o311):
         clean(repo)
-    # git's text longer than the cut: the run starts four characters before the 300th of git's line
-    head, outer = "warning: could not open directory '", "x" * 200
-    filler = "y" * (296 - len(head) - len(outer) - 1 - len("REF_L_"))
+    # (v3) git's text longer than the cut, the run across the cut of the reason as the leg builds it: the reason is
+    # the leg's own prefix and git's line; the run's digits start three characters before the cut
+    from gate import leak
+
+    prefix = "git could not reach it: warning: could not open directory '"
+    outer = "x" * 200
+    filler = "y" * (leak.REFUSAL_CUT - 3 - len(prefix) - len(outer) - 1 - len("REF_L_"))
     long_directory = outer + "/" + filler + "REF_L_%s_d" % LEAK_RUNS[0]
     repo = _repo(tmp_path, "long")
     (repo / long_directory).mkdir(parents=True)
     (repo / long_directory / "g.txt").write_text(line)
     with _mode(repo / long_directory, 0o311):
+        with pytest.MonkeyPatch.context() as patch:
+            # first, with no token given to leave out: the leg's text ends inside the made-up run
+            patch.setattr(leak.Tokens, "from_reference", classmethod(lambda cls, reference: cls()))
+            _status, _seconds, bare = _leg_text(repo, tmp_path)
+        assert bare.rstrip(")").endswith("REF_L_" + LEAK_RUNS[0][:3]), bare[-80:]
         text = clean(repo)
-    assert LEAK_RUNS[0][:4] not in text, text
+    assert LEAK_RUNS[0][:3] not in text, text
 
 
 @pytest.mark.timeout(120)
@@ -1767,4 +1793,8 @@ def test_the_verdict_does_not_depend_on_the_language(tmp_path, isolated_git, mon
             pytest.skip("git on this host does not answer differently with %s=%s: not run" % (name, value))
         monkeypatch.setenv(name, value)
         _refused(leak, repo, tokens, "u")
+        status, _seconds, text = _leg_text(repo, tmp_path)
+    from gate import runner
+
+    assert status == runner.FAIL and "cannot run" in text and "u/" in text, text
 
