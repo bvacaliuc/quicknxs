@@ -139,7 +139,8 @@ def test_import_is_clean(tmp_path):
 def test_what_is_not_such_a_file_is_refused(tmp_path, reader, places):
     """T3 (B2): the name with a suffix, without one, with pattern characters in it (opened); a name of another form
     (refused). The `# Config:` line absent (not a file of the new workflow), twice (the first wins), not JSON, JSON that
-    is a list, a number, a string (refused). The header with no data line after it, a header line longer than the
+    is a list, a number, a string, and a `# Config:` line only after the data (refused). The header with no data line
+    after it, a header line longer than the
     reader's bound, an empty file (refused). Each refusal is the one error type and says what is wrong."""
     for suffix in ("", "_auto", "_a.b+c(d)"):
         opened = reader.open_reduced_file(write_sequence(tmp_path / ("s" + str(len(suffix))), suffix=suffix), *places)
@@ -150,6 +151,7 @@ def test_what_is_not_such_a_file_is_refused(tmp_path, reader, places):
     _refused(reader, other / "REFL_combined_86460.dat", places, "name")
     for case, change, says in (
             ("absent", lambda t: t.replace("# Config: ", "# Konfig: "), "not a file of the new workflow"),
+            ("after-data", _config_after_data, "not a file of the new workflow"),
             ("not-json", lambda t: t.replace("# Config: {", "# Config: {{"), "JSON"),
             ("a-list", lambda t: _config_as(t, "[1, 2]"), "JSON object"),
             ("a-number", lambda t: _config_as(t, "3"), "JSON object"),
@@ -164,6 +166,14 @@ def test_what_is_not_such_a_file_is_refused(tmp_path, reader, places):
     path = write_sequence(tmp_path / "twice")
     _rewrite(path, _config_twice)
     assert reader.open_reduced_file(path, *places).recipe.settings.get("made_up_first") == 1
+
+
+def _config_after_data(text):
+    """The `# Config:` line moved after the data: it is no header line."""
+    lines = text.splitlines()
+    index = next(i for i, line in enumerate(lines) if line.startswith("# Config:"))
+    config = lines.pop(index)
+    return "\n".join(lines + [config]) + "\n"
 
 
 def _config_twice(text):
@@ -380,7 +390,8 @@ def test_system_errors_carry_their_cause(tmp_path, reader, places):
 
 @pytest.mark.timeout(60)
 def test_nothing_of_the_file_is_run_or_followed(tmp_path, reader, places, monkeypatch):
-    """T10 (B10): a setting whose text would do something if evaluated is data in the recipe; a header whose
+    """T10 (B10): a setting whose text would do something if evaluated is data in the recipe, and a `# Config:` text
+    that is such an expression, not JSON, is refused and not run; a header whose
     directories point at another directory: that directory is not listed (the listing calls are counted); a suffix
     with pattern characters is compared whole."""
     marker = tmp_path / "ran"
@@ -398,6 +409,11 @@ def test_nothing_of_the_file_is_run_or_followed(tmp_path, reader, places, monkey
     monkeypatch.setattr(os, "scandir", real_scandir)
     assert opened.recipe.settings["made_up_note"] == code and not marker.exists()
     assert set(listed) <= {os.path.dirname(path)}, listed
+    # a `# Config:` text that is an expression, not JSON: refused, and not run
+    path = write_sequence(tmp_path / "expression")
+    _rewrite(path, lambda t: _config_as(t, '{"made_up": %s}' % code))
+    _refused(reader, path, places, "JSON")
+    assert not marker.exists()
     path = write_sequence(tmp_path / "pattern", suffix="_x.y")
     (tmp_path / "pattern" / ("REFL_%s_4_86464_xay.dat" % SEQUENCE)).write_text("# made up\n1 2 3 4\n")
     assert reader.open_reduced_file(path, *places).recipe.runs == RUNS
