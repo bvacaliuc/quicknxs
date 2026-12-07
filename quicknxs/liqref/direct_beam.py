@@ -14,7 +14,9 @@ files of one name are two origins.
 
 B4, B5, B6. A ``Record`` is what a reduction says about its direct beam: a name, and where known a path, a hash, the
 source runs and a time. ``tell(record, directory, use_changed=False)`` looks for a record with a path at that path,
-else for its name in the one directory given (no directory is listed), and answers one of the closed ``CASES``. Only
+else for its name in the one directory given (no directory is listed: T4 counts the calls), and answers one of the
+closed ``CASES``; a file lacking ``db_pixel`` or ``tthd`` stops, as the reduction reads both of every direct beam
+(the library's nr_reduction_calc.py, where each angle's direct beam is loaded). Only
 "verified" and "not verified" go on by themselves; "changed" goes on only as "used though changed", when the caller
 says so.
 
