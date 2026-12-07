@@ -29,6 +29,11 @@ def write_beam(path, header=HEADER, rows=None, extra=()):
     return str(path)
 
 
+def _bytes(path):
+    with open(path, "rb") as handle:
+        return handle.read()
+
+
 def _sha1(path):
     with open(path, "rb") as handle:
         return hashlib.sha1(handle.read()).hexdigest()
@@ -212,7 +217,8 @@ def test_the_cases_that_stop(tmp_path, beam):
 def test_a_direct_pixel_that_disagrees(tmp_path, beam):
     """T6 (B7): the rule (FACTOR times the larger of the two errors; FLOOR pixels when the file has no error), both
     marked proposed; below, at and above it, with the file's error larger and with the computed one larger; the file
-    without an error, below, at ("at least one pixel": disagrees) and above one pixel; nothing handed in (nothing compared); where nobody answers the
+    without an error, below, at ("at least one pixel": disagrees) and above one pixel; nothing handed in (nothing
+    compared); where nobody answers the
     file's value is used and the choice recorded with both values and the one not taken; a named choice recorded."""
     assert beam.FACTOR == 3 and beam.FLOOR == 1.0 and "proposed" in beam.RULE_STATUS
     read = beam.read_direct_beam(write_beam(tmp_path / "a" / "DB_made_up_1.txt"))  # 142.25 +- 0.5
@@ -248,13 +254,13 @@ def test_what_is_reduced_is_what_was_read(tmp_path, beam, monkeypatch):
     two = write_beam(source / "DB_made_up_2.txt", header=dict(HEADER, db_pixel="150.0"))
     before = sorted(os.listdir(str(source)))
     first, second = beam.read_direct_beam(one), beam.read_direct_beam(two)
-    content = open(one, "rb").read()
+    content = _bytes(one)
     write_beam(source / "DB_made_up_1.txt", header=dict(HEADER, db_pixel="999.0"))
     staged = tmp_path / "staged"
     staged.mkdir()
     beam.stage([first, second, first], str(staged))
     assert sorted(os.listdir(str(staged))) == ["DB_made_up_1.txt", "DB_made_up_2.txt"]
-    assert open(str(staged / "DB_made_up_1.txt"), "rb").read() == content
+    assert _bytes(str(staged / "DB_made_up_1.txt")) == content
     assert sorted(os.listdir(str(tmp_path))) == ["experiment", "staged"]
     other = beam.read_direct_beam(write_beam(tmp_path / "x" / "DB_made_up_1.txt", header=dict(HEADER, tthd="1.0")))
     _refused(lambda: beam.stage([first, other], str(tmp_path / "staged-2")), "two contents")
