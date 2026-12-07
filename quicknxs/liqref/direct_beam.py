@@ -33,12 +33,14 @@ once. Nothing is reduced here. Every refusal is K2's ``LiqrefError``; a system e
 import dataclasses
 import hashlib
 import io
+import math
 import os
 
 from quicknxs.liqref.adapter import LiqrefError
 
 FACTOR = 3
 FLOOR = 1.0
+TOLERANCE = 1e-9  # pixels: two numbers closer than this are the same number (B7, v2)
 RULE_STATUS = "proposed, not confirmed by the scientists (the reference's 02, section 5; 03, S15)"
 NUMBERS = ("db_pixel", "db_pixel_err", "tthd", "tthd_err")
 CASES = ("verified", "not verified", "changed", "gone", "lacks the direct pixel or the detector angle",
@@ -87,6 +89,7 @@ class Answer:
     goes_on: bool
     said: str
     beam: object
+    details: dict = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -105,57 +108,88 @@ class SequenceAnswer:
     stopped: list
 
 
-def read_direct_beam(path):
-    """The DirectBeam of the spectrum file at ``path`` (B2, B3). Raises LiqrefError."""
-    import numpy
-
-    path = os.path.abspath(os.fspath(path))
+def _bytes_of(path):
+    """(the file's bytes, its status), read once. Raises LiqrefError, the system's error as its cause."""
     try:
         with open(path, "rb") as handle:
-            content = handle.read()
-            status = os.fstat(handle.fileno())
-    except OSError as error:
+            return handle.read(), os.fstat(handle.fileno())
+    except (OSError, ValueError) as error:
         raise LiqrefError("the direct-beam file could not be read (%s)" % type(error).__name__) from error
-    lines = content.decode("utf-8").splitlines(keepends=True)
+
+
+def _parse(path, content, status):
+    """The DirectBeam of ``content`` read from ``path`` (B2, B3). Raises LiqrefError, the decoder's or the parser's
+    error as its cause."""
+    import warnings
+
+    import numpy
+
+    name = os.path.basename(path)
+    try:
+        text = content.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise LiqrefError("the direct-beam file %s is not UTF-8 text" % name) from error
+    lines = text.splitlines(keepends=True)
     header, index = {}, 0
     while index < len(lines) and lines[index].strip().startswith("#"):
-        text = lines[index].strip().lstrip("#").strip()
-        if text and "=" in text:
-            key, value = text.split("=", 1)
+        entry = lines[index].strip().lstrip("#").strip()
+        if entry and "=" in entry:
+            key, value = entry.split("=", 1)
             header[key.strip()] = value.strip()
         index += 1
     rows = "".join(lines[index:])
     if not rows.strip():
-        raise LiqrefError("the direct-beam file %s holds no rows" % os.path.basename(path))
-    table = numpy.loadtxt(io.StringIO(rows), ndmin=2)
+        raise LiqrefError("the direct-beam file %s holds no rows" % name)
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            table = numpy.loadtxt(io.StringIO(rows), ndmin=2)
+    except (ValueError, UserWarning) as error:
+        raise LiqrefError("the direct-beam file %s holds rows that are not three numbers each" % name) from error
     if table.shape[1] != 3:
-        raise LiqrefError("the direct-beam file %s does not hold three columns (it holds %d)" % (
-            os.path.basename(path), table.shape[1]))
+        raise LiqrefError("the direct-beam file %s does not hold three columns (it holds %d)" % (name, table.shape[1]))
     numbers = {}
     for key in NUMBERS:
         if key in header:
             try:
                 numbers[key] = float(header[key])
-            except ValueError:
-                raise LiqrefError("the direct-beam file's %s is not a number" % key) from None
+            except ValueError as error:
+                raise LiqrefError("the direct-beam file's %s is not a number" % key) from error
         else:
             numbers[key] = None
-    origin = Origin(os.path.basename(path), path, hashlib.sha1(content).hexdigest(), len(content), status.st_mtime,
+    origin = Origin(name, path, hashlib.sha1(content).hexdigest(), len(content), status.st_mtime,
                     header.get("db_runs"))
     return DirectBeam(table[:, 0], table[:, 1], table[:, 2], header, numbers["db_pixel"], numbers["db_pixel_err"],
                       numbers["tthd"], numbers["tthd_err"], header.get("db_runs"), header.get("Cd attenuator"),
                       origin, content)
 
 
+def read_direct_beam(path):
+    """The DirectBeam of the spectrum file at ``path`` (B2, B3), its bytes read once. Raises LiqrefError."""
+    path = os.path.abspath(os.fspath(path))
+    content, status = _bytes_of(path)
+    return _parse(path, content, status)
+
+
+def _plain_name(name):
+    """Refuse a record's name that is not a file's name: a directory in it, relative or absolute, or a NUL."""
+    if not isinstance(name, str) or not name or name in (".", "..") or "/" in name or os.sep in name or \
+            "\x00" in name or os.path.isabs(name):
+        raise LiqrefError("a direct-beam record's name is not a file's name: %r" % (name,))
+
+
 def tell(record, directory, use_changed=False):
-    """The case of ``record`` (B5, B6): an Answer. Raises LiqrefError for a file that cannot be read."""
-    path = record.path or os.path.join(directory, record.name)
+    """The case of ``record`` (B5, B6): an Answer. A record with a path is looked for at that path; with only a name,
+    in the one directory given. When the record holds a hash, the bytes are hashed before anything of them is parsed.
+    Raises LiqrefError."""
+    _plain_name(record.name)
+    path = os.path.abspath(record.path if record.path else os.path.join(directory, record.name))
     try:
         os.lstat(path)
         there = True
     except FileNotFoundError:
         there = False
-    except OSError as error:
+    except (OSError, ValueError) as error:
         raise LiqrefError("the direct-beam file %s could not be looked at (%s)" % (record.name, type(error).__name__)) \
             from error
     if not there:
@@ -163,35 +197,56 @@ def tell(record, directory, use_changed=False):
             said = "%s is gone; it could be made again from its source runs %s" % (record.name, record.db_runs)
         else:
             said = "%s is gone, and the record holds no source runs to make it again" % record.name
-        return Answer("gone", False, said, None)
-    beam = read_direct_beam(path)
+        return Answer("gone", False, said, None, {"name": record.name, "db_runs": record.db_runs})
+    content, status = _bytes_of(path)
+    digest = hashlib.sha1(content).hexdigest()
+    if record.sha1 is not None and digest != record.sha1:
+        details = {"name": record.name, "path": path, "file_sha1": digest, "recorded_sha1": record.sha1,
+                   "file_mtime": status.st_mtime, "recorded_mtime": record.mtime}
+        said = "%s at %s has changed: its hash is %s, the recorded one %s; the file's time is %s%s" % (
+            record.name, path, digest, record.sha1, status.st_mtime,
+            "" if record.mtime is None else ", the recorded time %s" % record.mtime)
+        if use_changed:
+            return Answer("used though changed", True, said + "; used all the same, as the caller answered",
+                          _parse(path, content, status), details)
+        return Answer("changed", False, said, None, details)
+    beam = _parse(path, content, status)
     lacking = [key for key in ("db_pixel", "tthd") if getattr(beam, key) is None]
     if lacking:
         return Answer("lacks the direct pixel or the detector angle", False,
                       "%s lacks %s: the reduction reads the direct pixel and the detector angle of every direct "
-                      "beam, whatever its method" % (record.name, " and ".join(lacking)), beam)
+                      "beam, whatever its method" % (record.name, " and ".join(lacking)), beam,
+                      {"name": record.name, "lacking": lacking})
     if record.sha1 is None:
         return Answer("not verified", True, "direct beam not verified: %s carries no recorded hash" % record.name,
-                      beam)
-    if beam.origin.sha1 != record.sha1:
-        said = "%s at %s has changed: its hash is %s, the recorded one %s; the file's time is %s%s" % (
-            record.name, beam.origin.path, beam.origin.sha1, record.sha1, beam.origin.mtime,
-            "" if record.mtime is None else ", the recorded time %s" % record.mtime)
-        if use_changed:
-            return Answer("used though changed", True, said + "; used all the same, as the caller answered", beam)
-        return Answer("changed", False, said, beam)
-    return Answer("verified", True, "", beam)
+                      beam, {"name": record.name})
+    return Answer("verified", True, "", beam, {"name": record.name, "sha1": digest})
+
+
+def _finite(value, what, signed=True):
+    if value is None or isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) \
+            or (not signed and value < 0):
+        raise LiqrefError("the %s is not a finite number%s: %r" % (what, "" if signed else " at least zero", value))
+    return float(value)
 
 
 def compare_pixel(beam, computed, computed_error, choice=None):
-    """A computed direct pixel against the file's (B7): a PixelAnswer, or None when nothing is handed in."""
+    """A computed direct pixel against the file's (B7): a PixelAnswer, or None when nothing is handed in. With the
+    difference ``d`` taken without its sign: with a file error, they disagree when ``d`` is more than FACTOR times the
+    larger of the two errors; without one, when ``d`` is more than FACTOR times the computed error and at least FLOOR.
+    Numbers closer than TOLERANCE are the same number. Raises LiqrefError."""
     if computed is None:
         return None
-    larger = max(beam.db_pixel_err or 0.0, computed_error or 0.0)
+    if beam.db_pixel is None:
+        raise LiqrefError("the file holds no direct pixel to compare a computed one with")
+    computed = _finite(computed, "computed direct pixel")
+    computed_error = _finite(0.0 if computed_error is None else computed_error, "computed pixel's error", False)
+    file_error = None if beam.db_pixel_err is None else _finite(beam.db_pixel_err, "file's pixel error", False)
     difference = abs(computed - beam.db_pixel)
-    disagree = difference > FACTOR * larger
-    if beam.db_pixel_err is None:
-        disagree = disagree and difference >= FLOOR
+    if file_error is not None:
+        disagree = difference > FACTOR * max(file_error, computed_error) + TOLERANCE
+    else:
+        disagree = difference > FACTOR * computed_error + TOLERANCE and difference >= FLOOR - TOLERANCE
     if choice == "the computed one":
         used, not_taken, chosen_by = computed, beam.db_pixel, choice
     else:
@@ -201,25 +256,32 @@ def compare_pixel(beam, computed, computed_error, choice=None):
 
 
 def stage(beams, directory):
-    """Write each object's content, as read, under its name into ``directory`` (B8). Raises LiqrefError."""
+    """Write each object's content, as read, under its name into ``directory``, which must exist (B8). Raises
+    LiqrefError."""
     chosen = {}
     for beam in beams:
         held = chosen.setdefault(beam.origin.name, beam)
         if held.origin.sha1 != beam.origin.sha1:
             raise LiqrefError("two contents of one name, %s: the library takes a direct beam by its name" %
                               beam.origin.name)
-    os.makedirs(directory, exist_ok=True)
+    if not os.path.isdir(directory):
+        raise LiqrefError("the staging directory does not exist: %s (no directory is made)" % directory)
     for name in chosen:
         if os.path.lexists(os.path.join(directory, name)):
             raise LiqrefError("a file named %s is already in the staging directory: nothing is overwritten" % name)
-    for name, beam in chosen.items():
-        with open(os.path.join(directory, name), "xb") as handle:
-            handle.write(beam.content)
+    try:
+        for name, beam in chosen.items():
+            with open(os.path.join(directory, name), "xb") as handle:
+                handle.write(beam.content)
+    except OSError as error:
+        raise LiqrefError("the direct beams could not be staged (%s)" % type(error).__name__) from error
     return sorted(chosen)
 
 
 def tell_sequence(runs, names, directory, records):
     """Each run's case and the runs that stop (B9); each name told once."""
+    if len(runs) != len(names):
+        raise LiqrefError("runs and names of different lengths (%d runs, %d names)" % (len(runs), len(names)))
     told, cases, stopped = {}, [], []
     for run, name in zip(runs, names):
         if name not in told:

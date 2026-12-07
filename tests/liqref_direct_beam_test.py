@@ -287,8 +287,8 @@ def test_a_sequence_of_direct_beams(tmp_path, beam, monkeypatch):
     digest = _sha1(one)
     records = {"DB_made_up_1.txt": beam.Record("DB_made_up_1.txt", sha1=digest)}
     reads = []
-    real = beam.read_direct_beam
-    monkeypatch.setattr(beam, "read_direct_beam", lambda path: (reads.append(path), real(path))[1])
+    real = beam._bytes_of
+    monkeypatch.setattr(beam, "_bytes_of", lambda path: (reads.append(path), real(path))[1])
     answer = beam.tell_sequence([86471, 86472, 86473], ["DB_made_up_1.txt"] * 3, str(directory), records)
     assert [case for _run, case in answer.cases] == ["verified"] * 3 and answer.stopped == []
     assert len(reads) == 1, reads
