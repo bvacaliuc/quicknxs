@@ -38,12 +38,9 @@ def run(ctx):
     try:
         findings = leak.scan(ctx.repo, base, tokens, unread)
     except leak.Unattributable as reason:
-        refused = CannotRun("added content could not be read, so its lines cannot be attributed (%s)" % reason)
-    else:
-        refused = None
-    if refused is not None:
-        raise refused  # raised anew: nothing chained to it (K21, B4)
+        raise CannotRun("added content could not be read, so its lines cannot be attributed (%s)" % reason)
     summary = "%d findings over %s (%d experiments, %d runs, %d direct-beam names, %d hashes looked for)" % (
         len(findings), base, len(tokens.experiments), len(tokens.runs), len(tokens.beams), len(tokens.hashes))
-    details = leak.report(findings).splitlines() + ["not read: %s (%s)" % (path, why) for path, why in unread]
+    details = leak.report(findings).splitlines() + ["not read: %s (an untracked path git cannot add; not opened)" % path
+                                                    for path in unread]
     return LegResult(not findings, summary, details)
