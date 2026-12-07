@@ -40,7 +40,7 @@ name in one directory. Several files of one name with different contents exist; 
 under its name; which content a reduction used is known only by the name (the reference's `02`, section 3).
 K2's adapter passes the library one directory and checks nothing in it.
 
-## 2. Verified facts (2026-12-06; K2's branch at `6e5ca80`, the library's copy at `bb0b41e`)
+## 2. Verified facts (2026-12-06; K2's branch at `6e5ca80`, the same at its passing tip `76c8af1` in every file cited; the library's copy at `bb0b41e`)
 
 | # | Fact | Where |
 |---|---|---|
@@ -209,6 +209,9 @@ cannot be read by its mode and by its directory).
 
 ## Revision history
 
-- **v1 — 2026-12-06 (A-32):** staged, not dispatched. Written against K2's branch at `6e5ca80`, which is built
+- **v1 — 2026-12-06 (A-32), dispatched 2026-12-07 (A-51), attempt 1 of 3.** Written against K2's branch at `6e5ca80`, which was built
   and not yet passed; the library's copy at `bb0b41e`; and the reference's design for the direct beam with the
-  maintainer's decisions in it (V6, V7). Sealed again when K2 passes.
+  maintainer's decisions in it (V6, V7). Sealed when K2 passed, at `76c8af1`: between the two commits nothing changed in `quicknxs/`, in the rows
+  machinery, in the two truth modules, in the runner or in K2's own files. (This line and the heading of
+  section 2 were corrected on 2026-12-07, A-53: the sealing of A-51 had meant to change them and did not. No
+  clause changed.)
