@@ -560,3 +560,190 @@ def test_the_leg_checks_the_cache_copies(tmp_path):
         assert outcome == "cannot" and detail.startswith("manifest row 7:"), (state, outcome, detail)
         assert "DB_made_up" not in detail and EXPERIMENT not in detail, detail
 
+
+
+# ------------------------------------------------------------------------------------------------ v3
+LARGE = r"""
+import os, resource, sys, time
+resource.setrlimit(resource.RLIMIT_AS, (1 << 30, 1 << 30))
+from quicknxs.liqref import reduced_file
+from quicknxs.liqref.adapter import LiqrefError
+started = time.monotonic()
+try:
+    reduced_file.open_reduced_file(sys.argv[1], sys.argv[2], sys.argv[3])
+    print("opened")
+except LiqrefError as error:
+    print("refused", round(time.monotonic() - started, 1), str(error)[:200])
+"""
+
+
+@pytest.mark.timeout(120)
+def test_v3_large_positions_and_gaps(tmp_path, reader, places, monkeypatch):
+    """T4 (v3; B3, B9): a per-angle file whose position is 10**8, then 10**30, beside the opened file: refused with
+    K2's error, promptly, in a child whose memory is limited to 1 GiB. A gap of more than ten positions: the refusal
+    names ten and says how many more. A position in another script's digits beside files that form 1 to 3: three runs.
+    The files listed in another order than their positions: the order of the positions."""
+    for position in (10 ** 8, 10 ** 30):
+        path = write_sequence(tmp_path / ("large-%d" % len(str(position))))
+        with open(os.path.join(os.path.dirname(path), "REFL_%s_%d_86464.dat" % (SEQUENCE, position)), "w") as handle:
+            handle.write("# made up\n1 2 3 4\n")
+        done = subprocess.run([sys.executable, "-c", LARGE, path, *places], capture_output=True, text=True,
+                              timeout=100)
+        assert done.returncode == 0 and done.stdout.startswith("refused"), (position, done.stdout, done.stderr[-500:])
+        assert "larger than the number of per-angle files" in done.stdout, done.stdout
+    path = write_sequence(tmp_path / "wide-gap", runs=[86461])
+    directory = os.path.dirname(path)
+    for run in range(86462, 86480):
+        with open(os.path.join(directory, "REFL_%s_1_%d.dat" % (SEQUENCE, run)), "w") as handle:
+            handle.write("# made up\n1 2 3 4\n")
+    with open(os.path.join(directory, "REFL_%s_20_86499.dat" % SEQUENCE), "w") as handle:
+        handle.write("# made up\n1 2 3 4\n")
+    error = _refused(reader, path, places, "and 8 more")
+    assert "position 2, 3, 4, 5, 6, 7, 8, 9, 10, 11" in str(error) and "12" not in str(error).split("and 8")[0][-8:]
+    path = write_sequence(tmp_path / "script-position")
+    with open(os.path.join(os.path.dirname(path), "REFL_%s_٤_86464.dat" % SEQUENCE), "w") as handle:
+        handle.write("# made up\n1 2 3 4\n")
+    assert reader.open_reduced_file(path, *places).recipe.runs == RUNS
+    path = write_sequence(tmp_path / "listing")
+    real_listdir = os.listdir
+    monkeypatch.setattr(os, "listdir", lambda p=".": sorted(real_listdir(p), reverse=True))
+    assert reader.open_reduced_file(path, *places).recipe.runs == RUNS
+
+
+class _Counting(object):
+    """A file object that counts the bytes it hands out."""
+
+    def __init__(self, handle):
+        self.handle, self.count = handle, 0
+
+    def readline(self, *args):
+        data = self.handle.readline(*args)
+        self.count += len(data)
+        return data
+
+    def read(self, *args):
+        data = self.handle.read(*args)
+        self.count += len(data)
+        return data
+
+    def __iter__(self):
+        for line in self.handle:
+            self.count += len(line)
+            yield line
+
+    def fileno(self):
+        return self.handle.fileno()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.handle.close()
+
+
+@pytest.mark.timeout(60)
+def test_v3_the_header_and_the_name(tmp_path, reader, places, monkeypatch):
+    """T3 (v3; B2, B9): a header followed by more blank lines than the bound holds: refused as holding no data, the
+    reads stopping at the bound (counted); a byte that is not UTF-8 in a header line: K2's error, the decoder's as its
+    cause; a name with a line end after `.dat`: refused."""
+    path = write_sequence(tmp_path / "blank")
+    with open(path, encoding="utf-8") as handle:
+        header = "".join(line for line in handle if line.startswith("#"))
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(header + "\n" * (reader.LINE_BOUND * 3) + "1 2 3 4\n")
+    counters = []
+    real_open = builtins.open
+
+    def counting(file, *args, **named):
+        handle = real_open(file, *args, **named)
+        if not isinstance(file, int) and os.fspath(file) == path:
+            counters.append(_Counting(handle))
+            return counters[-1]
+        return handle
+
+    monkeypatch.setattr(builtins, "open", counting)
+    try:
+        _refused(reader, path, places, "no data")
+    finally:
+        monkeypatch.setattr(builtins, "open", real_open)
+    assert counters and counters[0].count <= len(header.encode()) + 2 * reader.LINE_BOUND, counters[0].count
+    path = write_sequence(tmp_path / "latin")
+    with open(path, "rb") as handle:
+        content = handle.read()
+    with open(path, "wb") as handle:
+        handle.write(content.replace(b"# Run Title", b"# R\xfcn Title", 1))
+    assert isinstance(_refused(reader, path, places, "UTF-8").__cause__, UnicodeDecodeError)
+    _refused(reader, tmp_path / "REFL_86460_combined.dat\n", places, "name")
+
+
+@pytest.mark.timeout(60)
+def test_v3_paths_the_system_cannot_take_and_a_pipe(tmp_path, reader, places):
+    """T9 (v3; B9): a path with a NUL character, with a lone surrogate, given as bytes: K2's error. A named pipe given
+    as the file: shown first to be a pipe, then refused promptly (this test's own limit is the clock a read would
+    stop) and nothing is read from it."""
+    import stat
+
+    base = str(tmp_path / "REFL_86460_combined.dat")
+    for path in (base.replace("REFL", "RE\x00FL"), base.replace("REFL", "REFL\ud800").replace("REFL\ud800_", "REFL_"),
+                 os.fsencode(base)):
+        _refused(reader, path, places, "")
+    pipe = tmp_path / "piped" / "REFL_86460_combined.dat"
+    pipe.parent.mkdir()
+    os.mkfifo(str(pipe))
+    assert stat.S_ISFIFO(os.stat(str(pipe)).st_mode)
+    _refused(reader, pipe, places, "not a regular file")
+
+
+@pytest.mark.timeout(60)
+def test_v3_the_header_directory_is_not_looked_in_and_the_time(tmp_path, reader, places):
+    """T5 (v3; B4, B6): the header's direct-beam directory names another, empty directory, both direct-beam files in
+    the caller's directory: both are noted as found. T8 (v3; B7): the file's time of access set apart from its time of
+    modification: the note gives the time of modification; a time of modification that no date holds: the note says so
+    and gives the seconds (where the filesystem takes such a time)."""
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    path = write_sequence(tmp_path / "beams-elsewhere", settings={"_DBpath_override": str(empty)})
+    opened = reader.open_reduced_file(path, *places)
+    assert sorted(note.about for note in opened.notes if note.kind == "a direct-beam file found") == \
+        ["DB_made_up_1.txt", "DB_made_up_2.txt"], opened.notes
+    os.utime(path, (1700000000.0, 946684800.0))
+    writer = [note for note in reader.open_reduced_file(path, *places).notes if note.kind == "the writer not stated"]
+    assert "2000-01-01 00:00:00" in writer[0].sentence, writer[0].sentence
+    try:
+        os.utime(path, (1700000000.0, 1e20))
+    except (OverflowError, OSError, ValueError):
+        pytest.skip("the filesystem takes no such time: this value is not run")
+    writer = [note for note in reader.open_reduced_file(path, *places).notes if note.kind == "the writer not stated"]
+    assert "no date" in writer[0].sentence and "seconds" in writer[0].sentence, writer[0].sentence
+
+
+@pytest.mark.timeout(60)
+def test_v3_the_leg_goes_on_with_its_copies(tmp_path):
+    """T13 (v3; B11): a made-up row whose two copies are both the recorded ones goes on past the check (it then opens
+    its stored file); a row whose second copy is not the recorded one: "cannot"."""
+    import hashlib
+    import json
+
+    from gate import file_truth, rows
+    from quicknxs.liqref.adapter import LiqrefError
+
+    cache, mount, scratch = tmp_path / "cache", tmp_path / "REF_L", tmp_path / "scratch"
+    beams = cache / "direct-beam" / EXPERIMENT
+    for directory in (beams, mount, scratch):
+        directory.mkdir(parents=True)
+    contents = {"DB_made_up_1.txt": b"made up one\n", "DB_made_up_2.txt": b"made up two\n"}
+    for name, content in contents.items():
+        (beams / name).write_bytes(content)
+    recipe = {"ipts": EXPERIMENT, "runs": RUNS, "repairs": [], "config": {},
+              "source_header": "/made/up/REF_L/%s/shared/REFL_%s_combined.dat" % (EXPERIMENT, SEQUENCE),
+              "direct_beam": [{"name": name, "sha1": hashlib.sha1(content).hexdigest()}
+                              for name, content in contents.items()]}
+    path = tmp_path / "recipe.json"
+    path.write_text(json.dumps(recipe))
+    row = rows.Row(8, str(path), str(cache), str(mount), str(scratch))
+    with pytest.raises(LiqrefError) as raised:
+        file_truth.reduce_row(row)
+    assert "could not be read" in str(raised.value), str(raised.value)
+    (beams / "DB_made_up_2.txt").write_bytes(b"made up, changed\n")
+    outcome, detail = file_truth.reduce_row(row)
+    assert outcome == "cannot" and detail.startswith("manifest row 8:"), (outcome, detail)
