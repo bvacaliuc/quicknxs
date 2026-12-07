@@ -3,7 +3,9 @@
 copies, gives the row's recipe and, reduced through K2's adapter, the reference's numbers.
 
 For every row of the manifest: the stored file the row's recipe names as its source (``source_header``, a path under
-the facility's mount) is read under the gate's mount for the instrument (the part of the path after ``/REF_L/``,
+the facility's mount), its direct-beam copies in the seat's cache first held to the recipe's hashes (a copy missing or
+not the recorded one: the row cannot run, as K1's and K2's legs say), is read under the gate's mount for the
+instrument (the part of the path after ``/REF_L/``,
 joined to the row's mount). The opened recipe is held to the row's recipe: its runs; the lists it completed, against
 the completions the recipe records (``repairs``, "<setting> <before>-><after>"), none where it records none; and its
 settings, against the recipe's but for the seven the adapter sets and for REFERENCE_OWN, which the reference's own
@@ -58,6 +60,10 @@ def reduce_row(row):
         reference = json.load(handle)
     label = "manifest row %d" % row.number
     beams = os.path.join(row.cache, "direct-beam", reference["ipts"])
+    for beam in reference["direct_beam"]:
+        copy = os.path.join(beams, beam["name"])
+        if not os.path.isfile(copy) or truth._sha1(copy) != beam["sha1"]:
+            return "cannot", "%s: a direct-beam copy in the cache is missing or not the recorded one" % label
     path = stored_file(reference.get("source_header") or "", row.mount)
     if path is None:
         return "cannot", "%s: the recipe names no stored file under the instrument's directory" % label

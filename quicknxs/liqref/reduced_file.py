@@ -3,7 +3,8 @@
 ``open_reduced_file(path, raw_directory, direct_beam_directory, experiment=None)`` takes the path of a combined file,
 ``REFL_<sequence>_combined<suffix>.dat``, and returns an ``Opened``: K2's ``Recipe``, the sequence, the suffix and the
 notes. Importing this module imports neither Qt, nor ``quicknxs.config``, nor Mantid, nor the library, nor pyplot,
-and creates no file (tests/liqref_reduced_file_test.py, T2). The function reads the file it is given and lists that
+and creates no file in the user's home or the working directory (tests/liqref_reduced_file_test.py, T2; the
+interpreter's own bytecode cache is not counted). The function reads the file it is given and lists that
 file's directory; it opens no direct-beam file and lists no other directory (T7, T10, which count those calls); that
 it opens no other file and writes nothing is read in the code, not run.
 
@@ -50,7 +51,7 @@ from quicknxs.liqref.adapter import OWNED, LiqrefError, Recipe
 
 LINE_BOUND = 1 << 20  # bytes: a header line longer than this is refused
 CONFIG = "# Config: "
-_NAME = re.compile(r"REFL_(\d+)_combined(.*)\.dat\Z", re.DOTALL)
+_NAME = re.compile(r"REFL_([0-9]+)_combined(.*)\.dat\Z", re.DOTALL)  # [0-9]: no other script's digits
 COMPLETED = ("tof_min", "tof_max", "ThetaShift", "ScaleFactor", "useBS")
 DIRECTORIES = ("_NEXUSpathRB_override", "_DBpath_override", "_Spath_override", "_BINpath_override")
 KINDS = ("runs from the per-angle files", "runs from the header", "runs that differ from the header",
@@ -104,6 +105,9 @@ def _header(path):
         config = json.loads(config_line[len(CONFIG):])
     except ValueError:
         raise LiqrefError("the header's '# Config:' line does not hold JSON") from None
+    except RecursionError:
+        raise LiqrefError("the header's '# Config:' line does not hold a JSON object the reader can take: it is "
+                          "nested deeper than the parser goes") from None
     if not isinstance(config, dict):
         raise LiqrefError("the header's '# Config:' line holds JSON that is not a JSON object")
     if not data:
@@ -116,7 +120,8 @@ def _runs(directory, sequence, suffix, config, notes):
         names = os.listdir(directory or ".")
     except OSError as error:
         raise LiqrefError("the file's directory could not be listed (%s)" % type(error).__name__) from error
-    per_angle = re.compile(r"REFL_%s_(\d+)_(\d+)%s\.dat\Z" % (re.escape(sequence), re.escape(suffix)), re.DOTALL)
+    per_angle = re.compile(r"REFL_%s_([0-9]+)_([0-9]+)%s\.dat\Z" % (re.escape(sequence), re.escape(suffix)),
+                           re.DOTALL)
     found = collections.defaultdict(list)
     for name in names:
         match = per_angle.match(name)
@@ -191,10 +196,10 @@ def open_reduced_file(path, raw_directory, direct_beam_directory, experiment=Non
     if present:
         notes.append(Note("settings left to the adapter", ", ".join(present),
                           "the header's %s are left out: the adapter sets them on every call" % ", ".join(present)))
-    held = [key for key in DIRECTORIES if config.get(key)]
-    if held:
-        notes.append(Note("the header's directories not used", ", ".join(held),
-                          "the header's %s are not used: the directories are the caller's" % ", ".join(held)))
+    for key in DIRECTORIES:
+        if config.get(key):
+            notes.append(Note("the header's directories not used", key,
+                              "the header's %s is not used: the directories are the caller's" % key))
     experiment = experiment or config.get("experiment_id")
     if not experiment or not isinstance(experiment, str):
         raise LiqrefError("no experiment: the caller gives none and the header's experiment_id is empty")
