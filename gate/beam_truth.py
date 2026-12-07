@@ -29,7 +29,12 @@ def reduce_row(row):
     cache = os.path.join(row.cache, "direct-beam", reference["ipts"])
     beams, problems = [], []
     for entry in reference["direct_beam"]:
-        answer = direct_beam.tell(direct_beam.Record(entry["name"], sha1=entry["sha1"]), cache)
+        try:
+            answer = direct_beam.tell(direct_beam.Record(entry["name"], sha1=entry["sha1"]), cache)
+        except direct_beam.LiqrefError as error:
+            # the error's type only: its text may name a file (B10, v3)
+            return "not as recorded", "%s: a direct beam could not be read (%s)" % (
+                label, type(error.__cause__ or error).__name__)
         if answer.case != "verified":
             problems.append("a direct beam's case is not verified")
             continue

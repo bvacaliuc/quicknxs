@@ -20,9 +20,12 @@ closed ``CASES``; a file lacking ``db_pixel`` or ``tthd`` stops, as the reductio
 "verified" and "not verified" go on by themselves; "changed" goes on only as "used though changed", when the caller
 says so.
 
-B7. ``compare_pixel(beam, computed, computed_error, choice=None)``: they disagree when they differ by more than FACTOR
-times the larger of the two errors, and, when the file carries no error, by at least FLOOR pixels. Both numbers are
-proposed, not confirmed (RULE_STATUS). Where nobody answers, the file's value is used and the choice is recorded.
+B7. ``compare_pixel(beam, computed, computed_error, choice=None)``, with the difference ``d`` taken without its sign:
+when the file carries an error, they disagree when ``d`` is more than FACTOR times the larger of the two errors; when
+it carries none, when ``d`` is more than FACTOR times the computed error and at least FLOOR pixels. Two numbers closer
+than TOLERANCE are the same number. FACTOR, FLOOR and TOLERANCE are proposed, not confirmed (RULE_STATUS). A pixel or
+an error that is not finite, or an error below zero, is refused. Where nobody answers, the file's value is used and the
+choice is recorded. A file whose direct pixel or detector angle is not finite lacks it (case (5)).
 
 B8. ``stage(beams, directory)`` writes each object's content, as it was read, under its name into the directory given,
 and nowhere else; one name with two contents is refused, and so is a file already there.
@@ -41,7 +44,8 @@ from quicknxs.liqref.adapter import LiqrefError
 FACTOR = 3
 FLOOR = 1.0
 TOLERANCE = 1e-9  # pixels: two numbers closer than this are the same number (B7, v2)
-RULE_STATUS = "proposed, not confirmed by the scientists (the reference's 02, section 5; 03, S15)"
+RULE_STATUS = ("FACTOR, FLOOR and TOLERANCE are proposed, not confirmed by the scientists (the reference's 02, "
+               "section 5; 03, S15)")
 NUMBERS = ("db_pixel", "db_pixel_err", "tthd", "tthd_err")
 CASES = ("verified", "not verified", "changed", "gone", "lacks the direct pixel or the detector angle",
          "used though changed")
@@ -129,7 +133,11 @@ def _parse(path, content, status):
         text = content.decode("utf-8")
     except UnicodeDecodeError as error:
         raise LiqrefError("the direct-beam file %s is not UTF-8 text" % name) from error
-    lines = text.splitlines(keepends=True)
+    text = text.replace("\r\n", "\n")
+    if any(character in text for character in "\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"):
+        raise LiqrefError("the direct-beam file %s holds line ends other than a line feed (with or without a carriage "
+                          "return before it)" % name)
+    lines = [line + "\n" for line in text.split("\n")]
     header, index = {}, 0
     while index < len(lines) and lines[index].strip().startswith("#"):
         entry = lines[index].strip().lstrip("#").strip()
@@ -200,23 +208,27 @@ def tell(record, directory, use_changed=False):
         return Answer("gone", False, said, None, {"name": record.name, "db_runs": record.db_runs})
     content, status = _bytes_of(path)
     digest = hashlib.sha1(content).hexdigest()
-    if record.sha1 is not None and digest != record.sha1:
+    changed = record.sha1 is not None and digest != record.sha1
+    if changed:
         details = {"name": record.name, "path": path, "file_sha1": digest, "recorded_sha1": record.sha1,
                    "file_mtime": status.st_mtime, "recorded_mtime": record.mtime}
         said = "%s at %s has changed: its hash is %s, the recorded one %s; the file's time is %s%s" % (
             record.name, path, digest, record.sha1, status.st_mtime,
             "" if record.mtime is None else ", the recorded time %s" % record.mtime)
-        if use_changed:
-            return Answer("used though changed", True, said + "; used all the same, as the caller answered",
-                          _parse(path, content, status), details)
-        return Answer("changed", False, said, None, details)
+        if not use_changed:
+            return Answer("changed", False, said, None, details)
+    # a changed copy the caller says to use is read like any file first: case (5) holds on every path (B5, v3)
     beam = _parse(path, content, status)
-    lacking = [key for key in ("db_pixel", "tthd") if getattr(beam, key) is None]
+    lacking = [key for key in ("db_pixel", "tthd") if getattr(beam, key) is None or
+               not math.isfinite(getattr(beam, key))]
     if lacking:
         return Answer("lacks the direct pixel or the detector angle", False,
                       "%s lacks %s: the reduction reads the direct pixel and the detector angle of every direct "
                       "beam, whatever its method" % (record.name, " and ".join(lacking)), beam,
                       {"name": record.name, "lacking": lacking})
+    if changed:
+        return Answer("used though changed", True, said + "; used all the same, as the caller answered", beam,
+                      details)
     if record.sha1 is None:
         return Answer("not verified", True, "direct beam not verified: %s carries no recorded hash" % record.name,
                       beam, {"name": record.name})
@@ -239,6 +251,7 @@ def compare_pixel(beam, computed, computed_error, choice=None):
         return None
     if beam.db_pixel is None:
         raise LiqrefError("the file holds no direct pixel to compare a computed one with")
+    _finite(beam.db_pixel, "file's direct pixel")
     computed = _finite(computed, "computed direct pixel")
     computed_error = _finite(0.0 if computed_error is None else computed_error, "computed pixel's error", False)
     file_error = None if beam.db_pixel_err is None else _finite(beam.db_pixel_err, "file's pixel error", False)
