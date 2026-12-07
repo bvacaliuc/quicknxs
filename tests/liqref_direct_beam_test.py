@@ -212,7 +212,7 @@ def test_the_cases_that_stop(tmp_path, beam):
 def test_a_direct_pixel_that_disagrees(tmp_path, beam):
     """T6 (B7): the rule (FACTOR times the larger of the two errors; FLOOR pixels when the file has no error), both
     marked proposed; below, at and above it, with the file's error larger and with the computed one larger; the file
-    without an error, below, at and above one pixel; nothing handed in (nothing compared); where nobody answers the
+    without an error, below, at ("at least one pixel": disagrees) and above one pixel; nothing handed in (nothing compared); where nobody answers the
     file's value is used and the choice recorded with both values and the one not taken; a named choice recorded."""
     assert beam.FACTOR == 3 and beam.FLOOR == 1.0 and "proposed" in beam.RULE_STATUS
     read = beam.read_direct_beam(write_beam(tmp_path / "a" / "DB_made_up_1.txt"))  # 142.25 +- 0.5
@@ -224,7 +224,7 @@ def test_a_direct_pixel_that_disagrees(tmp_path, beam):
         assert answer.file == (142.25, 0.5) and answer.computed == (computed, error)
     plain = beam.read_direct_beam(write_beam(tmp_path / "b" / "DB_made_up_1.txt",
                                              header={k: v for k, v in HEADER.items() if k != "db_pixel_err"}))
-    for computed, disagree in ((143.0, False), (143.25, False), (143.5, True)):
+    for computed, disagree in ((143.0, False), (143.25, True), (143.5, True)):
         assert beam.compare_pixel(plain, computed, 0.0).disagree is disagree, computed
     assert beam.compare_pixel(read, None, None) is None
     named = beam.compare_pixel(read, 150.0, 0.1, choice="the computed one")
