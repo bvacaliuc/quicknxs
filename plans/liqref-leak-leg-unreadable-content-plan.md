@@ -2,7 +2,7 @@
 
 **Campaign:** `liqref` · **Leaf:** `liqref-leak-leg-unreadable-content` (K21, split from K1 by the maintainer; refs `triage/liqref-leak-leg-unreadable-content`, `feature/liqref-leak-leg-unreadable-content`, `qa/liqref-leak-leg-unreadable-content`) ·
 **Seed:** `liqref-engine-environment` (K1) at `3a14159`: the three items of its fourth rejection (`todo.md` at `79e556a` on K1's branch), taken out of K1's scope by the maintainer on 2026-12-06 ·
-**Status:** dispatched 2026-12-06 as v1, attempt 1 of 3; narrowed on 2026-12-07, before it was taken up, to the three items the maintainer's decision names ·
+**Status:** dispatched 2026-12-06 as v1, attempt 1 of 3; narrowed on 2026-12-07 to the three items the maintainer's decision names. **This text is the work order.** The first text, at `e88dcb9`, asked four advisories beside the three items and is superseded: what it asked beyond the three is out of scope (the declared scope, D-2) ·
 **Base:** K1's branch at `3a14159`: the feature branch is cut from that commit. It takes K1's passing tip by one regular merge, and its `qa/` tag is not pushed before that merge. The base is `feature/liqref` once K1 is merged ·
 **PR:** draft; stacked on K1's request; only the human merges ·
 **Requirement:** R14, as far as the guard for the private reference goes · **Review domains:** test (block), security (block, on the private reference only), design (advise) ·
@@ -165,7 +165,7 @@ inferred (B3). From K1's tests on a loaded node: no elapsed time is asserted (ac
   K1's fourth review (a tracked file replaced by a FIFO; a repository inside the working tree; a refusal's
   chain; git's own failures in a refusal's text). They were not in what was put to the maintainer, whose
   decision names the three items, and the backlog's row says the same. They are out again (the declared
-  scope, D-2) and stay on the list of limits. Still v1, attempt 1 of 3: nothing was taken up or gated. Type
+  scope, D-2) and stay on the list of limits. Still v1, attempt 1 of 3: nothing was gated. The triage ref was moved to the narrowed text before the Developer's entry of pickup; that entry names the first text, so the header now says which one counts. Type
   domains: added content: tracked and changed, untracked; the way it cannot be read: a directory that cannot
   be searched, one that cannot be listed, at the file's own level or above it; a path git reports as deleted:
   not there, or refused; a token: in the file's name, in a directory's name.
