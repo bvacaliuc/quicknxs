@@ -1,8 +1,8 @@
 # Plan: `liqref-direct-beam-file` — a direct beam is an object read from a spectrum file, it knows where it came from, and each way it can fail is noticed
 
-**Campaign:** `liqref` · **Leaf:** `liqref-direct-beam-file` (K5; refs `triage/liqref-direct-beam-file`, `feature/liqref-direct-beam-file`, `qa/liqref-direct-beam-file`) ·
-**Status:** dispatched 2026-12-07 as v1, attempt 1 of 3. Written against K2's branch at `6e5ca80` and sealed to the tip K2 passed with, `76c8af1`: every file this text cites is the same at both ·
-**Base:** K2's branch at its passing tip `76c8af1`, which holds K1's passing tip `c4b04b3`: the feature branch is cut from that commit. This work item needs K2's adapter and K1's gate. The base is `feature/liqref` once K1 and K2 are merged ·
+**Campaign:** `liqref` · **Leaf:** `liqref-direct-beam-file` (K5; refs `triage/liqref-direct-beam-file-v2`, `feature/liqref-direct-beam-file`, `qa/liqref-direct-beam-file`) ·
+**Status:** v2 dispatched 2026-12-07, attempt 2 of 3. v1 was built at `e05560e`: the gate passed, the leg, the staging and the reading of a well formed file hold, and the review gate rejected it on four behaviours of the module and eight values that no test takes (`todo.md` at `7397fe9`). v1 was dispatched 2026-12-07, attempt 1 of 3. Written against K2's branch at `6e5ca80` and sealed to the tip K2 passed with, `76c8af1`: every file this text cites is the same at both ·
+**Base:** K2's branch at its passing tip `76c8af1`, which holds K1's passing tip `c4b04b3`: the feature branch is cut from that commit; v2 continues it from `7397fe9`, the review's commit. This work item needs K2's adapter and K1's gate. The base is `feature/liqref` once K1 and K2 are merged ·
 **PR:** draft; stacked on K2's request; only the human merges ·
 **Requirement:** R5, its half without a window (the panel and the dialog are K18; making a direct beam from runs is K14; writing the origin into a reduced file is K6) · **Review domains:** design (block), numerical (block), test (advise) ·
 **Gate:** `pixi run gate` from the repository root.
@@ -40,6 +40,18 @@ name in one directory. Several files of one name with different contents exist; 
 under its name; which content a reduction used is known only by the name (the reference's `02`, section 3).
 K2's adapter passes the library one directory and checks nothing in it.
 
+### What v2 asks
+
+v1's build reads a well formed file exactly as the library does, stages what it read, and its leg passes on
+every row. The review found four places where the module does something else than this plan says, and eight
+values that no test takes (`todo.md` at `7397fe9`). v2 asks for both, and makes four sentences of this plan
+exact where they left room ("Behaviours made exact in v2", after section 3). For the tests the rule is the
+one K21's and K4's reviews taught: **a test is built so that the right outcome and the wrong one differ.**
+
+One of the four is this plan's own doing. B7 took the reference's sentence for when two direct pixels disagree
+as it stood, and it can be read two ways for a file without an error; the build could not be held to either.
+v2 says which reading it is, and that it is this plan's reading of a rule the scientists have not confirmed.
+
 ## 2. Verified facts (2026-12-06; K2's branch at `6e5ca80`, the same at its passing tip `76c8af1` in every file cited; the library's copy at `bb0b41e`)
 
 | # | Fact | Where |
@@ -74,6 +86,38 @@ it comes about are listed.
 | B8 | **What is reduced is what was read.** A function writes the content of each object, as it was read, under the object's name into a directory the caller gives, and the recipe's direct-beam directory is that directory (V5). Two objects of one name with different hashes are refused: the library takes a direct beam by its name. Reading, telling the cases apart and staging write into that directory and nowhere else | one object; several of different names; two of one name and one hash (written once); two of one name and two hashes (refused); a directory that holds a file of that name already (refused: nothing is overwritten) |
 | B9 | **A sequence's direct beams together.** For the names of a sequence, one for each run, a function answers with each run's case and names the runs whose direct beam stops. It does not reduce anything | every run verified; one run of several stopped; a name used by several runs (read once) |
 | B10 | **The gate gets a leg,** `ground-truth-staged-beams`, ordered 28: after K2's leg and before the leak leg. A file under `gate/legs/` and its row reduction in `gate/beam_truth.py`, inside K1's rows machinery, as K2's leg is. For every row of the manifest: each direct-beam file the row's recipe names is read from the copies the seat's cache verified, with the recipe's hash as its record: the case is "verified" for each; the object's direct pixel, detector angle and source runs are the ones the recipe records; the objects are staged into the row's scratch directory; and the reduction through K2's adapter with that directory is held to the recipe's hashes by K1's comparison, written as K2's leg writes. A failure names the manifest row and which of these did not hold, and never an experiment, a run, a file's name or a value | — |
+
+### Behaviours made exact in v2
+
+| Row | What it says now |
+|---|---|
+| B5, B10 | **The hash comes first.** When a record holds a hash, the bytes read are hashed and compared before anything of them is parsed. A difference is the case "changed", whatever the bytes hold: a copy that no longer parses is "changed", with both hashes and both times, and not the parser's error. The leg's text for such a row is the case's and holds no file's name and no value |
+| D-6 | **One error type, everywhere.** Every refusal of every function of the module is K2's `LiqrefError`, with the system's or the parser's error as its cause: in reading, in telling apart, in staging, in comparing pixels |
+| B5 | **A record's name is a name.** A name with a directory in it, relative or absolute, is refused, and nothing is looked at for it. A record with only a name is looked for in the one directory given; when it is not there the case is "gone", and no other directory is looked into |
+| B7 | **The rule, exactly.** With the difference `d` between the two pixels, taken without its sign: when the file carries an error, they disagree when `d` is more than three times the larger of the two errors; when the file carries none, they disagree when `d` is more than three times the computed pixel's error **and** at least one pixel. Two numbers closer than a billionth of a pixel are the same number, a third named value of the module: "at three times the error" agrees and "at one pixel" disagrees, also for values that binary numbers do not hold exactly. A pixel or an error that is not a finite number, or an error below zero, is refused. This is this plan's reading of the reference's sentence, which fits two; like the two numbers it is proposed, not confirmed |
+
+### Values added in v2 (each belongs to the row named, and is taken by the test named)
+
+| Row | Value added | Test | The build that must go red |
+|---|---|---|---|
+| B5, B10 | a record with a hash, and a copy changed so that it no longer parses (a letter in a row; a fourth column): "changed", with both hashes; the leg's text for a made-up row of that kind | T5; T9 (new, with made-up rows) | the bytes parsed before they are hashed (this branch at `e05560e`) |
+| D-6, B2 | a byte that is not UTF-8 in a header; a row that holds text; rows of different lengths; two columns: each refused with K2's error and its cause | T2 | each let through as the system's or the parser's own error |
+| D-6, B5 | a NUL character in a record's name: K2's error | T4 | the system's error let through |
+| D-6, B8 | staging into a directory that cannot be written; into one that does not exist (refused: no directory is made) | T7 | the system's error let through; the missing directory made |
+| D-6, B7 | a file without a direct pixel handed to the comparison: K2's error | T6 | the interpreter's own error let through |
+| B5 | a record named `../x`, `a/b`, and by an absolute path: refused, and nothing outside the directory is looked at (the calls are counted) | T4 | the name joined onto the directory as it is |
+| B5 | a record with only a name whose file is gone, with a file of that name in a directory beside the one given: "gone"; the calls are counted in this case too | T4, T5 | another directory searched for the name |
+| B2 | the file is read once, by any way of opening: counted in a child process by the interpreter's own audit of `open` | T2 | a second read through `io.open`, `pathlib` or numpy |
+| B2 | a header without the two errors: both are absent, each asserted | T2 | an absent error read as zero |
+| B3 | the time of modification is the file's: its time is set to a made-up past time first | T2 or T3 | the time of the last status change, or the clock |
+| B5, B6 | each stop holds what the table says it shows, each field asserted by its value, with a recorded time that is not the file's | T5 | a field left out; the file's time shown as the recorded one; the recorded hash left out |
+| B7 | "at" values that binary numbers do not hold exactly: a file's 142.25 with error 0.30 against a computed 143.15 with error 0.10 (agree); a file's 127.01 without an error against a computed 128.01 with error 0 (disagree) | T6 | the bounds compared as binary numbers give them |
+| B7 | a file with error 0.1, a computed error 0.1, a difference of 0.5: disagree (the floor is for files without an error) | T6 | the floor applied to every file |
+| B7 | a file without an error: a computed error 0.5 and a difference of 1.2 (agree: not more than three times the error); a computed error 0.1 and a difference of 0.5 (agree: below one pixel); a computed error 0.1 and a difference of 1.0 (disagree) | T6 | the floor alone; three times the error alone |
+| B7 | an error that is not a finite number; an error below zero: refused | T6 | such an error used as it is |
+| B8 | a file of that name already in the staging directory, holding other bytes: refused, and its bytes are as they were | T7 | the file written over and then refused |
+| B8 | the sequence "read, tell apart, stage, reduce" includes telling apart: the directory lists as it did before | T7 | a file written beside the one that is told apart |
+| B9 | runs and names of different lengths: refused; a name shared by several runs that stops: every one of its runs is named | T8 | the longer list cut short without a word; the first run only named |
 
 ## 4. Files to change
 
@@ -159,6 +203,9 @@ For every value named in section 3, the guard is broken for that value alone and
    is checked by the command that would falsify it, with the observation, or marked as inferred.
 7. The pull request names the half of the table's fifth row that is not met, and why (D-3).
 8. The branch holds K2's passing tip, and with it K1's.
+9. **(v2)** The builds named in the last column of "Values added in v2", and the review's twelve (`todo.md` at
+   `7397fe9`), each leave the suite red; the commit body says which test. No `todo.md` is in the tree at the
+   tag. What v2 changes is in the four declared files.
 
 ## 9. Learnings relied on
 
@@ -215,3 +262,41 @@ cannot be read by its mode and by its directory).
   machinery, in the two truth modules, in the runner or in K2's own files. (This line and the heading of
   section 2 were corrected on 2026-12-07, A-53: the sealing of A-51 had meant to change them and did not. No
   clause changed.)
+
+### v2 — 2026-12-07, dispatched, attempt 2 of 3: rejected at the review gate on four behaviours of the module and eight values no test takes
+
+**The rejection** (`todo.md` at `7397fe9`; the gated commit `e05560e`; the gate passed, the new leg 45
+identical; 118 mutations, all red):
+
+1. B5 (3), B10: the hash is compared after the file is parsed, so a copy changed in its rows raises the
+   parser's error instead of answering "changed", and that error's text reaches the leg's failure.
+2. D-6: five inputs leave the module as other errors than the one type.
+3. B5: a record's name with a directory in it is looked for outside the directory given.
+4. B7: the two boundaries are compared as binary numbers give them, and answer the wrong way for values
+   written to two decimals.
+5. to 12. Eight values that no test takes: the file read once (T2); an absent second error (T2); the time of
+   modification (B3); another directory searched when a name is gone (T4, T5); what each stop shows (T5); the
+   floor for files without an error only (T6); telling apart inside T7's sequence; a file already in the
+   staging directory with other bytes (T7).
+
+**What changes in this text.** "What v2 asks"; "Behaviours made exact in v2", four rows; "Values added in v2",
+eighteen rows: the review's twelve and six from its advisories (two columns; the comparison without a direct
+pixel; errors that are not finite or below zero; a staging directory that does not exist; lists of different
+lengths; every stopping run named); acceptance 9. The rule for two pixels is now exact for a file without an
+error, as this plan's reading; it stays proposed, with the two numbers. The declared scope names the same
+four files.
+
+**Type domains** (what each changed path acts on):
+
+- the bytes of a direct-beam file: well formed; a header that is not UTF-8; a row with text; rows of
+  different lengths; two, three, four columns; changed since they were recorded and still parsing, changed
+  and no longer parsing;
+- a record: with a path, with only a name; with a hash, without one; a name that is its own base name, one
+  with a directory in it (relative, absolute), one the system cannot take;
+- where a file of a name is: in the directory given, gone, in a directory beside it;
+- two pixels: the file with an error, without one; the computed error zero, small, large; the difference
+  below, at and above each bound, in values binary numbers hold exactly and in values they do not; an error
+  that is not finite, or below zero; a file without a pixel;
+- a staging directory: there and writable, not writable, not there; empty, holding a file of the name with
+  the same bytes, with other bytes;
+- runs and names: of one length, of different lengths; a name used by one run, by several.
