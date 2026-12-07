@@ -496,3 +496,157 @@ def test_the_leg_says_changed_for_a_copy_that_no_longer_parses(tmp_path):
     path.write_text(json.dumps(recipe))
     outcome, detail = beam_truth.reduce_row(rows.Row(4, str(path), str(cache), str(mount), str(scratch)))
     assert outcome == "not as recorded" and detail == "manifest row 4: a direct beam's case is not verified", detail
+
+
+# ------------------------------------------------------------------------------------------------ v3
+TELL_AUDIT = r"""
+import os, sys
+directory, name, sha1, use = sys.argv[1], sys.argv[2], sys.argv[3] or None, sys.argv[4] == "use"
+seen = []
+sys.addaudithook(lambda event, args: seen.append(os.fspath(args[0])) if event == "open" and args and
+                 isinstance(args[0], (str, bytes, os.PathLike)) else None)
+from quicknxs.liqref import direct_beam
+answer = direct_beam.tell(direct_beam.Record(name, sha1=sha1), directory, use_changed=use)
+path = os.path.join(directory, name)
+print(answer.case, "|", sum(1 for p in seen if os.path.abspath(str(p)) == os.path.abspath(path)))
+"""
+
+
+def _changed_copy(tmp_path, case, header=HEADER, extra=b""):
+    path = write_beam(tmp_path / case / "DB_made_up_1.txt", header=header)
+    if extra:
+        with open(path, "ab") as handle:
+            handle.write(extra)
+    os.utime(path, (1700000000.0, 946684800.0))
+    return path
+
+
+@pytest.mark.timeout(60)
+def test_v3_case_five_on_every_path(tmp_path, beam):
+    """T5 (v3; B5 (5), B6, B7): a recorded hash, a changed copy that lacks the direct pixel (then the detector angle),
+    and the caller's word to use it: case (5), it does not go on. A changed copy that no longer parses, used: K2's
+    error. A direct pixel written `nan`, `inf`, a detector angle `nan`: case (5). What "changed" and "used though
+    changed" show, each field by its value in the text and the details, with a recorded time not the file's."""
+    for lacking in ("db_pixel", "tthd"):
+        path = _changed_copy(tmp_path, "lacks-" + lacking, {k: v for k, v in HEADER.items() if k != lacking})
+        answer = beam.tell(beam.Record("DB_made_up_1.txt", sha1="0" * 40), os.path.dirname(path), use_changed=True)
+        assert answer.case == "lacks the direct pixel or the detector angle" and not answer.goes_on, answer
+    path = _changed_copy(tmp_path, "unparsed", extra=b"1.0\tx\t2.0\n")
+    _refused(lambda: beam.tell(beam.Record("DB_made_up_1.txt", sha1="0" * 40), os.path.dirname(path),
+                               use_changed=True), "")
+    for key, value in (("db_pixel", "nan"), ("db_pixel", "inf"), ("tthd", "nan")):
+        path = write_beam(tmp_path / ("%s-%s" % (key, value)) / "DB_made_up_1.txt", header=dict(HEADER, **{key: value}))
+        answer = beam.tell(beam.Record("DB_made_up_1.txt"), os.path.dirname(path))
+        assert answer.case == "lacks the direct pixel or the detector angle", (key, value, answer)
+    path = _changed_copy(tmp_path, "shown")
+    digest = _sha1(path)
+    for use in (False, True):
+        answer = beam.tell(beam.Record("DB_made_up_1.txt", sha1="0" * 40, mtime=1500000000.0),
+                           os.path.dirname(path), use_changed=use)
+        assert answer.case == ("used though changed" if use else "changed"), answer
+        assert answer.details["file_sha1"] == digest and answer.details["recorded_sha1"] == "0" * 40
+        assert answer.details["file_mtime"] == 946684800.0 and answer.details["recorded_mtime"] == 1500000000.0
+        for shown in (digest, "0" * 40, "946684800.0", "1500000000.0"):
+            assert shown in answer.said, (use, shown, answer.said)
+
+
+@pytest.mark.timeout(60)
+def test_v3_the_file_pixel_and_errors_and_the_tolerance(tmp_path, beam):
+    """T6 (v3; B7): a file's pixel that is not finite: refused; the file's error `nan`, `inf`, `-0.1`: refused; a file
+    at 120.02 without an error against a computed 121.04 with error 0.34: they agree (1.02 is three times 0.34, the
+    tolerance holding it)."""
+    for key, value in (("db_pixel", "nan"), ("db_pixel_err", "nan"), ("db_pixel_err", "inf"),
+                       ("db_pixel_err", "-0.1")):
+        read = beam.read_direct_beam(write_beam(tmp_path / ("%s-%s" % (key, value)) / "DB_made_up_1.txt",
+                                                header=dict(HEADER, **{key: value})))
+        _refused(lambda read=read: beam.compare_pixel(read, 143.0, 0.1), "")
+    plain = beam.read_direct_beam(write_beam(tmp_path / "plain" / "DB_made_up_1.txt",
+                                             header=dict({k: v for k, v in HEADER.items() if k != "db_pixel_err"},
+                                                         db_pixel="120.02")))
+    assert beam.compare_pixel(plain, 121.04, 0.34).disagree is False
+    assert "proposed" in beam.RULE_STATUS and "TOLERANCE" in beam.__doc__
+
+
+@pytest.mark.timeout(120)
+def test_v3_tell_reads_once_on_every_answer(tmp_path, beam):
+    """T4 (v3; B2): through `tell` the file is read once, by any way of opening, for each answer: verified, not
+    verified, changed, used though changed, lacking (an audit hook on `open` in a child process)."""
+    good = write_beam(tmp_path / "good" / "DB_made_up_1.txt")
+    lacks = write_beam(tmp_path / "lacks" / "DB_made_up_1.txt", header={k: v for k, v in HEADER.items()
+                                                                         if k != "tthd"})
+    for directory, sha1, use, case in ((os.path.dirname(good), _sha1(good), "", "verified"),
+                                       (os.path.dirname(good), "", "", "not"),
+                                       (os.path.dirname(good), "0" * 40, "", "changed"),
+                                       (os.path.dirname(good), "0" * 40, "use", "used"),
+                                       (os.path.dirname(lacks), "", "", "lacks")):
+        done = subprocess.run([sys.executable, "-c", TELL_AUDIT, directory, "DB_made_up_1.txt", sha1, use],
+                              capture_output=True, text=True, timeout=100)
+        assert done.returncode == 0, done.stderr[-500:]
+        answered, count = done.stdout.strip().split(" | ")
+        assert answered.startswith(case) and count == "1", (case, done.stdout)
+
+
+@pytest.mark.timeout(60)
+def test_v3_the_leg_prints_an_errors_type_only(tmp_path):
+    """T9 (v3; B10): made-up rows whose copy is in a directory that cannot be searched, and whose copy's directory is
+    a file: the leg's text gives the error's type and no file's name."""
+    import json
+
+    from gate import beam_truth, rows
+
+    if os.geteuid() == 0:
+        pytest.skip("permissions do not bind for the superuser: not run")
+    for case in ("no-search", "a-file"):
+        root = tmp_path / case
+        cache, mount, scratch = root / "cache", root / "REF_L", root / "scratch"
+        mount.mkdir(parents=True)
+        scratch.mkdir()
+        beams = cache / "direct-beam" / "IPTS-97581"
+        if case == "a-file":
+            beams.parent.mkdir(parents=True)
+            beams.write_text("made up\n")
+        else:
+            write_beam(beams / "DB_made_up_1.txt")
+        recipe = {"ipts": "IPTS-97581", "runs": [86471], "config": {},
+                  "direct_beam": [{"name": "DB_made_up_1.txt", "sha1": "0" * 40, "db_pixel": "142.25",
+                                   "tthd": "-0.75", "db_runs": RUNS_TEXT}]}
+        (root / "recipe.json").write_text(json.dumps(recipe))
+        row = rows.Row(5, str(root / "recipe.json"), str(cache), str(mount), str(scratch))
+        if case == "no-search":
+            os.chmod(str(beams), 0o600)
+        try:
+            outcome, detail = beam_truth.reduce_row(row)
+        finally:
+            if case == "no-search":
+                os.chmod(str(beams), 0o700)
+        assert detail.startswith("manifest row 5: a direct beam could not be read ("), (case, detail)
+        assert "DB_made_up" not in detail and "IPTS" not in detail and str(tmp_path) not in detail, detail
+
+
+@pytest.mark.timeout(60)
+def test_v3_line_ends_staging_and_the_access_time(tmp_path, beam):
+    """B2 (narrowed in v3): a file with line ends other than a line feed (with or without a carriage return before it)
+    is refused, saying so. T7 (v3; B8): staging leaves the directory above the one given as it was. T3 (v3; B3): the
+    fixture's time of access set apart from its time of modification: the origin's time is the modification's."""
+    for separator in ("\r", "\x0b", " "):
+        path = write_beam(tmp_path / ("ends-%d" % ord(separator)) / "DB_made_up_1.txt")
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        with open(path, "w", encoding="utf-8", newline="") as handle:
+            handle.write(text.replace("\n", separator, 2))
+        _refused(lambda path=path: beam.read_direct_beam(path), "line ends")
+    path = write_beam(tmp_path / "crlf" / "DB_made_up_1.txt")
+    with open(path, encoding="utf-8") as handle:
+        text = handle.read()
+    with open(path, "w", encoding="utf-8", newline="") as handle:
+        handle.write(text.replace("\n", "\r\n"))
+    assert beam.read_direct_beam(path).db_pixel == 142.25
+    source = write_beam(tmp_path / "source" / "DB_made_up_1.txt")
+    os.utime(source, (1700000000.0, 946684800.0))
+    read = beam.read_direct_beam(source)
+    assert read.origin.mtime == 946684800.0
+    holder = tmp_path / "holder"
+    (holder / "staged").mkdir(parents=True)
+    before = sorted(os.listdir(str(holder)))
+    beam.stage([read], str(holder / "staged"))
+    assert sorted(os.listdir(str(holder))) == before == ["staged"]
