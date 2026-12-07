@@ -1537,8 +1537,11 @@ def test_content_that_cannot_be_reached(tmp_path, isolated_git):
     directory two levels up cannot be searched, or whose directory cannot be listed (git's own notice); an untracked
     file that cannot be read by its own mode, that lies in a directory git cannot list (git's notice), or in one it
     cannot enter. A file really deleted and a directory really removed pass. A made-up run in the file's name and
-    another in its directory's name: the refusal's text, and the leg's, show neither. Permissions are taken away for
-    real and given back; for the superuser the test is not run."""
+    another in its directory's name: the refusal's text, and the leg's, show neither. (v2) The other ways git reports
+    a path deleted pass: a file taken out of the index and still on disk (read as untracked: a made-up run in it is a
+    finding), the same ignored (not read), a file that became a directory, a directory that became a file, a directory
+    that became a link to one outside (git adds the link: a made-up run in the file beyond it is no finding).
+    Permissions are taken away for real and given back; for the superuser the test is not run."""
     from gate import leak
 
     _no_superuser()
@@ -1580,6 +1583,40 @@ def test_content_that_cannot_be_reached(tmp_path, isolated_git):
         assert status == runner.FAIL and "cannot run" in text, text
         for token in LEAK_RUNS:
             assert token not in str(refused) and token not in text, (kind, token, str(refused), text)
+    # (v2) the other ways git reports a path deleted: each is a deletion, and what stands there now is read as an
+    # untracked path is (git lists it, or would not add it)
+    finding = "run = 'REF_L_%s.nxs.h5'\n" % LEAK_RUNS[0]
+    repo = _repo(tmp_path, "uncached")
+    _commit(repo, {"d/f.txt": line})
+    _git(repo, "rm", "-q", "--cached", "d/f.txt")
+    _git(repo, "commit", "-q", "-m", "made up: untracked")
+    (repo / "d" / "f.txt").write_text(finding)
+    assert [(f.place, f.kind) for f in leak.scan(str(repo), "base", tokens)] == [("d/f.txt:1", "run (raw file name)")]
+    repo = _repo(tmp_path, "uncached-ignored")
+    _commit(repo, {"d/f.txt": line})
+    _git(repo, "rm", "-q", "--cached", "d/f.txt")
+    _commit(repo, {".gitignore": "d/\n"})
+    (repo / "d" / "f.txt").write_text(finding)
+    assert leak.scan(str(repo), "base", tokens) == []
+    repo = _repo(tmp_path, "file-to-directory")
+    _commit(repo, {"d/f.txt": line})
+    os.remove(repo / "d" / "f.txt")
+    (repo / "d" / "f.txt").mkdir()
+    (repo / "d" / "f.txt" / "inner").write_text(line)
+    assert leak.scan(str(repo), "base", tokens) == []
+    repo = _repo(tmp_path, "directory-to-file")
+    _commit(repo, {"d/f.txt": line})
+    shutil.rmtree(repo / "d")
+    (repo / "d").write_text(line)
+    assert leak.scan(str(repo), "base", tokens) == []
+    repo = _repo(tmp_path, "directory-to-link")
+    _commit(repo, {"d/f.txt": line})
+    shutil.rmtree(repo / "d")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "f.txt").write_text(finding)
+    os.symlink(str(elsewhere), str(repo / "d"))
+    assert leak.scan(str(repo), "base", tokens) == []
     for name, mode, says in (("untracked-own", None, "u/g.txt"), ("untracked-no-list", 0o311, "u"),
                              ("untracked-no-enter", 0o600, "u")):
         repo = _repo(tmp_path, name)
@@ -1593,4 +1630,141 @@ def test_content_that_cannot_be_reached(tmp_path, isolated_git):
     os.remove(repo / "d" / "f.txt")
     shutil.rmtree(repo / "e")
     assert leak.scan(str(repo), "base", tokens) == []
+
+
+def _leg_text(repo, tmp_path):
+    from gate import runner
+
+    reference = _leak_reference(tmp_path / ("leg-reference-%s" % os.path.basename(str(repo))))
+    leg = [leg for leg in runner.discover(os.path.join(REPO, "gate", "legs")) if leg.NAME == "reference-leak"][0]
+    return runner.run_leg(leg, runner.Context(repo=str(repo), reference=reference, base="base"))
+
+
+@pytest.mark.timeout(120)
+def test_a_refusal_shows_no_token(tmp_path, isolated_git):
+    """T44 (K21 v2, B1.1): every way of B1 that stops the leg, with a made-up run in the file's name and another in a
+    directory's name: the leg's own text names the path and gives the reason with both left out -- a committed file
+    whose content git cannot give, a tracked and an untracked file unreadable by their own mode, a tracked file in a
+    directory that cannot be searched, an untracked file in a directory that cannot be listed (git's notice quotes the
+    path). And git's text longer than the cut, with a run lying across the cut: no part of it shows."""
+    from gate import runner
+
+    _no_superuser()
+    directory, name = "REF_L_%s_dir" % LEAK_RUNS[1], "REF_L_%s_notes.txt" % LEAK_RUNS[0]
+    line = "made up\n"
+
+    def clean(repo):
+        status, _seconds, text = _leg_text(repo, tmp_path)
+        assert status == runner.FAIL and "cannot run" in text, text
+        for token in LEAK_RUNS:
+            assert token not in text, (token, text)
+        return text
+
+    repo = _repo(tmp_path, "committed")
+    _commit(repo, {"%s/%s" % (directory, name): line})
+    blob = _git(repo, "rev-parse", "HEAD:%s/%s" % (directory, name)).strip()
+    os.remove(repo / ".git" / "objects" / blob[:2] / blob[2:])
+    clean(repo)
+    for kind in ("tracked", "untracked"):
+        repo = _repo(tmp_path, "own-" + kind)
+        if kind == "tracked":
+            _commit(repo, {"%s/%s" % (directory, name): line})
+        (repo / directory).mkdir(exist_ok=True)
+        (repo / directory / name).write_text(line + "changed\n")
+        with _mode(repo / directory / name, 0):
+            clean(repo)
+    repo = _repo(tmp_path, "no-search")
+    _commit(repo, {"%s/%s" % (directory, name): line})
+    (repo / directory / name).write_text(line + "changed\n")
+    with _mode(repo / directory, 0o600):
+        clean(repo)
+    repo = _repo(tmp_path, "no-list")
+    (repo / directory).mkdir()
+    (repo / directory / name).write_text(line)
+    with _mode(repo / directory, 0o311):
+        clean(repo)
+    # git's text longer than the cut: the run starts four characters before the 300th of git's line
+    head, outer = "warning: could not open directory '", "x" * 200
+    filler = "y" * (296 - len(head) - len(outer) - 1 - len("REF_L_"))
+    long_directory = outer + "/" + filler + "REF_L_%s_d" % LEAK_RUNS[0]
+    repo = _repo(tmp_path, "long")
+    (repo / long_directory).mkdir(parents=True)
+    (repo / long_directory / "g.txt").write_text(line)
+    with _mode(repo / long_directory, 0o311):
+        text = clean(repo)
+    assert LEAK_RUNS[0][:4] not in text, text
+
+
+@pytest.mark.timeout(120)
+def test_only_what_the_branch_adds_can_stop_the_leg(tmp_path, isolated_git):
+    """T45 (K21 v2, B1.2): a notice git gives while the leg reads the base, or lists ignored paths, does not stop it.
+    (a) The base tracks a file in a directory named for a made-up experiment; the branch ignores the directory above,
+    untracks the file and commits a line with a made-up run; the directory then cannot be searched: the finding for
+    the committed line. (b) An ignored directory holds a committed directory named for a made-up run, which then
+    cannot be listed: the finding for its name, the run left out. In both, the leg's text holds no token."""
+    from gate import leak, runner
+
+    _no_superuser()
+    tokens = _tokens(tmp_path)
+    repo = tmp_path / "base-read"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "base")
+    named = "build/IPTS-%s" % LEAK_EXPERIMENT
+    (repo / "build" / ("IPTS-%s" % LEAK_EXPERIMENT)).mkdir(parents=True)
+    (repo / named / "f").write_text("made up\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "the base")
+    _git(repo, "checkout", "-q", "-b", "work")
+    _git(repo, "rm", "-q", "--cached", "%s/f" % named)
+    (repo / ".gitignore").write_text("build/\n")
+    (repo / "notes.txt").write_text("see REF_L_%s.nxs.h5\n" % LEAK_RUNS[0])
+    _git(repo, "add", ".gitignore", "notes.txt")
+    _git(repo, "commit", "-q", "-m", "made up")
+    with _mode(repo / named, 0o600):
+        findings = leak.scan(str(repo), "base", tokens)
+        status, _seconds, text = _leg_text(repo, tmp_path)
+    assert [(f.place.split(" ", 2)[2], f.kind) for f in findings] == [("notes.txt:1", "run (raw file name)")], findings
+    assert status == runner.FAIL and "cannot run" not in text and LEAK_RUNS[0] not in text, text
+    assert LEAK_EXPERIMENT not in text, text
+    repo = _repo(tmp_path, "ignored-listing")
+    (repo / ".gitignore").write_text("build/\n")
+    inner = "build/REF_L_%s_x" % LEAK_RUNS[1]
+    (repo / inner).mkdir(parents=True)
+    (repo / inner / "f").write_text("made up\n")
+    _git(repo, "add", ".gitignore")
+    _git(repo, "add", "-f", "%s/f" % inner)
+    _git(repo, "commit", "-q", "-m", "made up")
+    with _mode(repo / inner, 0o311):
+        findings = leak.scan(str(repo), "base", tokens)
+        status, _seconds, text = _leg_text(repo, tmp_path)
+    assert [f.kind for f in findings] == ["run (raw file name)"], findings
+    assert status == runner.FAIL and "cannot run" not in text and LEAK_RUNS[1] not in text, text
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize("setting", [("LANGUAGE", "de"), ("LC_ALL", "fr_FR.UTF-8")], ids=["de", "fr"])
+def test_the_verdict_does_not_depend_on_the_language(tmp_path, isolated_git, monkeypatch, setting):
+    """T46 (K21 v2, B1.3): an untracked file in a directory that cannot be listed, with git speaking German and French:
+    the leg cannot run, as in the default locale. The test first shows that git on this host answers differently under
+    that setting; where it does not, the value is not run (skipped, never passed)."""
+    from gate import leak
+
+    _no_superuser()
+    tokens = _tokens(tmp_path)
+    repo = _repo(tmp_path, "language")
+    (repo / "u").mkdir()
+    (repo / "u" / "g.txt").write_text("made up\n")
+    name, value = setting
+    with _mode(repo / "u", 0o311):
+        def said(extra):
+            env = dict(os.environ, **ISOLATED_GIT)
+            env.pop("LANGUAGE", None)
+            env.pop("LC_ALL", None)
+            env.update(extra)
+            return subprocess.run(["git", "-C", str(repo), "ls-files", "--others", "--exclude-standard"],
+                                  capture_output=True, text=True, env=env).stderr
+        if said({name: value}) == said({}):
+            pytest.skip("git on this host does not answer differently with %s=%s: not run" % (name, value))
+        monkeypatch.setenv(name, value)
+        _refused(leak, repo, tokens, "u")
 
