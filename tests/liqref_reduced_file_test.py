@@ -18,6 +18,10 @@ EXPERIMENT = "IPTS-97571"
 OWNED = ("RBnum", "experiment_id", "plotON", "_NEXUSpathRB_override", "_DBpath_override", "_Spath_override",
          "_BINpath_override")
 COMPLETED = ("tof_min", "tof_max", "ThetaShift", "ScaleFactor", "useBS")
+# The nine kinds of note, as this test writes them (B8): a kind renamed or added in the module goes red here.
+KINDS = ("runs from the per-angle files", "runs from the header", "runs that differ from the header",
+         "a list completed", "settings left to the adapter", "the header's directories not used",
+         "a direct-beam file found", "a direct-beam file missing", "the writer not stated")
 
 
 def _library():
@@ -43,12 +47,18 @@ def write_sequence(directory, runs=RUNS, sequence=SEQUENCE, suffix="", angles=Tr
     config.ThetaShift, config.ScaleFactor, config.useBS = [0.0] * n, [1.0] * n, [1] * n
     config.method_per_run, config.subname = ["meantheta"] * n, suffix
     config._Spath_override = directory
+    # the four path settings go into the header after the writing, so that the library writes here
+    paths = {name: value for name, value in (settings or {}).items() if name in OWNED[3:]}
     for name, value in (settings or {}).items():
-        setattr(config, name, value)
+        if name not in paths:
+            setattr(config, name, value)
     logs = {"ths": [0.5] * n, "thi": [0.5] * n, "ThCen": [0.0] * n, "title": ["made up"] * n}
     q = np.array([0.01, 0.02, 0.03])
     curve = {"Q": q, "R": np.array([1.0, 0.5, 0.25]), "dR": q / 10, "dQ": q / 20}
     save.save_results(curve, config, logs, sname="REFL_%s_combined%s" % (sequence, suffix), full=True)
+    combined = os.path.join(directory, "REFL_%s_combined%s.dat" % (sequence, suffix))
+    for name, value in paths.items():
+        _rewrite(combined, lambda text, name=name, value=value: _edit_config(text, name, value))
     if angles:
         for position, run in enumerate(runs, 1):
             save.save_results(curve, config, logs, sname="REFL_%s_%d_%s%s" % (sequence, position, run, suffix))
@@ -163,6 +173,20 @@ def test_what_is_not_such_a_file_is_refused(tmp_path, reader, places):
         path = write_sequence(tmp_path / case)
         _rewrite(path, change)
         _refused(reader, path, places, says)
+    # (v2) an object nested deeper than the parser goes, in a line inside the bound: the one error type
+    path = write_sequence(tmp_path / "nested")
+    _rewrite(path, lambda t: _config_as(t, '{"a": ' * 100000 + "1" + "}" * 100000))
+    _refused(reader, path, places, "JSON object")
+    # (v2) a name that holds the form and then more; a name whose digits are of another script
+    for name in ("REFL_86460_combined.dat.orig", "REFL_86460_combined.dat~",
+                 "REFL_\u0668\u0666\u0664\u0666\u0660_combined.dat"):
+        _refused(reader, tmp_path / name, places, "name")
+    # (v2) a suffix holding `.`, `+` or `(`, with per-angle runs unlike the header's: the per-angle files' runs
+    for character in (".", "+", "("):
+        path = write_sequence(tmp_path / ("suffix" + str(ord(character))), suffix="_x%sy" % character)
+        _rewrite(path, lambda t: _edit_config(t, "RBnum", [86464, 86465, 86466]))
+        opened = reader.open_reduced_file(path, *places)
+        assert opened.recipe.runs == RUNS and "runs that differ from the header" in _kinds(opened), character
     path = write_sequence(tmp_path / "twice")
     _rewrite(path, _config_twice)
     assert reader.open_reduced_file(path, *places).recipe.settings.get("made_up_first") == 1
@@ -207,6 +231,24 @@ def test_runs_from_the_per_angle_files(tmp_path, reader, places):
         (directory / extra).write_text("# made up\n1 2 3 4\n")
     opened = reader.open_reduced_file(path, *places)
     assert opened.recipe.runs == RUNS and "runs that differ from the header" not in _kinds(opened)
+    # (v2) runs that do not rise with their positions: the order of the positions
+    unordered = [86463, 86461, 86462]
+    assert reader.open_reduced_file(write_sequence(tmp_path / "unordered", runs=unordered), *places).recipe.runs \
+        == unordered
+    # (v2) a per-angle file whose run is written in another script's digits is not counted
+    path = write_sequence(tmp_path / "script")
+    with open(os.path.join(os.path.dirname(path), "REFL_%s_4_\u0668\u0666\u0664\u0666\u0664.dat" % SEQUENCE),
+              "w") as handle:
+        handle.write("# made up\n1 2 3 4\n")
+    assert reader.open_reduced_file(path, *places).recipe.runs == RUNS
+    # (v2) a gap at position 1; a file of position 0
+    path = write_sequence(tmp_path / "gap-one")
+    os.remove(os.path.join(os.path.dirname(path), "REFL_%s_1_%s.dat" % (SEQUENCE, RUNS[0])))
+    _refused(reader, path, places, "position 1")
+    path = write_sequence(tmp_path / "zero")
+    with open(os.path.join(os.path.dirname(path), "REFL_%s_0_86464.dat" % SEQUENCE), "w") as handle:
+        handle.write("# made up\n1 2 3 4\n")
+    _refused(reader, path, places, "position 0")
     path = write_sequence(tmp_path / "gap")
     os.remove(os.path.join(os.path.dirname(path), "REFL_%s_2_%s.dat" % (SEQUENCE, RUNS[1])))
     _refused(reader, path, places, "position 2")
@@ -265,10 +307,13 @@ def test_settings_experiment_and_directories(tmp_path, reader, places):
     opened = reader.open_reduced_file(write_sequence(tmp_path / "e3"), *places, experiment="IPTS-97572")
     assert opened.recipe.experiment == "IPTS-97572"
     _refused(reader, path, places, "experiment")
-    path = write_sequence(tmp_path / "directories", settings={"_NEXUSpathRB_override": "/made/up/nexus"})
+    four = {"_NEXUSpathRB_override": "/made/up/nexus", "_DBpath_override": "/made/up/beams",
+            "_Spath_override": "/made/up/save", "_BINpath_override": "/made/up/binary"}
+    path = write_sequence(tmp_path / "directories", settings=four)
     opened = reader.open_reduced_file(path, *places)
-    assert "the header's directories not used" in _kinds(opened)
-    assert opened.recipe.raw_directory == places[0]
+    assert sorted(note.about for note in opened.notes if note.kind == "the header's directories not used") == \
+        sorted(four), opened.notes
+    assert (opened.recipe.raw_directory, opened.recipe.direct_beam_directory) == places
     path = write_sequence(tmp_path / "directories-empty", settings={"_NEXUSpathRB_override": ""})
     _rewrite(path, lambda t: _edit_config(t, "_Spath_override", None))
     assert "the header's directories not used" not in _kinds(reader.open_reduced_file(path, *places))
@@ -296,6 +341,10 @@ def test_a_short_list_is_completed_and_marked(tmp_path, reader, places):
             if 1 <= length < n:
                 assert opened.recipe.settings[name] == value + [value[-1]] * (n - length), (name, length)
                 assert len(notes) == 1 and "%d" % length in notes[0].sentence and "%d" % n in notes[0].sentence
+                import re
+
+                form = re.search(r"had (\d+) entries for (\d+) runs", notes[0].sentence)
+                assert form and form.groups() == (str(length), str(n)), notes[0].sentence
             else:
                 assert opened.recipe.settings[name] == value and not notes, (name, length)
         path = write_sequence(tmp_path / ("%s-scalar" % name))
@@ -305,6 +354,18 @@ def test_a_short_list_is_completed_and_marked(tmp_path, reader, places):
     _rewrite(path, lambda t: _edit_config(t, "RB_Ymin", [120]))
     opened = reader.open_reduced_file(path, *places)
     assert opened.recipe.settings["RB_Ymin"] == [120] and "a list completed" not in _kinds(opened)
+
+
+AUDIT = r"""
+import os, sys
+path, raw, beams = sys.argv[1:4]
+seen = []
+sys.addaudithook(lambda event, args: seen.append(os.fspath(args[0])) if event == "open" and args and
+                 isinstance(args[0], (str, bytes, os.PathLike)) else None)
+from quicknxs.liqref import reduced_file
+reduced_file.open_reduced_file(path, raw, beams)
+print("opened under the direct-beam directory:", [p for p in seen if str(p).startswith(beams)])
+"""
 
 
 @pytest.mark.timeout(60)
@@ -334,6 +395,11 @@ def test_direct_beams_are_found_by_name(tmp_path, reader, places, monkeypatch):
         "DB_made_up_1.txt", "DB_made_up_2.txt"]
     assert not [p for p in opened_paths if p.startswith(places[1])], opened_paths
     assert sum(1 for p in looked if p.endswith("DB_made_up_1.txt")) == 1, looked
+    # (v2) by any way of opening: the interpreter's own audit of `open`, in a child process
+    done = subprocess.run([sys.executable, "-c", AUDIT, path, places[0], places[1]], capture_output=True, text=True,
+                          timeout=100)
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert done.stdout.strip() == "opened under the direct-beam directory: []", done.stdout
     path = write_sequence(tmp_path / "missing", beams=["DB_made_up_1.txt", "DB_made_up_3.txt", "DB_made_up_1.txt"])
     opened = reader.open_reduced_file(path, *places)
     assert [note.about for note in opened.notes if note.kind == "a direct-beam file missing"] == ["DB_made_up_3.txt"]
@@ -356,14 +422,13 @@ def test_notes_are_a_closed_list(tmp_path, reader, places):
     opened = reader.open_reduced_file(path, *places)
     seen.update(_kinds(opened))
     seen.update(_kinds(reader.open_reduced_file(write_sequence(tmp_path / "b", angles=False), *places)))
-    assert seen == set(reader.KINDS), set(reader.KINDS) - seen
+    assert seen == set(KINDS) and set(reader.KINDS) == set(KINDS), (set(KINDS) - seen, reader.KINDS)
     for note in opened.notes:
         assert note.kind in reader.KINDS and isinstance(note.about, str) and note.sentence, note
+    os.utime(path, (946684800, 946684800))  # (v2) a fixed past time: 2000-01-01 00:00:00 UTC
+    opened = reader.open_reduced_file(path, *places)
     writer = [note for note in opened.notes if note.kind == "the writer not stated"][0]
-    import datetime
-
-    stamp = datetime.datetime.fromtimestamp(os.path.getmtime(path), datetime.timezone.utc).strftime("%Y-%m-%d")
-    assert stamp in writer.sentence, writer.sentence
+    assert "2000-01-01 00:00:00" in writer.sentence, writer.sentence
 
 
 @pytest.mark.timeout(60)
@@ -409,6 +474,17 @@ def test_nothing_of_the_file_is_run_or_followed(tmp_path, reader, places, monkey
     monkeypatch.setattr(os, "scandir", real_scandir)
     assert opened.recipe.settings["made_up_note"] == code and not marker.exists()
     assert set(listed) <= {os.path.dirname(path)}, listed
+    # (v2) the header's save and binary folders name another directory holding per-angle files of this sequence
+    decoy = tmp_path / "decoy"
+    write_sequence(decoy, runs=[86464, 86465, 86466])
+    path = write_sequence(tmp_path / "own", settings={"_Spath_override": str(decoy), "_BINpath_override": str(decoy)})
+    listed.clear()
+    monkeypatch.setattr(os, "listdir", lambda p=".": (listed.append(os.fspath(p)), real_listdir(p))[1])
+    monkeypatch.setattr(os, "scandir", lambda p=".": (listed.append(os.fspath(p)), real_scandir(p))[1])
+    opened = reader.open_reduced_file(path, *places)
+    monkeypatch.setattr(os, "listdir", real_listdir)
+    monkeypatch.setattr(os, "scandir", real_scandir)
+    assert opened.recipe.runs == RUNS and set(listed) == {os.path.dirname(path)}, (opened.recipe.runs, listed)
     # a `# Config:` text that is an expression, not JSON: refused, and not run
     path = write_sequence(tmp_path / "expression")
     _rewrite(path, lambda t: _config_as(t, '{"made_up": %s}' % code))
@@ -429,6 +505,11 @@ def test_reads_what_the_library_reads(tmp_path, reader, places):
     theirs = load_from_file(path)["config"]
     opened = reader.open_reduced_file(path, *places)
     assert opened.recipe.settings == {name: value for name, value in theirs.items() if name not in OWNED}
+    import json
+
+    # (v2) as text, the keys in order: 1 and 1.0, true and 1 are told apart
+    assert json.dumps(opened.recipe.settings) == json.dumps(
+        {name: value for name, value in theirs.items() if name not in OWNED})
 
 
 @pytest.mark.timeout(60)
@@ -449,3 +530,33 @@ def test_the_adapter_takes_what_was_opened(tmp_path, reader, places, monkeypatch
     with pytest.raises(adapter.LiqrefError) as raised:
         adapter.reduce_recipe(opened.recipe)
     assert "made_up_setting" in str(raised.value)
+
+
+@pytest.mark.timeout(60)
+def test_the_leg_checks_the_cache_copies(tmp_path):
+    """T13 (B11, v2): a made-up manifest row whose direct-beam copy in the seat's cache is missing, then is not the
+    recorded one: the row cannot run, as K1's and K2's legs say, before its stored file is opened; the detail names
+    the row and no file or value."""
+    import hashlib
+    import json
+
+    from gate import file_truth, rows
+
+    cache, mount, scratch = tmp_path / "cache", tmp_path / "REF_L", tmp_path / "scratch"
+    beams = cache / "direct-beam" / EXPERIMENT
+    for directory in (beams, mount, scratch):
+        directory.mkdir(parents=True)
+    content = b"made up\n"
+    recipe = {"ipts": EXPERIMENT, "runs": RUNS, "repairs": [], "config": {},
+              "source_header": "/made/up/REF_L/%s/shared/REFL_%s_combined.dat" % (EXPERIMENT, SEQUENCE),
+              "direct_beam": [{"name": "DB_made_up_1.txt", "sha1": hashlib.sha1(content).hexdigest()}]}
+    path = tmp_path / "recipe.json"
+    path.write_text(json.dumps(recipe))
+    row = rows.Row(7, str(path), str(cache), str(mount), str(scratch))
+    for state in ("missing", "changed"):
+        if state == "changed":
+            (beams / "DB_made_up_1.txt").write_bytes(b"made up, changed\n")
+        outcome, detail = file_truth.reduce_row(row)
+        assert outcome == "cannot" and detail.startswith("manifest row 7:"), (state, outcome, detail)
+        assert "DB_made_up" not in detail and EXPERIMENT not in detail, detail
+
