@@ -1,0 +1,212 @@
+"""A reduced file of the new workflow, opened as a recipe (K4): what its header lacks is made good in the open.
+
+``open_reduced_file(path, raw_directory, direct_beam_directory, experiment=None)`` takes the path of a combined file,
+``REFL_<sequence>_combined<suffix>.dat``, and returns an ``Opened``: K2's ``Recipe``, the sequence, the suffix and the
+notes. Importing this module imports neither Qt, nor ``quicknxs.config``, nor Mantid, nor the library, nor pyplot,
+and creates no file (tests/liqref_reduced_file_test.py, T2). The function reads the file it is given and lists that
+file's directory; it opens no other file, lists no other directory and writes nothing.
+
+B2. A file of the new workflow: its name is ``REFL_<digits>_combined<suffix>.dat``; among its header lines (those
+before the first line that does not start with ``#``) one starts with ``# Config:``, and what follows ``# Config: ``
+is a JSON object. The first such line is taken, as the library's own loader takes it. Anything else is refused with
+a sentence that says what is wrong; a header line longer than LINE_BOUND bytes is refused, and so is a file with no
+data after its header, and an empty one.
+
+B3. The runs come from the per-angle files beside it (``REFL_<sequence>_<position>_<run><suffix>.dat``, the opened
+file's own sequence and suffix, compared whole: the suffix is text, not a pattern): positions 1 to n, each once, in
+the order of their positions; a missing position or one two files claim is refused. With no such file, the header's
+``RBnum`` is taken if it is a list as long as its direct-beam names, and refused otherwise. Both there and different:
+the per-angle files' runs, and a note.
+
+B4. The settings are the header's object but for the seven the adapter sets on every call (``adapter.OWNED``), which
+are left out and named in a note. The experiment is the caller's if given, else the header's ``experiment_id``;
+with neither the file is refused. The header's directories are not used (a note names them where they hold one);
+the two directories are the caller's. Whether a setting is one the library has is the adapter's to say.
+
+B5. ``tof_min``, ``tof_max``, ``ThetaShift``, ``ScaleFactor``, ``useBS``: a list with at least one entry and fewer
+entries than there are runs is completed with its last entry, and a note says so. No other setting is changed.
+
+B6. Each different direct-beam name of the header's ``DBname`` (a list; a name that is a path is refused) is looked
+for in the caller's direct-beam directory with ``os.path.isfile``, once, and a note says whether it is there; the file
+is not opened, and a name not found is a note, not a refusal.
+
+B7, B8. A note says that the file does not name the release that wrote it, with its time of modification. Notes are
+``Note(kind, about, sentence)`` of the closed list ``KINDS``.
+
+B9. Every refusal is K2's ``LiqrefError``; an error of the system while the file is read or its directory listed is
+raised as that type with the system's error as its cause.
+
+B10. The header's object is parsed as JSON and by nothing else; no path the header holds is opened or listed.
+"""
+import collections
+import dataclasses
+import datetime
+import json
+import os
+import re
+
+from quicknxs.liqref.adapter import OWNED, LiqrefError, Recipe
+
+LINE_BOUND = 1 << 20  # bytes: a header line longer than this is refused
+CONFIG = "# Config: "
+_NAME = re.compile(r"REFL_(\d+)_combined(.*)\.dat\Z", re.DOTALL)
+COMPLETED = ("tof_min", "tof_max", "ThetaShift", "ScaleFactor", "useBS")
+DIRECTORIES = ("_NEXUSpathRB_override", "_DBpath_override", "_Spath_override", "_BINpath_override")
+KINDS = ("runs from the per-angle files", "runs from the header", "runs that differ from the header",
+         "a list completed", "settings left to the adapter", "the header's directories not used",
+         "a direct-beam file found", "a direct-beam file missing", "the writer not stated")
+
+
+@dataclasses.dataclass(frozen=True)
+class Note:
+    kind: str
+    about: str
+    sentence: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Opened:
+    recipe: Recipe
+    sequence: str
+    suffix: str
+    notes: tuple
+
+
+def _header(path):
+    """(the first `# Config:` object, whether data follows the header, the file's time of modification)."""
+    config_line, data, empty, too_long = None, False, True, False
+    try:
+        with open(path, "rb") as handle:
+            modified = os.fstat(handle.fileno()).st_mtime
+            while True:
+                raw = handle.readline(LINE_BOUND + 1)
+                if not raw:
+                    break
+                empty = False
+                if not raw.startswith(b"#"):
+                    data = bool(raw.strip()) or any(line.strip() for line in handle)
+                    break
+                if len(raw) > LINE_BOUND:
+                    too_long = True
+                    break
+                if config_line is None and raw.startswith(CONFIG.rstrip().encode()):
+                    config_line = raw.decode("utf-8", errors="replace")
+    except OSError as error:
+        raise LiqrefError("the file could not be read (%s)" % type(error).__name__) from error
+    if empty:
+        raise LiqrefError("the file is empty")
+    if too_long:
+        raise LiqrefError("a line of the file's header is longer than %d bytes" % LINE_BOUND)
+    if config_line is None:
+        raise LiqrefError("not a file of the new workflow: its header has no line that starts with '# Config:'")
+    try:
+        config = json.loads(config_line[len(CONFIG):])
+    except ValueError:
+        raise LiqrefError("the header's '# Config:' line does not hold JSON") from None
+    if not isinstance(config, dict):
+        raise LiqrefError("the header's '# Config:' line holds JSON that is not a JSON object")
+    if not data:
+        raise LiqrefError("the file holds no data after its header")
+    return config, modified
+
+
+def _runs(directory, sequence, suffix, config, notes):
+    try:
+        names = os.listdir(directory or ".")
+    except OSError as error:
+        raise LiqrefError("the file's directory could not be listed (%s)" % type(error).__name__) from error
+    per_angle = re.compile(r"REFL_%s_(\d+)_(\d+)%s\.dat\Z" % (re.escape(sequence), re.escape(suffix)), re.DOTALL)
+    found = collections.defaultdict(list)
+    for name in names:
+        match = per_angle.match(name)
+        if match:
+            found[int(match.group(1))].append(int(match.group(2)))
+    header = config.get("RBnum")
+    if found:
+        last = max(found)
+        missing = [position for position in range(1, last + 1) if position not in found]
+        doubled = sorted(position for position, runs in found.items() if len(runs) > 1)
+        outside = sorted(position for position in found if position < 1)
+        if missing or doubled or outside:
+            raise LiqrefError("the per-angle files beside it do not form the positions 1 to %d, each once (%s)" % (
+                last, "; ".join(part for part in (
+                    "missing: position %s" % ", ".join(map(str, missing)) if missing else "",
+                    "claimed twice: position %s" % ", ".join(map(str, doubled)) if doubled else "",
+                    "out of range: position %s" % ", ".join(map(str, outside)) if outside else "") if part)))
+        runs = [found[position][0] for position in range(1, last + 1)]
+        notes.append(Note("runs from the per-angle files", "runs",
+                          "the runs are taken from the %d per-angle files beside it, in the order of their positions"
+                          % len(runs)))
+        if isinstance(header, list) and header != runs:
+            notes.append(Note("runs that differ from the header", "RBnum",
+                              "the header's RBnum differs from the per-angle files' runs; the files' runs are taken"))
+        return runs
+    if not isinstance(header, list):
+        raise LiqrefError("no per-angle file is beside it, and its header's RBnum is %s" % (
+            "absent" if header is None else "not a list"))
+    beams = config.get("DBname")
+    if isinstance(beams, list) and len(header) < len(beams):
+        raise LiqrefError("no per-angle file is beside it, and its header's RBnum (%d runs) is shorter than its list "
+                          "of direct-beam names (%d)" % (len(header), len(beams)))
+    notes.append(Note("runs from the header", "RBnum",
+                      "no per-angle file is beside it: the runs are the header's RBnum"))
+    return list(header)
+
+
+def _beams(config, directory, notes):
+    beams = config.get("DBname")
+    if not isinstance(beams, list):
+        raise LiqrefError("the header's DBname is %s" % ("absent" if beams is None else "not a list"))
+    seen = []
+    for name in beams:
+        if not isinstance(name, str) or not name or os.path.basename(name) != name or "/" in name or \
+                name in (".", ".."):
+            raise LiqrefError("a direct-beam name of the header is not a file's name: %r" % (name,))
+        if name not in seen:
+            seen.append(name)
+    for name in seen:
+        if os.path.isfile(os.path.join(directory, name)):
+            notes.append(Note("a direct-beam file found", name, "a file named %s is in the direct-beam directory"
+                              % name))
+        else:
+            notes.append(Note("a direct-beam file missing", name, "no file named %s is in the direct-beam directory"
+                              % name))
+
+
+def open_reduced_file(path, raw_directory, direct_beam_directory, experiment=None):
+    """Open the combined file at ``path`` as a recipe (see the module's description); return an Opened. Raises
+    LiqrefError."""
+    path = os.fspath(path)
+    directory, name = os.path.split(path)
+    match = _NAME.match(name)
+    if not match:
+        raise LiqrefError("the file's name is not of the form REFL_<sequence>_combined<suffix>.dat: %s" % name)
+    sequence, suffix = match.groups()
+    config, modified = _header(path)
+    notes = []
+    runs = _runs(directory, sequence, suffix, config, notes)
+    settings = {key: value for key, value in config.items() if key not in OWNED}
+    present = [key for key in OWNED if key in config]
+    if present:
+        notes.append(Note("settings left to the adapter", ", ".join(present),
+                          "the header's %s are left out: the adapter sets them on every call" % ", ".join(present)))
+    held = [key for key in DIRECTORIES if config.get(key)]
+    if held:
+        notes.append(Note("the header's directories not used", ", ".join(held),
+                          "the header's %s are not used: the directories are the caller's" % ", ".join(held)))
+    experiment = experiment or config.get("experiment_id")
+    if not experiment or not isinstance(experiment, str):
+        raise LiqrefError("no experiment: the caller gives none and the header's experiment_id is empty")
+    for key in COMPLETED:
+        value = settings.get(key)
+        if isinstance(value, list) and 1 <= len(value) < len(runs):
+            settings[key] = value + [value[-1]] * (len(runs) - len(value))
+            notes.append(Note("a list completed", key, "%s had %d entries for %d runs: completed to %d with its "
+                              "last entry" % (key, len(value), len(runs), len(runs))))
+    _beams(config, direct_beam_directory, notes)
+    when = datetime.datetime.fromtimestamp(modified, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    notes.append(Note("the writer not stated", name, "the file does not say which release of the library wrote it; "
+                      "it was last modified %s" % when))
+    recipe = Recipe(runs=runs, settings=settings, experiment=experiment, raw_directory=os.fspath(raw_directory),
+                    direct_beam_directory=os.fspath(direct_beam_directory))
+    return Opened(recipe, sequence, suffix, tuple(notes))
