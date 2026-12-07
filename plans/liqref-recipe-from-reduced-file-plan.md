@@ -1,8 +1,8 @@
 # Plan: `liqref-recipe-from-reduced-file` — a reduced file of the new workflow opens as a recipe, and what its header lacks is made good in the open
 
-**Campaign:** `liqref` · **Leaf:** `liqref-recipe-from-reduced-file` (K4; refs `triage/liqref-recipe-from-reduced-file`, `feature/liqref-recipe-from-reduced-file`, `qa/liqref-recipe-from-reduced-file`) ·
-**Status:** dispatched 2026-12-07 as v1, attempt 1 of 3. Written against K2's branch at `6e5ca80` and sealed to the tip K2 passed with, `76c8af1`: every file this text cites is the same at both ·
-**Base:** K2's branch at its passing tip `76c8af1`, which holds K1's passing tip `c4b04b3`: the feature branch is cut from that commit. This work item needs K2's adapter and K1's gate. The base is `feature/liqref` once K1 and K2 are merged ·
+**Campaign:** `liqref` · **Leaf:** `liqref-recipe-from-reduced-file` (K4; refs `triage/liqref-recipe-from-reduced-file-v2`, `feature/liqref-recipe-from-reduced-file`, `qa/liqref-recipe-from-reduced-file`) ·
+**Status:** v2 dispatched 2026-12-07, attempt 2 of 3. v1 was built at `22cbf6c`: the gate passed, the leg and the facility's checks hold, and the review gate rejected it on one item in the reader and seven values that no test takes (`todo.md` at `75daa28`). v1 was dispatched 2026-12-07, attempt 1 of 3. Written against K2's branch at `6e5ca80` and sealed to the tip K2 passed with, `76c8af1`: every file this text cites is the same at both ·
+**Base:** K2's branch at its passing tip `76c8af1`, which holds K1's passing tip `c4b04b3`: the feature branch is cut from that commit; v2 continues it from `75daa28`, the review's commit. This work item needs K2's adapter and K1's gate. The base is `feature/liqref` once K1 and K2 are merged ·
 **PR:** draft; stacked on K2's request; only the human merges ·
 **Requirement:** R3, its half without a window (the window's half is K11) · **Review domains:** design (block), test (block), security (advise) ·
 **Gate:** `pixi run gate` from the repository root.
@@ -40,6 +40,21 @@ Today K2's adapter reduces a recipe, and nothing makes a recipe from a file: the
 stored sequence would be typed. The base opens a reduced file as a recipe only for QuickNXS's own format, whose
 header is not the new workflow's (the backlog map, F12).
 
+### What v2 asks
+
+v1's build does what the plan's behaviours say on every row of the reference: its leg passes, and the review
+found the reader clean but for one thing. A settings object nested deeper than the parser goes, in a line that
+is inside the reader's bound, leaves the reader as the parser's own error and not as the one error type (B9).
+The other seven items are values of this plan that no test takes: each is a way a wrong build passes
+(`todo.md` at `75daa28`). v2 asks for the one line in the reader and for the tests, by the rule K21's second
+review taught: **a test is built so that the right outcome and the wrong one differ.** Where a fixture makes
+the two the same (the runs rise with their positions; the header's directory is the file's own; the header's
+runs are the per-angle files' runs), the value is not taken.
+
+The values are in the table "Values added in v2", after section 3: each belongs to the row it names and is
+taken by the test it names. Some come from the same review's advisories, where the plan's own list was short
+or a check was looser than its sentence; they are marked.
+
 ## 2. Verified facts (2026-12-06; K2's branch at `6e5ca80`, the same at its passing tip `76c8af1` in every file cited; the library's copy at `bb0b41e`; the base `fbd8672`; V10 on 2026-12-07)
 
 | # | Fact | Where |
@@ -76,6 +91,28 @@ it comes about are listed.
 | B9 | **One error type.** Every refusal is K2's `LiqrefError`. An error of the system while the file is read or its directory listed is raised as that type too, with the system's error as its cause, so that a caller which reads causes can tell a host's fault | the file: absent; a directory; unreadable by its own mode; in a directory that cannot be searched; in a directory that cannot be listed |
 | B10 | **Nothing of the file is run, and nothing it names is opened.** The object is parsed as JSON and by nothing else. No path that the header holds is opened or listed. Only the opened file's own directory is listed, and names in it are compared whole: the suffix is text, not a pattern | a setting whose text would do something if it were evaluated (it is data in the recipe); a header whose directories point at another directory (not listed: the listing calls are counted); a suffix with pattern characters |
 | B11 | **The gate gets a leg,** `ground-truth-from-file`, ordered 27: after K2's leg and before the leak leg (V9). A file under `gate/legs/` and its row reduction in `gate/file_truth.py`, inside K1's rows machinery, as K2's leg is (V8). For every row of the manifest it opens the stored file that the row's recipe names as its source, read under the gate's data root, with the raw directory of the row's experiment and the direct-beam copies the seat's cache verified, and nothing else given. It then holds: the runs opened to the recipe's runs; the lists completed to the completions the recipe records, none where it records none; the settings opened to the recipe's settings, but for those the adapter sets and for `subname` (V10, D-7); and the reduction of the opened recipe through the adapter to the recipe's hashes, by K1's comparison, written as K2's leg writes. A row whose stored file gives other runs, completions or settings than its recipe fails as "differs from the recipe", naming the manifest row and which of the three, and no value. A failure never holds an experiment, a sequence or a run | — |
+
+### Values added in v2 (each belongs to the row named, and is taken by the test named)
+
+| Row | Value added | Test | The build that must go red |
+|---|---|---|---|
+| B2, B9 | a `# Config:` object nested deeper than the parser goes, in a line inside the bound: refused with K2's error, as a line that does not hold a JSON object | T3 | the parser's own error let through (this branch at `22cbf6c`) |
+| B2 | a name that holds the form and then more after `.dat` (`.dat.orig`, `.dat~`): refused | T3 | the name's pattern not held to its end |
+| B2, B3 | the digits of the name are `0` to `9`; a name whose sequence, position or run is written in the digits of another script is not such a name (advisory, taken) | T3, T4 | any digit of any script accepted |
+| B2, B10 | a suffix that holds `.`, `+` or `(`, each in turn, with per-angle files whose runs are not the header's runs: the per-angle files' runs are taken, and the note says so | T3, T10 | the suffix read as a pattern for all but `.` |
+| B3 | runs that do not rise with their positions (positions 1, 2, 3 holding runs in another order): the order of the positions | T1 or T4 | the runs sorted by their numbers |
+| B3 | a gap at position 1; a file of position 0: refused, the positions named (advisory, taken) | T4 | positions counted from 0, or the first gap passed over |
+| B4 | a header with each of the four directory settings naming another made-up directory: the recipe's two directories are the caller's, and each of the four has its note, by its name | T5 | the header's direct-beam directory taken; one of the four left out of the notes |
+| B6 | no direct-beam file is opened, by any way of opening: counted in a child process by the interpreter's own audit of `open`, or the made-up files made unreadable for the test and given back after | T7 | a file opened by `os.open`, `io.open`, `pathlib` or numpy |
+| B7 | the note's time is the file's time of modification: the made-up file's time is set to a fixed past time first | T8 | the clock used |
+| B7, B8 | the nine kinds of note are pinned by their names as the test writes them, not read from the module (advisory, taken) | T8 | a tenth kind added; a kind renamed |
+| B5 | the sentence of a completion has the form the leg reads the counts from (advisory, taken) | T6 | the sentence reworded |
+| B10 | a header whose save and binary folders name another directory that holds per-angle files of the same sequence and suffix: the runs are those of the file's own directory, and the other directory is not listed | T10 | a directory of the header listed for the per-angle files |
+| B2, V2 | the object the reader takes equals the library's, compared as text with the keys in order, so that `1` and `1.0`, `true` and `1` are told apart (advisory, taken) | T11 | a number read as another type |
+| B11 | a direct-beam copy in the seat's cache that is missing or is not the recorded one: the row cannot run, as K1's and K2's legs say, and is not a failure of the subject (advisory, taken) | T13 (new, with made-up rows) | the copies taken without a look |
+
+The reader's description no longer says "creates no file" without setting apart the interpreter's own bytecode
+cache (the wording corrected, as for K2's adapter).
 
 ## 4. Files to change
 
@@ -166,6 +203,9 @@ For every value named in section 3, the guard is broken for that value alone and
 6. Every sentence of the kind "doing X causes Y" or "cannot" in comments, commit bodies and the pull request
    is checked by the command that would falsify it, with the observation, or marked as inferred.
 7. The branch holds K2's passing tip, and with it K1's.
+8. **(v2)** The builds named in the last column of "Values added in v2", and the review's eight (`todo.md` at
+   `75daa28`), each leave the suite red; the commit body says which test. No `todo.md` is in the tree at the
+   tag. What v2 changes is in the four declared files.
 
 ## 9. Learnings relied on
 
@@ -229,3 +269,32 @@ listed with it (B9's row).
   comparison, said so in the leg and in its commit, and flagged it. The text follows the build. Still v1,
   attempt 1 of 3: nothing was gated. The same commit corrects this history's first line and the heading of
   section 2, which the sealing of A-51 had meant to change and did not.
+
+### v2 — 2026-12-07, dispatched, attempt 2 of 3: rejected at the review gate on one item in the reader and seven values no test takes
+
+**The rejection** (`todo.md` at `75daa28`; the gated commit `22cbf6c`; the gate passed, the new leg 45
+identical; 120 mutations, 119 red):
+
+1. B9, B2: a settings object nested deeper than the parser goes leaves the reader as the parser's own error.
+2. to 8. Seven values of the plan that no test takes: the header's direct-beam directory (T5); a header's
+   save folder listed (T10); a suffix with `+` or `(` (T3, T10); the runs' order (T1); a direct-beam file
+   opened by another way than the one counted (T7); the clock for the time of modification (T8); a name with
+   more after `.dat` (T3).
+
+**What changes in this text.** "What v2 asks"; the table "Values added in v2", fourteen rows: the review's
+eight and six taken from its advisories; acceptance 8; the corrected wording on files created. The declared
+scope names the same four files. No behaviour of v1 is taken back; `subname` stays out of the leg's
+comparison (D-7).
+
+**Type domains** (what each added value acts on):
+
+- the settings line: an object the parser reads; one nested past its depth; inside the bound, past it;
+- a file's name: the form; the form and more after it; digits `0` to `9`, digits of another script;
+- a suffix: plain text; text with `.`, `+`, `(`;
+- the runs of a sequence: rising with their positions, not rising; the per-angle files' runs equal to the
+  header's, different from them; positions 1 to n, a gap at 1, at 2, a position 0;
+- a directory named by the header: the file's own, another one; holding per-angle files, holding none; each of
+  the four settings;
+- a way of opening a file: the built-in `open`, `os.open`, `io.open`, `pathlib`, numpy;
+- a time: the file's time of modification, the clock;
+- a direct-beam copy in the cache: there and the recorded one, missing, another content.
