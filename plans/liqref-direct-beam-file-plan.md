@@ -1,8 +1,8 @@
 # Plan: `liqref-direct-beam-file` — a direct beam is an object read from a spectrum file, it knows where it came from, and each way it can fail is noticed
 
-**Campaign:** `liqref` · **Leaf:** `liqref-direct-beam-file` (K5; refs `triage/liqref-direct-beam-file-v2`, `feature/liqref-direct-beam-file`, `qa/liqref-direct-beam-file`) ·
-**Status:** v2 dispatched 2026-12-07, attempt 2 of 3. v1 was built at `e05560e`: the gate passed, the leg, the staging and the reading of a well formed file hold, and the review gate rejected it on four behaviours of the module and eight values that no test takes (`todo.md` at `7397fe9`). v1 was dispatched 2026-12-07, attempt 1 of 3. Written against K2's branch at `6e5ca80` and sealed to the tip K2 passed with, `76c8af1`: every file this text cites is the same at both ·
-**Base:** K2's branch at its passing tip `76c8af1`, which holds K1's passing tip `c4b04b3`: the feature branch is cut from that commit; v2 continues it from `7397fe9`, the review's commit. This work item needs K2's adapter and K1's gate. The base is `feature/liqref` once K1 and K2 are merged ·
+**Campaign:** `liqref` · **Leaf:** `liqref-direct-beam-file` (K5; refs `triage/liqref-direct-beam-file-v3`, `feature/liqref-direct-beam-file`, `qa/liqref-direct-beam-file`) ·
+**Status:** v3 dispatched 2026-12-07, attempt 3 of 3, the last before the cap. v2 was built at `aca5f26`: the gate passed, nine of the first review's twelve items and the rule's bounds are answered, and the review gate rejected it on three items in the module and four values whose wrong build still passes (`todo.md` at `a210170`). v2 was dispatched 2026-12-07, attempt 2 of 3. v1 was built at `e05560e`: the gate passed, the leg, the staging and the reading of a well formed file hold, and the review gate rejected it on four behaviours of the module and eight values that no test takes (`todo.md` at `7397fe9`). v1 was dispatched 2026-12-07, attempt 1 of 3. Written against K2's branch at `6e5ca80` and sealed to the tip K2 passed with, `76c8af1`: every file this text cites is the same at both ·
+**Base:** K2's branch at its passing tip `76c8af1`, which holds K1's passing tip `c4b04b3`: the feature branch is cut from that commit; v3 continues it from `a210170`, the second review's commit. This work item needs K2's adapter and K1's gate. The base is `feature/liqref` once K1 and K2 are merged ·
 **PR:** draft; stacked on K2's request; only the human merges ·
 **Requirement:** R5, its half without a window (the panel and the dialog are K18; making a direct beam from runs is K14; writing the origin into a reduced file is K6) · **Review domains:** design (block), numerical (block), test (advise) ·
 **Gate:** `pixi run gate` from the repository root.
@@ -51,6 +51,26 @@ one K21's and K4's reviews taught: **a test is built so that the right outcome a
 One of the four is this plan's own doing. B7 took the reference's sentence for when two direct pixels disagree
 as it stood, and it can be read two ways for a file without an error; the build could not be held to either.
 v2 says which reading it is, and that it is this plan's reading of a rule the scientists have not confirmed.
+
+### What v3 asks
+
+v2's build is exact at the rule's bounds (not one pair wrong on three grids), compares the hash before any
+parsing, and refuses what v1 let through. Seven items are left (`todo.md` at `a210170`):
+
+1. **A regression of v2's own reordering.** With the hash compared first, a changed copy that the caller says
+   to use goes on before the look for a missing direct pixel or detector angle. Case (5) stops for every
+   method; v1 stopped it.
+2. **The file's own direct pixel is not checked for being a finite number**; the computed one and both errors
+   are.
+3. **A copy the system will not look at puts its name into the leg's text** (B10).
+4. to 7. Four values whose wrong build still passes: what the "used though changed" and the "changed" answers
+   show (T5); the file's error not finite or below zero (T6); the tolerance on the bound for a file without an
+   error (T6); the file read once through `tell` as well (T2, T4).
+
+v3 asks for these, with as little new code in the module as they need: it is the last attempt, and item 1 was
+a fault that v2's own change brought in. What the same review lists beside them and what the first review
+carried go to a list of the module's limits in the ledger, for a later work item; the sentences of this plan
+that claimed more than is built are narrowed ("Narrowed in v3").
 
 ## 2. Verified facts (2026-12-06; K2's branch at `6e5ca80`, the same at its passing tip `76c8af1` in every file cited; the library's copy at `bb0b41e`)
 
@@ -118,6 +138,41 @@ it comes about are listed.
 | B8 | a file of that name already in the staging directory, holding other bytes: refused, and its bytes are as they were | T7 | the file written over and then refused |
 | B8 | the sequence "read, tell apart, stage, reduce" includes telling apart: the directory lists as it did before | T7 | a file written beside the one that is told apart |
 | B9 | runs and names of different lengths: refused; a name shared by several runs that stops: every one of its runs is named | T8 | the longer list cut short without a word; the first run only named |
+
+### Behaviours made exact in v3
+
+| Row | What it says now |
+|---|---|
+| B5, B6 | **Case (5) holds on every path.** A file that lacks the direct pixel or the detector angle stops, also when it is a changed copy that the caller says to use: the copy is read first, like any file, and "used though changed" is answered only for a copy that has both. A changed copy that the caller says to use and that cannot be read as a direct-beam file is refused with K2's error, as any such file is |
+| B5, B7 | **A pixel is a finite number.** A file whose direct pixel or detector angle is written as a value that is not a finite number lacks it: case (5). The comparison of two pixels refuses a file's pixel that is not finite, as it refuses the computed one |
+| B10 | **The leg prints nothing of an error's text.** For a row whose direct beam raises, the leg's failure says that a direct beam could not be read and gives the error's type; the text of the error, which may name a file, is not in it |
+| B7 | **The third number is proposed too.** The tolerance of a billionth of a pixel is named beside the two numbers of the rule and marked as they are; the module's description gives the rule as "Behaviours made exact in v2" gives it, and no longer the sentence that reads two ways |
+
+### Narrowed in v3 (sentences of this plan that said more than is built)
+
+- B2 said the file is read "as the library reads" it. It is, for a file whose lines end in a line feed, with
+  or without a carriage return before it, and whose header holds no other line separator; a file with other
+  line ends is refused, with a sentence that says so. A file with one row of data gives arrays of one entry.
+- D-6's "one error type, everywhere" is for what a file, a record and a directory can hold. An argument of
+  another type than the ones the functions name (bytes for a directory, a record that is not a record) is
+  the caller's error and raises as Python raises it.
+
+### Values added in v3 (each belongs to the row named, and is taken by the test named)
+
+| Row | Value added | Test | The build that must go red |
+|---|---|---|---|
+| B5 (5), B6 | a record with a hash, a changed copy that lacks the direct pixel, and the caller's word to use it: case (5), and it does not go on; the same for a copy that lacks the detector angle | T5 | "used though changed" answered before the look (this branch at `aca5f26`) |
+| B5, B6 | a changed copy that no longer parses, with the caller's word to use it: K2's error | T5 | a case answered for it |
+| B5, B7 | a file whose direct pixel is written `nan`, one with `inf`, one whose detector angle is `nan`: case (5) | T5 | such a file going on |
+| B7 | the comparison with a file's pixel that is not finite: refused | T6 | the file's pixel used as it is |
+| B7 | the file's error `nan`, `inf` and `-0.1`: refused | T6 | the file's error used as it is |
+| B7 | a file at 120.02 without an error against a computed 121.04 with error 0.34: they agree (1.02 is three times 0.34) | T6 | the tolerance left out of the bound for a file without an error |
+| B5, B6 | what each of "changed" and "used though changed" shows, each field by its value, in the text and in the details: both hashes, the recorded time and the file's time, with a recorded time that is not the file's | T5 | the recorded hash left out; a time left out; the file's time shown as the recorded one, in either answer |
+| B2 | the file is read once through `tell` too, by any way of opening, for each answer's path: counted in a child process by the interpreter's own audit of `open` | T4 | a second read through `pathlib` inside `tell` |
+| B10 | made-up rows whose copy is in a directory that cannot be searched, and whose copy's directory is a file: the leg's text holds the error's type and no file's name | T9 | the module's text printed by the leg |
+| B8 | the staging sequence leaves the directory above the one given as it was, too | T7 | a file written beside the directory given |
+| B3 | the fixture's time of access is set apart from its time of modification | T2 or T3 | the time of access taken |
+| B2 | a file of four columns in every row (not one long row among three-column rows): refused | T2 | only rows of different lengths refused |
 
 ## 4. Files to change
 
@@ -206,6 +261,11 @@ For every value named in section 3, the guard is broken for that value alone and
 9. **(v2)** The builds named in the last column of "Values added in v2", and the review's twelve (`todo.md` at
    `7397fe9`), each leave the suite red; the commit body says which test. No `todo.md` is in the tree at the
    tag. What v2 changes is in the four declared files.
+10. **(v3)** The builds named in the last column of "Values added in v3", and the seven of the second review
+    (`todo.md` at `a210170`), each leave the suite red; the commit body says which test. Every case that stopped
+    at v1 stops at v3: the cases of T5 are run for a record with a hash and for one without, with and without the
+    caller's word to use a changed copy. No `todo.md` is in the tree at the tag.
+11. **(v3)** The pull request names the module's limits that are not answered here, as the ledger lists them.
 
 ## 9. Learnings relied on
 
@@ -300,3 +360,38 @@ four files.
 - a staging directory: there and writable, not writable, not there; empty, holding a file of the name with
   the same bytes, with other bytes;
 - runs and names: of one length, of different lengths; a name used by one run, by several.
+
+### v3 — 2026-12-07, dispatched, attempt 3 of 3: rejected at the review gate on three items in the module and four values whose wrong build passes
+
+**The rejection** (`todo.md` at `a210170`; the gated commit `aca5f26`; the gate passed, the leg 45 identical;
+128 mutations, all red; the rule exact at its bounds):
+
+1. B5 (5), D-3: with the caller's word to use a changed copy, a copy that lacks the direct pixel goes on (a
+   regression of v2's reordering).
+2. B7: the file's own direct pixel is not checked for being finite.
+3. B10: a copy the system will not look at puts its name into the leg's text.
+4. to 7. T5's fields for both answers; the file's error; the tolerance for a file without an error; the file
+   read once through `tell`.
+
+**What changes in this text.** "What v3 asks"; "Behaviours made exact in v3", four rows; "Narrowed in v3", two
+sentences; "Values added in v3", twelve rows; acceptance 10 and 11. Acceptance 10 asks for the cases of T5 on
+every path, because item 1 was a case that stopped at v1 and no longer stopped at v2. The declared scope names
+the same four files.
+
+**Left out, on purpose, at the last attempt** (the ledger's list of this module's limits): numbers handed in as
+numpy's own types; a named choice that is neither of the two; a named pipe given as a direct-beam file; a link
+that points at nothing; a record whose path ends in another name than its own; the hash compared with regard
+to case; a file's error written as zero. Each needs new code in the module and none was a blocking item.
+
+**Type domains** (what each changed path acts on):
+
+- a copy and its record: not changed, changed; with the caller's word to use it, without; holding both the
+  pixel and the angle, lacking one, holding one that is not finite; parsing, not parsing;
+- a number of the rule: the file's pixel, the computed pixel, the file's error, the computed error; each
+  finite, `nan`, `inf`, below zero where it is an error;
+- a file without an error: the difference below, at and above three times the computed error; below, at and
+  above one pixel; within the tolerance of a bound;
+- an answer that stops or goes on after a change: its text, its details; each of the two hashes and the two
+  times;
+- a row of the leg: its copy read; its copy raising an error of the system (a directory that cannot be
+  searched; a directory that is a file).
