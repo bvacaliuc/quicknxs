@@ -34,10 +34,13 @@ def run(ctx):
         raise CannotRun("the reference directory has no reference/manifest.tsv: %s" % ctx.reference)
     base = find_base(ctx)
     tokens = leak.Tokens.from_reference(ctx.reference)
+    unread = []
     try:
-        findings = leak.scan(ctx.repo, base, tokens)
+        findings = leak.scan(ctx.repo, base, tokens, unread)
     except leak.Unattributable as reason:
-        raise CannotRun("a line of the branch's diff could not be attributed to a path (%s)" % reason)
+        raise CannotRun("added content could not be read, so its lines cannot be attributed (%s)" % reason)
     summary = "%d findings over %s (%d experiments, %d runs, %d direct-beam names, %d hashes looked for)" % (
         len(findings), base, len(tokens.experiments), len(tokens.runs), len(tokens.beams), len(tokens.hashes))
-    return LegResult(not findings, summary, leak.report(findings).splitlines())
+    details = leak.report(findings).splitlines() + ["not read: %s (an untracked path git cannot add; not opened)" % path
+                                                    for path in unread]
+    return LegResult(not findings, summary, details)
