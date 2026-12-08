@@ -198,7 +198,7 @@ function of the reader, `_header`:
 |---|---|
 | the look | `os.stat` on the path, as v3 does: a named pipe, a socket or a device that stands there is refused and is not opened |
 | the open | the path is opened for reading without blocking and without taking a terminal (`os.open` with `O_RDONLY`, `O_NONBLOCK` and `O_NOCTTY`), so the open returns at once, whatever stands at the path by then. Where the system refuses the open (a socket put there; a file that is gone), that is K2's error with the system's error as its cause, as v3 gives it |
-| the look at what was opened | `os.fstat` on the descriptor. A named pipe or a device is refused with the sentence of the look; it was opened, and nothing is read from it or written to it. A directory is refused as v3 refuses one, by the system's own error as the cause. A regular file is read through that descriptor, with v3's bounds, and its time of modification is the descriptor's |
+| the look at what was opened | `os.fstat` on the descriptor. A named pipe or a device is refused as a file that is not a regular file, in a sentence that says it was put at the path after the look, opened without blocking and not read; nothing is read from it or written to it. (Amended at the build, 2026-12-08: this cell first said "with the sentence of the look". That sentence ends "it is not opened", which would be untrue of what was opened; the Developer said so at delivery, and acceptance 12 asks the description to tell the two cases apart.) A directory is refused as v3 refuses one, by the system's own error as the cause. A regular file is read through that descriptor, with v3's bounds, and its time of modification is the descriptor's |
 | the end | the descriptor is closed when the function returns and when it raises, also when the system's error for a directory comes from wrapping the descriptor (Python leaves it open then) |
 
 The standing sentences this acts with, and what holds for each:
@@ -471,6 +471,8 @@ not functional, such as lint or documentation.
 **What changes in this text.** "What v4 asks"; "B9's row for the file, with its way", four steps and the
 standing sentences they act with; "Values added in v4", six rows; one sentence under B9's "Not claimed";
 acceptance 10 to 13. The declared scope names the same four files; v4 changes two of them.
+
+**Amended at the build (2026-12-08).** One cell of the step table: the sentence of the refusal after the open. No behaviour is changed by it; the build at `7521053` does what the cell now says.
 
 **Why the way is written this time.** v3 took the named pipe in from two reviews' advisories and wrote what
 must happen, not how. Both reviews had named the way: open without blocking, then decide on what was opened.
