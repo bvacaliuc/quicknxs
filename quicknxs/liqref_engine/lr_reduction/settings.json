@@ -1,0 +1,76 @@
+{
+    "source-det-distance": [
+        {
+            "from": "2014-10-10",
+            "value": 15.75
+        },
+        {
+            "from": "2024-08-26",
+            "value": 15.282
+        },
+        {
+            "from": "2025-01-01",
+            "value": 15.75
+        }
+    ],
+     "sample-det-distance": [
+        {
+            "from":"2014-10-10",
+            "value": 1.83
+        },
+        {
+            "from": "2024-08-26",
+            "value": 1.355
+        },
+        {
+            "from":"2025-01-01",
+            "value": 1.83
+        },
+        {
+            "from":"2026-08-06",
+            "value": 1.86
+        }
+    ],
+    "number-of-x-pixels": [
+        {
+            "from":"2014-10-10",
+            "value": 256
+        }
+    ],
+    "number-of-y-pixels": [
+        {
+            "from":"2014-10-10",
+            "value": 304
+        }
+    ],
+    "pixel-width": [
+        {
+            "from":"2014-10-10",
+            "value": 0.70
+        }
+    ],
+    "xi-reference": [
+        {
+            "from":"2014-10-10",
+            "value": 445
+        }
+    ],
+    "s1-sample-distance": [
+        {
+            "from":"2014-10-10",
+            "value": 1.485
+        }
+    ],
+    "wavelength-resolution-function": [
+        {
+            "from":"2025-09-01",
+            "value": "name=UserFunction, Formula=L - A * exp(-k * x), L=0.07564423, A=0.13093263, k=0.34918918"
+        }
+    ],
+    "cd-attenuator-correction-file": [
+        {
+            "from":"2025-09-01",
+            "value": "/SNS/REF_L/shared/Cd_transmission/Cd_mu_2025.dat"
+        }
+    ]
+}

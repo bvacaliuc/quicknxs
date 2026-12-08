@@ -9,6 +9,8 @@ requires-python = ">=3.10,<3.13"
 [tool.versioningit.vcs]
 method = "git"
 default-tag = "1.0.0"
+# Release tags only: the campaign protocol's `qa/...` and `review/...` tags are not versions.
+match = ["v[0-9]*"]
 
 [tool.versioningit.next-version]
 method = "minor"
@@ -29,6 +31,11 @@ requires = ["setuptools>=77.0.3", "versioningit"]
 where = ["."]
 include = ["quicknxs*"]
 
+[tool.setuptools.package-data]
+# The copied library's data files travel with it (quicknxs/liqref_engine/README.md).
+"quicknxs.liqref_engine.lr_reduction" = ["settings.json", "LICENSE"]
+"quicknxs.liqref_engine" = ["README.md"]
+
 [tool.pixi.workspace]
 platforms = ["linux-64"]
 channels = ["conda-forge"]
@@ -45,6 +52,11 @@ configobj = ">=5.0"
 ipython = ">=8"
 qtconsole = ">=5"
 ipykernel = "*"
+sympy = "*"
+orsopy = "==1.2.1"
+# The BLAS of the facility's new-workflow environment: the reference is reproduced at nine digits with it and
+# not with 0.3.30 (doc/liqref-engine-environment.md).
+libopenblas = "0.3.34.*"
 
 [tool.pixi.pypi-dependencies]
 quicknxs-v1 = { path = ".", editable = true }
@@ -58,6 +70,7 @@ pytest-xvfb = ">=3.1.1"
 
 [tool.pixi.feature.dev.dependencies]
 ruff = "*"
+versioningit = "*"
 
 [tool.pixi.environments]
 default = { features = ["dev", "test"], solve-group = "default" }
@@ -68,6 +81,8 @@ test = { cmd = "pytest", description = "Run the test suite" }
 test-core = { cmd = "pytest tests/qreduce_test.py tests/qcalc_test.py tests/qio_test.py -v", description = "Run non-GUI tests" }
 test-gui = { cmd = "pytest tests/main_gui_test.py -v", description = "Run GUI tests" }
 test-db = { cmd = "pytest tests/database_test.py -v", description = "Run database tests" }
+gate = { cmd = "python -m gate", description = "The campaign gate: every leg in gate/legs/ (needs the facility and the LIQREF reference; doc/liqref-engine-environment.md)" }
+liqref-reference = { cmd = "python -m gate.reference_setup", description = "Check the LIQREF reference and its rebuilt numbers (QUICKNXS_LIQREF_REFERENCE, QUICKNXS_LIQREF_CACHE)" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests/"]
@@ -87,6 +102,8 @@ filterwarnings = [
 
 [tool.ruff]
 line-length = 120
+# The copy of the scientists' library is held to its source, byte for byte, not to this project's style.
+extend-exclude = ["quicknxs/liqref_engine/lr_reduction"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W"]
