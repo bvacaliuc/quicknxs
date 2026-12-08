@@ -7,7 +7,10 @@ source runs must be the texts the recipe records. The objects are staged into th
 is reduced through the adapter with that directory as its direct-beam directory; each curve is written and compared as
 K2's leg does (``program_truth.write_block``, ``truth.compare_row``). A failure names the manifest row and which of
 these did not hold, and never an experiment, a run, a file's name or a value; what a row raised is told by K1's rows
-machinery, which leaves out every number of four digits or more and every experiment.
+machinery, which leaves out every number of four digits or more and every experiment. When a row's direct beam
+cannot be read, the leg reads the error's chain as the machinery does (``rows.describe``): with a host's number in
+it, the leg raises K2's error, which names no file, and the machinery gives a host error and no verdict; without one,
+the row is "not as recorded", with the error's type.
 """
 import contextlib
 import io
@@ -15,7 +18,7 @@ import json
 import os
 
 from gate import program_truth, rows, truth
-from gate.runner import LegResult
+from gate.runner import HOST_ERRNOS, LegResult
 
 
 def reduce_row(row):
@@ -32,7 +35,10 @@ def reduce_row(row):
         try:
             answer = direct_beam.tell(direct_beam.Record(entry["name"], sha1=entry["sha1"]), cache)
         except direct_beam.LiqrefError as error:
-            # the error's type only: its text may name a file (B10, v3)
+            # read as the machinery reads it (B10 with section 5 row 11, v4): a host's number anywhere in the chain is
+            # the machinery's to tell, under a message that names no file; another error is the row's, by its type
+            if any(link["errno"] in HOST_ERRNOS for link in rows.describe(error)["chain"]):
+                raise direct_beam.LiqrefError("a direct beam could not be read") from error
             return "not as recorded", "%s: a direct beam could not be read (%s)" % (
                 label, type(error.__cause__ or error).__name__)
         if answer.case != "verified":
