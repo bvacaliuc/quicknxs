@@ -650,3 +650,176 @@ def test_v3_line_ends_staging_and_the_access_time(tmp_path, beam):
     before = sorted(os.listdir(str(holder)))
     beam.stage([read], str(holder / "staged"))
     assert sorted(os.listdir(str(holder))) == before == ["staged"]
+
+
+# ------------------------------------------------------------------------------------------------ v4
+def _made_up_row(root, sha1="0" * 40):
+    """A made-up manifest row 5 whose recipe names one direct-beam copy, DB_made_up_1.txt, in its cache."""
+    import json
+
+    from gate import rows
+
+    cache, mount, scratch = root / "cache", root / "REF_L", root / "scratch"
+    mount.mkdir(parents=True)
+    scratch.mkdir()
+    recipe = {"ipts": "IPTS-97581", "runs": [86471], "config": {},
+              "direct_beam": [{"name": "DB_made_up_1.txt", "sha1": sha1, "db_pixel": "142.25", "tthd": "-0.75",
+                               "db_runs": RUNS_TEXT}]}
+    (root / "recipe.json").write_text(json.dumps(recipe))
+    return rows.Row(5, str(root / "recipe.json"), str(cache), str(mount), str(scratch)), \
+        cache / "direct-beam" / "IPTS-97581"
+
+
+@pytest.mark.timeout(60)
+def test_v4_a_hosts_fault_is_the_machinerys(tmp_path, monkeypatch, beam):
+    """T9 (v4; B10, section 5 row 11): a copy whose read raises an input/output error (put into the `open` the module
+    reads a copy with), and a chain that holds a permission error with an input/output error under it: the leg raises
+    K2's error, which names no file, and the machinery reads what was raised as the host's. v3's two rows and a copy
+    that is not text, recorded under its own hash: "not as recorded" with the error's type, nothing raised."""
+    import errno
+
+    from gate import beam_truth, rows
+    from quicknxs.liqref.adapter import LiqrefError
+
+    def put(error_of):
+        def opened(path, *args, **kwargs):
+            if os.path.basename(str(path)) == "DB_made_up_1.txt":
+                seen.append(str(path))
+                raise error_of()
+            return builtins.open(path, *args, **kwargs)
+        return opened
+
+    def eio():
+        return OSError(errno.EIO, "made up")
+
+    def denied_over_eio():
+        try:
+            raise OSError(errno.EIO, "made up")
+        except OSError as under:
+            try:
+                raise PermissionError(errno.EACCES, "made up") from under
+            except PermissionError as error:
+                return error
+
+    for case, error_of in (("eio", eio), ("denied-over-eio", denied_over_eio)):
+        seen = []
+        row, beams = _made_up_row(tmp_path / case)
+        copy = write_beam(beams / "DB_made_up_1.txt")
+        monkeypatch.setattr(beam, "open", put(error_of), raising=False)
+        try:
+            with pytest.raises(LiqrefError) as raised:
+                beam_truth.reduce_row(row)
+        finally:
+            monkeypatch.delattr(beam, "open", raising=False)
+        assert seen == [copy], (case, seen)  # the copy's read is what raised
+        described = rows.describe(raised.value)
+        numbers = [link["errno"] for link in described["chain"]]
+        assert errno.EIO in numbers and (case == "eio" or numbers.index(errno.EACCES) < numbers.index(errno.EIO))
+        assert rows.classify(described, "answers") == "host", (case, described)
+        assert "DB_made_up" not in str(raised.value) and str(tmp_path) not in str(raised.value), str(raised.value)
+    if os.geteuid() == 0:
+        pytest.skip("permissions do not bind for the superuser: the rows of v3 not run")
+    for case in ("no-search", "a-file", "not-text"):
+        root = tmp_path / case
+        if case == "not-text":
+            copy = root / "cache" / "direct-beam" / "IPTS-97581" / "DB_made_up_1.txt"
+            copy.parent.mkdir(parents=True)
+            copy.write_bytes(b"# db_pixel = 1\xff\xfe\n")
+            row, beams = _made_up_row(root, sha1=_sha1(str(copy)))
+        else:
+            row, beams = _made_up_row(root)
+            if case == "a-file":
+                beams.parent.mkdir(parents=True)
+                beams.write_text("made up\n")
+            else:
+                write_beam(beams / "DB_made_up_1.txt")
+                os.chmod(str(beams), 0o600)
+        try:
+            outcome, detail = beam_truth.reduce_row(row)
+        finally:
+            if case == "no-search":
+                os.chmod(str(beams), 0o700)
+        expected = {"no-search": "PermissionError", "a-file": "NotADirectoryError", "not-text": "UnicodeDecodeError"}
+        assert (outcome, detail) == ("not as recorded", "manifest row 5: a direct beam could not be read (%s)"
+                                     % expected[case]), case
+
+
+TABLE = (  # T5's table (v4): the copy, the record's hash, the caller's word, the answer (None: K2's error), goes on
+    ("gone", None, False, "gone", False), ("gone", None, True, "gone", False),
+    ("gone", "recorded", False, "gone", False), ("gone", "recorded", True, "gone", False),
+    ("whole", None, False, "not verified", True), ("whole", None, True, "not verified", True),
+    ("whole", "equal", False, "verified", True), ("whole", "equal", True, "verified", True),
+    ("whole", "different", False, "changed", False), ("whole", "different", True, "used though changed", True),
+    ("lacks", None, False, "lacks", False), ("lacks", None, True, "lacks", False),
+    ("lacks", "equal", False, "lacks", False), ("lacks", "equal", True, "lacks", False),
+    ("lacks", "different", False, "changed", False), ("lacks", "different", True, "lacks", False),
+    ("does not parse", None, False, None, None), ("does not parse", None, True, None, None),
+    ("does not parse", "equal", False, None, None), ("does not parse", "equal", True, None, None),
+    ("does not parse", "different", False, "changed", False), ("does not parse", "different", True, None, None))
+
+
+@pytest.mark.timeout(60)
+def test_v4_t5s_table_by_a_path_and_by_a_name(tmp_path, beam):
+    """T5 (v4; B5, B6): each of the 22 lines of T5's table, once by a record that holds a path and once by a record
+    that holds only a name. The test shows first that it built each copy and each hash."""
+    from quicknxs.liqref.adapter import LiqrefError
+
+    assert len(TABLE) == 22 and len(set(line[:3] for line in TABLE)) == 22
+    lacks = "lacks the direct pixel or the detector angle"
+    for number, (copy, hashed, use, case, goes_on) in enumerate(TABLE):
+        for by in ("path", "name"):
+            where = tmp_path / ("%02d-%s" % (number, by))
+            elsewhere = where / "not-here"  # the directory given with a path: nothing is looked for there
+            elsewhere.mkdir(parents=True)
+            path = str(where / "copy" / "DB_made_up_1.txt")
+            if copy == "whole":
+                write_beam(path)
+                assert beam.read_direct_beam(path).db_pixel == 142.25
+            elif copy == "lacks":
+                write_beam(path, header={k: v for k, v in HEADER.items() if k != "db_pixel"})
+                assert beam.read_direct_beam(path).db_pixel is None
+            elif copy == "does not parse":
+                write_beam(path)
+                with open(path, "ab") as handle:
+                    handle.write(b"1.0\tx\t2.0\n")
+                with pytest.raises(LiqrefError):
+                    beam.read_direct_beam(path)
+            else:
+                os.makedirs(os.path.dirname(path))
+                assert not os.path.lexists(path)
+            sha1 = {None: None, "recorded": "1" * 40, "different": "0" * 40}.get(hashed)
+            if hashed == "equal":
+                sha1 = _sha1(path)
+            elif hashed == "different":
+                assert sha1 != _sha1(path)
+            if by == "path":
+                record, directory = beam.Record("DB_made_up_1.txt", path=path, sha1=sha1), str(elsewhere)
+            else:
+                record, directory = beam.Record("DB_made_up_1.txt", sha1=sha1), os.path.dirname(path)
+            line = (number, by, copy, hashed, use)
+            if case is None:
+                with pytest.raises(LiqrefError):
+                    beam.tell(record, directory, use_changed=use)
+                continue
+            answer = beam.tell(record, directory, use_changed=use)
+            assert (answer.case, answer.goes_on) == (lacks if case == "lacks" else case, goes_on), (line, answer)
+
+
+@pytest.mark.timeout(60)
+def test_v4_each_value_with_its_words(tmp_path, beam):
+    """T5 (v4; B5, B6): in "changed" and "used though changed", with two hashes that differ and two times that
+    differ, each of the four values stands in the text after its own words, and each is under its own key in the
+    details."""
+    path = write_beam(tmp_path / "copy" / "DB_made_up_1.txt")
+    os.utime(path, (1700000000.0, 946684800.0))
+    digest, recorded, recorded_time = _sha1(path), "0" * 40, 1500000000.0
+    assert digest != recorded and os.stat(path).st_mtime != recorded_time
+    for use, case in ((False, "changed"), (True, "used though changed")):
+        answer = beam.tell(beam.Record("DB_made_up_1.txt", sha1=recorded, mtime=recorded_time),
+                           os.path.dirname(path), use_changed=use)
+        assert answer.case == case, answer
+        for words in ("its hash is %s" % digest, "the recorded one %s" % recorded,
+                      "the file's time is %s" % 946684800.0, "the recorded time %s" % recorded_time):
+            assert words in answer.said, (case, words, answer.said)
+        assert (answer.details["file_sha1"], answer.details["recorded_sha1"], answer.details["file_mtime"],
+                answer.details["recorded_mtime"]) == (digest, recorded, 946684800.0, recorded_time), answer.details
