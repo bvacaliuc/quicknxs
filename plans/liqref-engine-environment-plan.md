@@ -1,6 +1,6 @@
 # Plan: `liqref-engine-environment` — the environment that carries the LIQREF library is decided and locked, the gate exists, and the MAGREF baseline is recorded before any source edit
 
-**Campaign:** `liqref` · **Leaf:** `liqref-engine-environment` (K1; refs `triage/liqref-engine-environment`, `feature/liqref-engine-environment`, `qa/liqref-engine-environment`) ·
+**Campaign:** `liqref` · **Leaf:** `liqref-engine-environment` (K1; refs `triage/liqref-engine-environment-v5` for the merge of the base, which is not an attempt; `triage/liqref-engine-environment`, `feature/liqref-engine-environment`, `qa/liqref-engine-environment`) ·
 **Status:** closed by the maintainer's decision, 2026-12-06: accepted as built at `3a14159`, the fourth attempt. The three items of the fourth rejection are out of this work item's scope and are the work item `liqref-leak-leg-unreadable-content`'s. What is left to deliver is the same tree without `todo.md`, and the `qa/` tag ("How this work item closes"). v1 to v4 each passed the gate and were rejected at the review gate (the `todo.md` at the feature branch's tips `60a4a9a`, `065e979`, `47109a3` and `79e556a`) ·
 **Base:** `feature/liqref` @ `fbd8672`; the closing commit goes on `feature/liqref-engine-environment` @ `79e556a`, the existing branch with the fourth rejection's `todo.md` on top ·
 **PR:** draft into `feature/liqref` on the fork; only the human merges; no auto-merge ·
@@ -574,6 +574,46 @@ protocol's tags unless it matches release tags only.
 | the leg's wait for a row that does not end is ended | B10 | T34 | M36, M40 |
 | the document, the descriptions and the commit bodies say what the code does | acceptance 2, 12 | items 5 and 6, read | — |
 
+## The branch takes the base (2026-12-08; work order `triage/liqref-engine-environment-v5`)
+
+**This is not an attempt at K1.** K1 is accepted as built (the maintainer, 2026-12-06) and closed at `c4b04b3`;
+nothing of its scope is built, changed or reviewed again. The work order is on the bus only because the bus is
+how the Developer takes work.
+
+**Why.** K22 and K23 are in the base since 2026-12-07 (`feature/liqref` @ `aa6b8a9`). The charter's row K22
+says that K1's branch then takes the base by one regular merge. Until it has, request #22 shows a conflict and
+cannot be merged, and the requests stacked on it wait.
+
+**What is done.**
+
+1. On `feature/liqref-engine-environment` at `c4b04b3`: one regular merge of the base's tip (`aa6b8a9` on
+   2026-12-08). No rebase, no squash.
+2. **One conflict is certain: `pixi.lock`, the `sha256` line of the entry `- pypi: ./`.** K1 changed it for its
+   `pyproject.toml`, K23 for the licence keys. The resolution is neither side's value: it is the line that pixi
+   0.60.0 writes for the merged files, and it equals `cat pyproject.toml setup.py setup.cfg | sha256sum`. The
+   lock stays in format 6. No other line of the lock differs from both parents.
+3. **Any other conflict stops the work:** it is written to the campaign's ledger, and nothing is merged by hand.
+4. The gate on the merge commit, and the clean-worktree locked install.
+5. `qa/liqref-engine-environment` at the merge commit.
+
+**Declared scope.** In: the merge commit, and that one line of `pixi.lock`. Out: every other content of every
+file; any change to what K1 built.
+
+**Acceptance.**
+
+1. The commit at the tag has two parents: `c4b04b3` and the base's tip.
+2. `git diff <the base's tip>..<the tag> --stat` names what K1 added to the base and no other file; `git diff
+   c4b04b3..<the tag> --stat` names what K22 and K23 brought, and `pixi.lock`.
+3. In `pixi.lock`, the lines that differ from both parents are that one line; its value is the one of point 2;
+   the file's `version:` is 6.
+4. `pixi run gate` returns zero on the merge commit, each leg with its wall time; the locked install from a
+   clean worktree returns zero. K22's and K23's tests are in the suite, and the two lines of the base that
+   failed the lint are gone.
+5. No `todo.md` is in the tree at the tag.
+
+A finding against K1's build that is not a demonstrated harm goes to the campaign's list of K1's known limits,
+as before, and does not reopen K1.
+
 ## Revision history
 
 - **v1 — 2026-12-05 (A-3):** staged, not dispatched. Sealed against the base `fbd8672` and upstream `exp` @
@@ -602,6 +642,8 @@ protocol's tags unless it matches release tags only.
   lint and the warning filter, the licence: B1, T22, T23, M21, M22, D-9, acceptance 11). The lint that is red
   at the base is no longer asked of this work item beyond adding nothing to it (acceptance 3 and 7, D-8).
   Still v1, attempt 1 of 3: nothing was gated.
+
+- **2026-12-08 (A-74): the branch takes the base.** A work order on the bus (`triage/liqref-engine-environment-v5`) that is not an attempt: the section above. The attempts of K1 stay four.
 
 ### v2 — 2026-12-06 (A-16), attempt 2 of 3
 
