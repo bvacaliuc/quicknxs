@@ -1,8 +1,8 @@
 # Plan: `liqref-recipe-from-reduced-file` — a reduced file of the new workflow opens as a recipe, and what its header lacks is made good in the open
 
-**Campaign:** `liqref` · **Leaf:** `liqref-recipe-from-reduced-file` (K4; refs `triage/liqref-recipe-from-reduced-file-v3`, `feature/liqref-recipe-from-reduced-file`, `qa/liqref-recipe-from-reduced-file`) ·
-**Status:** v3 dispatched 2026-12-07, attempt 3 of 3, the last before the cap. v2 was built at `1e3743d`: the gate passed, every item of v1's review and all but two rows of v2's table are answered, and the review gate rejected it on two items in the reader and those two rows (`todo.md` at `19784fa`). v2 was dispatched 2026-12-07, attempt 2 of 3. v1 was built at `22cbf6c`: the gate passed, the leg and the facility's checks hold, and the review gate rejected it on one item in the reader and seven values that no test takes (`todo.md` at `75daa28`). v1 was dispatched 2026-12-07, attempt 1 of 3. Written against K2's branch at `6e5ca80` and sealed to the tip K2 passed with, `76c8af1`: every file this text cites is the same at both ·
-**Base:** K2's branch at its passing tip `76c8af1`, which holds K1's passing tip `c4b04b3`: the feature branch is cut from that commit; v3 continues it from `19784fa`, the second review's commit. This work item needs K2's adapter and K1's gate. The base is `feature/liqref` once K1 and K2 are merged ·
+**Campaign:** `liqref` · **Leaf:** `liqref-recipe-from-reduced-file` (K4; refs `triage/liqref-recipe-from-reduced-file-v4`, `feature/liqref-recipe-from-reduced-file`, `qa/liqref-recipe-from-reduced-file`) ·
+**Status:** v4 dispatched 2026-12-08, the attempt the maintainer allowed past the cap: narrow, one function of the reader with its tests, and four corrections ("What v4 asks"). v3 was built at `cf3aa11`: the gate passed, and the review gate rejected it on one item (`todo.md` at `e313475`). Before that: v3 dispatched 2026-12-07, attempt 3 of 3. v2 was built at `1e3743d`: the gate passed, every item of v1's review and all but two rows of v2's table are answered, and the review gate rejected it on two items in the reader and those two rows (`todo.md` at `19784fa`). v2 was dispatched 2026-12-07, attempt 2 of 3. v1 was built at `22cbf6c`: the gate passed, the leg and the facility's checks hold, and the review gate rejected it on one item in the reader and seven values that no test takes (`todo.md` at `75daa28`). v1 was dispatched 2026-12-07, attempt 1 of 3. Written against K2's branch at `6e5ca80` and sealed to the tip K2 passed with, `76c8af1`: every file this text cites is the same at both ·
+**Base:** K2's branch at its passing tip `76c8af1`, which holds K1's passing tip `c4b04b3`: the feature branch is cut from that commit; v3 continued it from `19784fa`, the second review's commit; v4 continues it from `e313475`, the third review's. This work item needs K2's adapter and K1's gate. The base is `feature/liqref` once K1 and K2 are merged ·
 **PR:** draft; stacked on K2's request; only the human merges ·
 **Requirement:** R3, its half without a window (the window's half is K11) · **Review domains:** design (block), test (block), security (advise) ·
 **Gate:** `pixi run gate` from the repository root.
@@ -73,6 +73,23 @@ another error: a sentence that says "every" has no last case. v3 takes the sente
 list in its place ("B9, exact", after section 3): what is on it is refused with the one error type, and the
 list says what is not claimed. Two advisories that the reviews carried twice are on it, with the fix the
 review itself names: a named pipe given as the file, and a search for data that has no bound.
+
+### What v4 asks
+
+v3's build passes the gate, and each row of v3's table is red but the one that could not be run as written.
+One item blocks (`todo.md` at `e313475`):
+
+1. **A named pipe put in the file's place between the reader's look and its open makes the reader wait for
+   ever.** The reader looks at the path, refuses a pipe, a socket or a device, and then opens the path by its
+   name. What stands at the path can change between the two.
+
+Beside it, four corrections that the same review lists: two sentences of earlier commit bodies; what the
+reader's description says it reads after the header; the value of T8 for a time no date holds; the
+description's "Every refusal".
+
+The maintainer allowed one attempt more on 2026-12-08, the narrow one: one function of the reader, its tests,
+and these four. A fifth is allowed only if this one fails for a reason that is not functional, such as lint or
+documentation.
 
 ## 2. Verified facts (2026-12-06; K2's branch at `6e5ca80`, the same at its passing tip `76c8af1` in every file cited; the library's copy at `bb0b41e`; the base `fbd8672`; V10 on 2026-12-07)
 
@@ -147,7 +164,8 @@ The cause is carried where the system or a parser raised one.
 | the header's values | the values of B4's, B5's and B6's rows that are refusals |
 
 Not claimed: what the interpreter raises when the two directories or the experiment are handed in as something
-that is not text (the caller's error). A time of modification that no date holds is not a refusal: the note
+that is not text (the caller's error). The same holds for a path that is neither text, nor bytes, nor a path object (a
+number, `None`, a list): the interpreter's `TypeError` (said in v4). A time of modification that no date holds is not a refusal: the note
 says so and gives the seconds.
 
 ### Values added in v3 (each belongs to the row named, and is taken by the test named)
@@ -169,6 +187,40 @@ says so and gives the seconds.
 
 The next commit's body corrects the two sentences of earlier bodies that the review found untrue (`08fa066`:
 "refused on arrival"; `1e3743d`: "unchanged but for the directories' note").
+
+### B9's row for the file, with its way (v4)
+
+B9 says of a named pipe that it "is refused promptly and neither read nor written to". v3 wrote what must
+happen and not how; the build looked at the path and then opened it by its name. v4 gives the way, in one
+function of the reader, `_header`:
+
+| Step | What the reader does |
+|---|---|
+| the look | `os.stat` on the path, as v3 does: a named pipe, a socket or a device that stands there is refused and is not opened |
+| the open | the path is opened for reading without blocking and without taking a terminal (`os.open` with `O_RDONLY`, `O_NONBLOCK` and `O_NOCTTY`), so the open returns at once, whatever stands at the path by then. Where the system refuses the open (a socket put there; a file that is gone), that is K2's error with the system's error as its cause, as v3 gives it |
+| the look at what was opened | `os.fstat` on the descriptor. A named pipe or a device is refused with the sentence of the look; it was opened, and nothing is read from it or written to it. A directory is refused as v3 refuses one, by the system's own error as the cause. A regular file is read through that descriptor, with v3's bounds, and its time of modification is the descriptor's |
+| the end | the descriptor is closed when the function returns and when it raises, also when the system's error for a directory comes from wrapping the descriptor (Python leaves it open then) |
+
+The standing sentences this acts with, and what holds for each:
+
+- B9, "refused promptly and neither read nor written to": holds, for a pipe that stands at the path at the
+  look and for one put there after it.
+- The reader's description at `cf3aa11`, "refused without being opened": holds for what stands at the path at
+  the look. What is put there afterwards is opened without blocking and not read. The description says both.
+- "A directory is refused by the system's own error": holds, at the look and after it.
+- v3's bounds on a header line and on the search for data, and every other row of B9: not touched.
+- v3's value of T9, a pipe given as the file: stays.
+
+### Values added in v4 (each belongs to the row named, and is taken by the test named)
+
+| Row | Value | Test | The wrong build it tells apart |
+|---|---|---|---|
+| B9 | the look answers for a regular file, and when the reader opens the path a named pipe **without a writer** stands there. The test puts it there from inside the look: it stands a function in the place of the `os.stat` the reader calls, which takes the real answer, moves the pipe onto the path and returns that answer. Expected: K2's error with the sentence for a file that is not a regular file, within the test's bound. The test shows first that it built the state: the function was called for the path, and a pipe stands at the path afterwards. The call runs in a thread; if it has not returned at the bound the test fails, and it frees the thread by opening the pipe for writing | T9 | the path opened by its name after the look (this branch at `cf3aa11`): the call does not return |
+| B9 | the same, with a pipe that **has a writer** and holds a header with a `# Config:` line and a row of data, written by the test: K2's error with the same sentence, and the bytes are still in the pipe afterwards (the test reads them back and compares) | T9 | the pipe opened without blocking and read as a file |
+| B9 | the same swap with a directory: K2's error with the system's error as its cause, as for a directory that stands there at the look | T9 | a directory read as an empty file; the cause dropped |
+| B9 | the review's racer: a second process puts the file and a pipe at the path in turn, as fast as it can, while the reader is called at least 200 times. Each call returns a result or raises K2's error. The calls run in a child process, which the test ends at its bound, failing. The test shows first that the racer runs: before the first call it sees a pipe at the path, and a regular file at the path | T9 | the path opened by its name after the look |
+| B9 | no descriptor is left open: the number of the process's open descriptors is the same before and after a file is read, a pipe is refused at the look, a pipe is refused after the open, a directory is refused, and a header is refused for having no `# Config:` line. The test shows first that its count sees a descriptor: the count is one higher while the test holds a file open | T9 | the descriptor left open on a refusal |
+| B7 | a time of modification that the filesystem keeps and that no date holds (seconds beyond the year 9999): the note says so and gives the seconds. The test sets the time on a file in its own directory and, where that filesystem does not keep it, on a file in the host's shared-memory directory, which it removes; the value is skipped only where `os.stat` shows that neither kept the time, and the skip says that. It takes the place of v3's value, which no host can run | T8 | the interpreter's error for such a time let through |
 
 ## 4. Files to change
 
@@ -266,6 +318,19 @@ For every value named in section 3, the guard is broken for that value alone and
    left green (`todo.md` at `19784fa`, items 3 and 4), each leave the suite red; the commit body says which
    test. The test of the large position passes under the memory limit it sets. No `todo.md` is in the tree at
    the tag. What v3 changes is in the reader and its test file.
+10. **(v4)** The builds named in the last column of "Values added in v4" each leave the suite red, the first
+    by not returning within the test's bound; the commit body says which test.
+11. **(v4)** A commit body of v4 corrects two sentences of earlier bodies: `08fa066`'s "refused on arrival" (at
+    that commit the reader said that the file could not be read, with a `FileNotFoundError`), and `1e3743d`'s
+    "unchanged but for the directories' note" (both patterns for a name and the `except` changed there too).
+12. **(v4)** The reader's description says: what is read after the header (after a first line that is not
+    blank, of at most the bound and one byte, at most the bound more); that what stands at the path at the look
+    is refused without being opened, and that what is put there afterwards is opened without blocking and not
+    read; that the refusals of B9's closed list are K2's error, and that a path which is neither text, nor
+    bytes, nor a path object raises the interpreter's `TypeError`.
+13. **(v4)** What v4 changes is in `quicknxs/liqref/reduced_file.py` and `tests/liqref_reduced_file_test.py`:
+    `git diff --stat cf3aa11..HEAD` names those two files and no other. In the reader the change is in
+    `_header` and in descriptions. No `todo.md` is in the tree at the tag.
 
 ## 9. Learnings relied on
 
@@ -386,3 +451,36 @@ advisories; acceptance 9. The declared scope names the same four files; v3 touch
 - where a direct-beam file is: in the caller's directory, in the header's, in neither;
 - the order the per-angle files were written in: that of their positions, another;
 - a file's times: modification and access equal, set apart; a time a date holds, one it does not.
+
+### v4 — 2026-12-08, dispatched, the attempt the maintainer allowed past the cap: rejected at the review gate on one item in the reader
+
+**The rejection** (`todo.md` at `e313475`; the gated commit `cf3aa11`; the gate passed, the leg 45 identical;
+135 mutations, 134 red; each row of v3's table red but the one that could not be run):
+
+1. B9: between the reader's look at the path and its open by name, a named pipe put in the file's place makes
+   the open wait for ever (shown with a second process that puts the file and a pipe there in turn).
+
+Beside it, not blocking: two sentences of earlier commit bodies that v3 was asked to correct and did not; the
+description's "reads at most the bound" after the header, where the code reads up to twice the bound and one
+byte; T8's value for a time no date holds, which no host can run; the description's "Every refusal".
+
+**The extension.** The cap of three was reached (`plans/liqref-recipe-from-reduced-file-escalate.md`). The
+maintainer, 2026-12-08: one attempt more, the narrow one; a fifth only if this one fails for a reason that is
+not functional, such as lint or documentation.
+
+**What changes in this text.** "What v4 asks"; "B9's row for the file, with its way", four steps and the
+standing sentences they act with; "Values added in v4", six rows; one sentence under B9's "Not claimed";
+acceptance 10 to 13. The declared scope names the same four files; v4 changes two of them.
+
+**Why the way is written this time.** v3 took the named pipe in from two reviews' advisories and wrote what
+must happen, not how. Both reviews had named the way: open without blocking, then decide on what was opened.
+
+**Type domains** (what each changed path acts on):
+
+- what stands at the path: at the look, a regular file, a named pipe; at the open, a regular file, a named
+  pipe without a writer, a named pipe with a writer and bytes in it, a directory; the file and a pipe in turn
+  while the reader is called. A socket put there after the look is not a value: the system refuses its open
+  (seen on a development host, 2026-12-08), and v3's rows for a file the system will not open cover it;
+- the descriptor: after a result; after a refusal at the look, after the open, of a directory, of a header;
+- a file's time of modification: one a date holds; one the filesystem keeps and no date holds; one the
+  filesystem does not keep.
