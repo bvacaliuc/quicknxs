@@ -12,7 +12,8 @@ B2. A file of the new workflow: its name is ``REFL_<digits>_combined<suffix>.dat
 before the first line that does not start with ``#``) one starts with ``# Config:``, and what follows ``# Config: ``
 is a JSON object. The first such line is taken, as the library's own loader takes it. Anything else is refused with
 a sentence that says what is wrong; a header line longer than LINE_BOUND bytes is refused, and so is a file with no
-data after its header, and an empty one.
+data after its header, and an empty one. After the header the reader reads the first line, of at most LINE_BOUND
+bytes and one; if that line is blank, it reads at most LINE_BOUND bytes more, for anything that is not blank.
 
 B3. The runs come from the per-angle files beside it (``REFL_<sequence>_<position>_<run><suffix>.dat``, the opened
 file's own sequence and suffix, compared whole: the suffix is text, not a pattern): positions 1 to n, each once, in
@@ -35,8 +36,12 @@ is not opened, and a name not found is a note, not a refusal.
 B7, B8. A note says that the file does not name the release that wrote it, with its time of modification. Notes are
 ``Note(kind, about, sentence)`` of the closed list ``KINDS``.
 
-B9. Every refusal is K2's ``LiqrefError``; an error of the system while the file is read or its directory listed is
-raised as that type with the system's error as its cause.
+B9. The refusals of B9's closed list are K2's ``LiqrefError``; an error of the system while the file is read or its
+directory listed is raised as that type with the system's error as its cause. A path that is neither text, nor bytes,
+nor a path object raises the interpreter's ``TypeError``. What stands at the path when the reader looks at it -- a
+named pipe, a socket, a device -- is refused without being opened; what is put there after the look is opened
+without blocking and is not read: a named pipe or a device is refused, a directory is refused by the system's own
+error. The one descriptor the reader opens is closed whether it reads the file or refuses it.
 
 B10. The header's object is parsed as JSON and by nothing else; no path the header holds is opened or listed.
 """
@@ -76,9 +81,13 @@ class Opened:
 
 
 def _header(path):
-    """(the first `# Config:` object, the file's time of modification). A file that is not a regular file -- a named
-    pipe, a socket, a device -- is refused without being opened; a directory is refused by the system's own error.
-    After the header, the reader reads at most LINE_BOUND bytes for the first line that is not blank."""
+    """(the first `# Config:` object, the file's time of modification). The look: what stands at the path, a named
+    pipe, a socket or a device, is refused without being opened. The open: without blocking and without taking a
+    terminal, so that it returns at once whatever stands at the path by then. The look at what was opened: a named pipe
+    or a device is refused and nothing is read from it or written to it; a directory is refused by the system's own
+    error; a regular file is read through that descriptor. The descriptor is closed when this returns and when it
+    raises. After the header the reader reads its first line, of at most LINE_BOUND bytes and one, and if that line is
+    blank at most LINE_BOUND bytes more, for anything that is not blank."""
     config_line, data, empty, too_long = None, False, True, False
     try:
         mode = os.stat(path).st_mode
@@ -87,8 +96,18 @@ def _header(path):
     if stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode) or stat.S_ISCHR(mode) or stat.S_ISBLK(mode):
         raise LiqrefError("the file is not a regular file: it is not opened")
     try:
-        with open(path, "rb") as handle:
-            modified = os.fstat(handle.fileno()).st_mtime
+        descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
+    except OSError as error:
+        raise LiqrefError("the file could not be read (%s)" % type(error).__name__) from error
+    try:
+        # what stands at the path may have changed since the look (B9, v4): look again, at what was opened
+        status = os.fstat(descriptor)
+        if stat.S_ISFIFO(status.st_mode) or stat.S_ISCHR(status.st_mode) or stat.S_ISBLK(status.st_mode):
+            raise LiqrefError("the file is not a regular file: it was put at the path after the look, opened without "
+                              "blocking and not read")
+        modified = status.st_mtime
+        # closefd=False: the descriptor is this function's to close, also when wrapping it raises for a directory
+        with open(descriptor, "rb", closefd=False) as handle:
             while True:
                 raw = handle.readline(LINE_BOUND + 1)
                 if not raw:
@@ -108,6 +127,8 @@ def _header(path):
                     config_line = text
     except OSError as error:
         raise LiqrefError("the file could not be read (%s)" % type(error).__name__) from error
+    finally:
+        os.close(descriptor)
     if empty:
         raise LiqrefError("the file is empty")
     if too_long:

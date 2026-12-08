@@ -656,7 +656,8 @@ def test_v3_the_header_and_the_name(tmp_path, reader, places, monkeypatch):
 
     def counting(file, *args, **named):
         handle = real_open(file, *args, **named)
-        if not isinstance(file, int) and os.fspath(file) == path:
+        # by its path, or (v4) by a descriptor of the same file: the reader opens the path and wraps the descriptor
+        if (os.path.samestat(os.fstat(file), os.stat(path)) if isinstance(file, int) else os.fspath(file) == path):
             counters.append(_Counting(handle))
             return counters[-1]
         return handle
