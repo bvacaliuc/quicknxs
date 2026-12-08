@@ -703,8 +703,7 @@ def test_v3_paths_the_system_cannot_take_and_a_pipe(tmp_path, reader, places):
 def test_v3_the_header_directory_is_not_looked_in_and_the_time(tmp_path, reader, places):
     """T5 (v3; B4, B6): the header's direct-beam directory names another, empty directory, both direct-beam files in
     the caller's directory: both are noted as found. T8 (v3; B7): the file's time of access set apart from its time of
-    modification: the note gives the time of modification; a time of modification that no date holds: the note says so
-    and gives the seconds (where the filesystem takes such a time)."""
+    modification: the note gives the time of modification."""
     empty = tmp_path / "empty"
     empty.mkdir()
     path = write_sequence(tmp_path / "beams-elsewhere", settings={"_DBpath_override": str(empty)})
@@ -714,12 +713,7 @@ def test_v3_the_header_directory_is_not_looked_in_and_the_time(tmp_path, reader,
     os.utime(path, (1700000000.0, 946684800.0))
     writer = [note for note in reader.open_reduced_file(path, *places).notes if note.kind == "the writer not stated"]
     assert "2000-01-01 00:00:00" in writer[0].sentence, writer[0].sentence
-    try:
-        os.utime(path, (1700000000.0, 1e20))
-    except (OverflowError, OSError, ValueError):
-        pytest.skip("the filesystem takes no such time: this value is not run")
-    writer = [note for note in reader.open_reduced_file(path, *places).notes if note.kind == "the writer not stated"]
-    assert "no date" in writer[0].sentence and "seconds" in writer[0].sentence, writer[0].sentence
+    # a time no date holds: v4's value (test_v4_a_time_no_date_holds) takes the place of v3's, which no host could run
 
 
 @pytest.mark.timeout(60)
@@ -752,3 +746,256 @@ def test_v3_the_leg_goes_on_with_its_copies(tmp_path):
     (beams / "DB_made_up_2.txt").write_bytes(b"made up, changed\n")
     outcome, detail = file_truth.reduce_row(row)
     assert outcome == "cannot" and detail.startswith("manifest row 8:"), (outcome, detail)
+
+
+# ------------------------------------------------------------------------------------------------ v4
+def _swap_at_the_look(patch, path, put):
+    """Stand a function in the place of the `os.stat` the reader calls: for ``path`` it takes the real answer, then
+    calls ``put()``, which puts something else at the path, and returns that answer. Returns the paths it swapped
+    for."""
+    real, called = os.stat, []
+
+    def looked(target, *args, **kwargs):
+        answer = real(target, *args, **kwargs)
+        if not called and os.fspath(target) == path:
+            called.append(os.fspath(target))
+            put()
+        return answer
+
+    patch.setattr(os, "stat", looked)
+    return called
+
+
+def _in_a_thread(call, bound, free):
+    """``call()`` in a thread: {"value": ...} or {"error": ...}. If it has not returned at ``bound`` seconds, ``free()``
+    lets it go and the test fails."""
+    import threading
+
+    box = {}
+
+    def run():
+        try:
+            box["value"] = call()
+        except BaseException as error:  # noqa: BLE001 -- what the call raised is the test's to read
+            box["error"] = error
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    thread.join(bound)
+    if thread.is_alive():
+        free()
+        thread.join(bound)
+        pytest.fail("the call did not return within %s s: it waited on what stands at the path" % bound)
+    return box
+
+
+def _free_a_pipe(path):
+    """A writer opens and closes the pipe at ``path``, so that a reader waiting in its open goes on."""
+    try:
+        os.close(os.open(path, os.O_WRONLY | os.O_NONBLOCK))
+    except OSError:
+        pass
+
+
+@pytest.mark.timeout(120)
+def test_v4_what_is_put_at_the_path_after_the_look(tmp_path, reader, places, monkeypatch):
+    """T9 (v4; B9): at the look a regular file stands at the path; by the open, a named pipe without a writer, a named
+    pipe whose writer has put a header and a row of data in it, or a directory. The pipes: K2's error for a file that
+    is not a regular file, within the bound, and the pipe's bytes are still in it afterwards. The directory: K2's error
+    with the system's error as its cause, as for a directory that stands there at the look. The test shows first that
+    it built each state: the function stood for `os.stat` was called for the path, and the thing put there stands
+    there afterwards."""
+    import stat
+
+    from quicknxs.liqref.adapter import LiqrefError
+
+    # a pipe without a writer
+    path = write_sequence(tmp_path / "no-writer")
+    pipe = str(tmp_path / "pipe-1")
+    os.mkfifo(pipe)
+    with monkeypatch.context() as patch:
+        called = _swap_at_the_look(patch, path, lambda: os.replace(pipe, path))
+        box = _in_a_thread(lambda: reader.open_reduced_file(path, *places), 10, lambda: _free_a_pipe(path))
+    assert called == [path] and stat.S_ISFIFO(os.lstat(path).st_mode), called
+    assert isinstance(box.get("error"), LiqrefError) and "not a regular file" in str(box["error"]), box
+    # a pipe with a writer, holding a header with a `# Config:` line and a row of data
+    path = write_sequence(tmp_path / "a-writer")
+    with open(path, "rb") as handle:
+        written = handle.read()
+    assert b"# Config:" in written and len(written) < 65536
+    pipe = str(tmp_path / "pipe-2")
+    os.mkfifo(pipe)
+    holder = os.open(pipe, os.O_RDWR | os.O_NONBLOCK)
+    try:
+        assert os.write(holder, written) == len(written)
+        with monkeypatch.context() as patch:
+            called = _swap_at_the_look(patch, path, lambda: os.replace(pipe, path))
+            box = _in_a_thread(lambda: reader.open_reduced_file(path, *places), 10, lambda: None)
+        assert called == [path] and stat.S_ISFIFO(os.lstat(path).st_mode), called
+        assert isinstance(box.get("error"), LiqrefError) and "not a regular file" in str(box["error"]), box
+        back = b""
+        while True:
+            try:
+                chunk = os.read(holder, 65536)
+            except BlockingIOError:
+                break
+            if not chunk:
+                break
+            back += chunk
+        assert back == written, (len(back), len(written))  # nothing was read from the pipe
+    finally:
+        os.close(holder)
+    # a directory
+    standing = tmp_path / "standing" / "REFL_86460_combined.dat"
+    standing.mkdir(parents=True)
+    at_the_look = _refused(reader, standing, places, "could not be read")
+    path = write_sequence(tmp_path / "a-directory")
+    directory = tmp_path / "directory-put"
+    directory.mkdir()
+
+    def put_a_directory():
+        os.unlink(path)
+        os.rename(str(directory), path)
+
+    with monkeypatch.context() as patch:
+        called = _swap_at_the_look(patch, path, put_a_directory)
+        box = _in_a_thread(lambda: reader.open_reduced_file(path, *places), 10, lambda: None)
+    assert called == [path] and stat.S_ISDIR(os.lstat(path).st_mode), called
+    error = box.get("error")
+    assert isinstance(error, LiqrefError) and isinstance(error.__cause__, IsADirectoryError), box
+    assert str(error) == str(at_the_look) and type(at_the_look.__cause__) is IsADirectoryError, (error, at_the_look)
+
+
+RACER = r"""
+import os, sys
+path, regular, fifo = sys.argv[1:4]
+first, second = path + ".r", path + ".p"
+while True:
+    os.link(regular, first)
+    os.replace(first, path)
+    os.link(fifo, second)
+    os.replace(second, path)
+"""
+
+CALLS = r"""
+import os, stat, sys, time
+path, raw, beams, count = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
+seen, deadline = set(), time.monotonic() + 20
+while seen != {"fifo", "regular"} and time.monotonic() < deadline:
+    try:
+        mode = os.lstat(path).st_mode
+    except FileNotFoundError:
+        continue
+    seen.add("fifo" if stat.S_ISFIFO(mode) else "regular" if stat.S_ISREG(mode) else "other")
+print("seen", " ".join(sorted(seen)), flush=True)
+if seen != {"fifo", "regular"}:
+    sys.exit(3)
+from quicknxs.liqref import reduced_file
+from quicknxs.liqref.adapter import LiqrefError
+results = refused = 0
+for _ in range(count):
+    try:
+        reduced_file.open_reduced_file(path, raw, beams)
+        results += 1
+    except LiqrefError:
+        refused += 1
+print("calls", results, refused, flush=True)
+"""
+
+
+@pytest.mark.timeout(180)
+def test_v4_the_racer(tmp_path, places):
+    """T9 (v4; B9): a second process puts a regular file and a named pipe at the path in turn, as fast as it can, while
+    the reader is called 200 times in a child process. Each call returns a result or raises K2's error; the child is
+    ended at the bound, failing. The child shows first that the racer runs: it sees a pipe and a regular file at the
+    path before the first call."""
+    import subprocess
+    import sys
+
+    path = write_sequence(tmp_path / "raced")
+    sources = tmp_path / "sources"
+    sources.mkdir()
+    regular, fifo = str(sources / "regular.dat"), str(sources / "fifo")
+    with open(path, "rb") as handle, open(regular, "wb") as copy:
+        copy.write(handle.read())
+    os.mkfifo(fifo)
+    racer = subprocess.Popen([sys.executable, "-c", RACER, path, regular, fifo])
+    try:
+        done = subprocess.run([sys.executable, "-c", CALLS, path, places[0], places[1], "200"], cwd=REPO,
+                              capture_output=True, text=True, timeout=90)
+    except subprocess.TimeoutExpired:
+        pytest.fail("the calls did not end within 90 s: a call waited on the pipe")
+    finally:
+        racer.kill()
+        racer.wait(10)
+    assert done.returncode == 0, (done.stdout, done.stderr[-2000:])
+    lines = done.stdout.split("\n")
+    assert lines[0] == "seen fifo regular", done.stdout
+    results, refused = (int(word) for word in lines[1].split()[1:])
+    assert lines[1].startswith("calls ") and results + refused == 200, done.stdout
+
+
+def _descriptors():
+    return len(os.listdir("/proc/self/fd"))
+
+
+@pytest.mark.skipif(not os.path.isdir("/proc/self/fd"), reason="no /proc/self/fd to count descriptors with: not run")
+@pytest.mark.timeout(60)
+def test_v4_no_descriptor_is_left_open(tmp_path, reader, places, monkeypatch):
+    """T9 (v4; B9): the number of open descriptors is the same before and after a file is read, a pipe is refused at
+    the look, a pipe is refused after the open, a directory is refused, and a header is refused for having no
+    `# Config:` line. The test shows first that its count sees a descriptor."""
+    path = write_sequence(tmp_path / "read")
+    before = _descriptors()
+    with open(path, "rb"):
+        assert _descriptors() == before + 1
+    assert _descriptors() == before
+    reader.open_reduced_file(path, *places)
+    assert _descriptors() == before, "a file read"
+    pipe = tmp_path / "pipe-at-the-look" / "REFL_86460_combined.dat"
+    pipe.parent.mkdir()
+    os.mkfifo(str(pipe))
+    _refused(reader, pipe, places, "not a regular file")
+    assert _descriptors() == before, "a pipe refused at the look"
+    swapped = write_sequence(tmp_path / "pipe-after")
+    put = str(tmp_path / "pipe-put")
+    os.mkfifo(put)
+    with monkeypatch.context() as patch:
+        _swap_at_the_look(patch, swapped, lambda: os.replace(put, swapped))
+        _refused(reader, swapped, places, "not a regular file")
+    assert _descriptors() == before, "a pipe refused after the open"
+    directory = tmp_path / "a-directory" / "REFL_86460_combined.dat"
+    directory.mkdir(parents=True)
+    _refused(reader, directory, places, "could not be read")
+    assert _descriptors() == before, "a directory refused"
+    plain = write_sequence(tmp_path / "no-config")
+    _rewrite(plain, lambda text: "\n".join(line for line in text.split("\n") if not line.startswith("# Config:")))
+    _refused(reader, plain, places, "no line that starts with '# Config:'")
+    assert _descriptors() == before, "a header refused for having no '# Config:' line"
+
+
+@pytest.mark.timeout(60)
+def test_v4_a_time_no_date_holds(tmp_path, reader, places):
+    """T8 (v4; B7): a time of modification that the filesystem keeps and that no date holds (seconds beyond the year
+    9999): the note says so and gives the seconds. Set on a file in the test's own directory and, where that
+    filesystem does not keep it, on one in the host's shared-memory directory, which the test removes; skipped only
+    where `os.stat` shows that neither kept the time."""
+    import tempfile
+
+    far = 300000000000.0  # seconds: in the year 11476
+
+    def opened_at(directory):
+        path = write_sequence(directory)
+        os.utime(path, (1700000000.0, far))
+        if os.stat(path).st_mtime != far:
+            return None
+        return reader.open_reduced_file(path, *places)
+
+    opened, where = opened_at(tmp_path / "far"), "the test's own directory"
+    if opened is None and os.path.isdir("/dev/shm"):
+        with tempfile.TemporaryDirectory(dir="/dev/shm") as shared:
+            opened, where = opened_at(os.path.join(shared, "far")), "/dev/shm"
+    if opened is None:
+        pytest.skip("neither the test's directory nor /dev/shm kept a time beyond the year 9999 (os.stat): not run")
+    writer = [note for note in opened.notes if note.kind == "the writer not stated"]
+    assert "no date" in writer[0].sentence and "%r seconds" % far in writer[0].sentence, (where, writer[0].sentence)
