@@ -1,8 +1,8 @@
 # Plan: `liqref-direct-beam-file` — a direct beam is an object read from a spectrum file, it knows where it came from, and each way it can fail is noticed
 
-**Campaign:** `liqref` · **Leaf:** `liqref-direct-beam-file` (K5; refs `triage/liqref-direct-beam-file-v3`, `feature/liqref-direct-beam-file`, `qa/liqref-direct-beam-file`) ·
-**Status:** v3 dispatched 2026-12-07, attempt 3 of 3, the last before the cap. v2 was built at `aca5f26`: the gate passed, nine of the first review's twelve items and the rule's bounds are answered, and the review gate rejected it on three items in the module and four values whose wrong build still passes (`todo.md` at `a210170`). v2 was dispatched 2026-12-07, attempt 2 of 3. v1 was built at `e05560e`: the gate passed, the leg, the staging and the reading of a well formed file hold, and the review gate rejected it on four behaviours of the module and eight values that no test takes (`todo.md` at `7397fe9`). v1 was dispatched 2026-12-07, attempt 1 of 3. Written against K2's branch at `6e5ca80` and sealed to the tip K2 passed with, `76c8af1`: every file this text cites is the same at both ·
-**Base:** K2's branch at its passing tip `76c8af1`, which holds K1's passing tip `c4b04b3`: the feature branch is cut from that commit; v3 continues it from `a210170`, the second review's commit. This work item needs K2's adapter and K1's gate. The base is `feature/liqref` once K1 and K2 are merged ·
+**Campaign:** `liqref` · **Leaf:** `liqref-direct-beam-file` (K5; refs `triage/liqref-direct-beam-file-v4`, `feature/liqref-direct-beam-file`, `qa/liqref-direct-beam-file`) ·
+**Status:** v4 dispatched 2026-12-08, the attempt the maintainer allowed past the cap: narrow, two files, the module not touched ("What v4 asks"). v3 was built at `b2203bf`: the gate passed and the module is exact, and the review gate rejected it on three items, none in the module (`todo.md` at `d46e78b`). Before that: v3 dispatched 2026-12-07, attempt 3 of 3. v2 was built at `aca5f26`: the gate passed, nine of the first review's twelve items and the rule's bounds are answered, and the review gate rejected it on three items in the module and four values whose wrong build still passes (`todo.md` at `a210170`). v2 was dispatched 2026-12-07, attempt 2 of 3. v1 was built at `e05560e`: the gate passed, the leg, the staging and the reading of a well formed file hold, and the review gate rejected it on four behaviours of the module and eight values that no test takes (`todo.md` at `7397fe9`). v1 was dispatched 2026-12-07, attempt 1 of 3. Written against K2's branch at `6e5ca80` and sealed to the tip K2 passed with, `76c8af1`: every file this text cites is the same at both ·
+**Base:** K2's branch at its passing tip `76c8af1`, which holds K1's passing tip `c4b04b3`: the feature branch is cut from that commit; v3 continued it from `a210170`, the second review's commit; v4 continues it from `d46e78b`, the third review's. This work item needs K2's adapter and K1's gate. The base is `feature/liqref` once K1 and K2 are merged ·
 **PR:** draft; stacked on K2's request; only the human merges ·
 **Requirement:** R5, its half without a window (the panel and the dialog are K18; making a direct beam from runs is K14; writing the origin into a reduced file is K6) · **Review domains:** design (block), numerical (block), test (advise) ·
 **Gate:** `pixi run gate` from the repository root.
@@ -71,6 +71,23 @@ v3 asks for these, with as little new code in the module as they need: it is the
 a fault that v2's own change brought in. What the same review lists beside them and what the first review
 carried go to a list of the module's limits in the ledger, for a later work item; the sentences of this plan
 that claimed more than is built are narrowed ("Narrowed in v3").
+
+### What v4 asks
+
+v3's build is exact in the module: the rule for two pixels on each grid tried, a pixel or an angle that is not a
+finite number treated as lacking on each path, each file read as the library reads it. The review gate rejected
+it on three items, none of them in the module (`todo.md` at `d46e78b`):
+
+1. **The leg turns a host's fault into a verdict against the work.** v3 made the leg catch the error of a row
+   whose direct beam cannot be read. The catch takes an error with a host's number too, so K1's machinery never
+   sees it: the gate ends with a failed row where v2 ended with a host error and no verdict.
+2. **One wrong build of T5 stays green:** the two times exchanged in the text of an answer.
+3. **Two cases of T5 that acceptance 10 asks for are not built:** a copy that lacks the direct pixel under a
+   recorded hash that matches, and "gone" with the caller's word to use a changed copy.
+
+The maintainer allowed one attempt more on 2026-12-08, the narrow one: the leg and the one test, two files, the
+module not touched. A fifth is allowed only if this one fails for a reason that is not functional, such as
+lint or documentation.
 
 ## 2. Verified facts (2026-12-06; K2's branch at `6e5ca80`, the same at its passing tip `76c8af1` in every file cited; the library's copy at `bb0b41e`)
 
@@ -174,6 +191,66 @@ it comes about are listed.
 | B3 | the fixture's time of access is set apart from its time of modification | T2 or T3 | the time of access taken |
 | B2 | a file of four columns in every row (not one long row among three-column rows): refused | T2 | only rows of different lengths refused |
 
+### Behaviours made exact in v4
+
+v3's row for B10 and row 11 of section 5 act on one input: a row whose direct beam raises. v3's row says what
+the leg prints; row 11 says who decides whose fault an error is. v4 says how the two go together, and changes
+neither.
+
+| Row | What it says now |
+|---|---|
+| B10, with section 5 row 11 | **A host's fault is the machinery's to tell; another error of a row's direct beam is told by the leg, by its type.** When a row's direct beam raises, the leg reads the error's chain as the machinery reads it (`rows.describe`: the error and what it was raised from, its causes and its contexts). If an error of that chain carries one of the machinery's host numbers, the leg raises K2's error under the message "a direct beam could not be read", which names no file, with the row's error as its cause. The machinery then gives a host error and no verdict, in its own text: the row's label, the error's type and the number's name. If no error of the chain carries a host's number, the leg answers "not as recorded" with the error's type, as v3 does. Nothing of an error's text is printed in either case |
+
+The three kinds, and what becomes of each:
+
+| What the row's direct beam raises | The leg | The gate |
+|---|---|---|
+| a chain in which an error carries a host's number, also when another error of the chain carries another number | raises K2's error, "a direct beam could not be read", the row's error as its cause | a host error, no verdict |
+| a chain with numbers, none of them a host's (v3's two values: a directory that cannot be searched; a directory that is a file) | answers "not as recorded", with the error's type | a failed row |
+| a chain without a number (a copy that is not text, recorded under its own hash) | answers "not as recorded", with the error's type | a failed row |
+
+### T5's table (v4)
+
+What `tell` answers, as the module at `b2203bf` is built; v4 does not change the module. T5 runs each line, once
+with a record that holds a path and once with a record that holds a name. In the lines "lacks" the copy has no
+direct pixel; the other ways of lacking (no detector angle; a pixel or an angle that is not a finite number) are
+v3's values and stay.
+
+| The copy | The record's hash | The caller's word to use a changed copy | The answer | Goes on |
+|---|---|---|---|---|
+| gone | none | not given | gone | no |
+| gone | none | given | gone | no |
+| gone | recorded | not given | gone | no |
+| gone | recorded | given | gone | no |
+| whole | none | not given | not verified | yes |
+| whole | none | given | not verified | yes |
+| whole | equal to the copy's | not given | verified | yes |
+| whole | equal to the copy's | given | verified | yes |
+| whole | different | not given | changed | no |
+| whole | different | given | used though changed | yes |
+| lacks | none | not given | lacks the direct pixel or the detector angle | no |
+| lacks | none | given | lacks the direct pixel or the detector angle | no |
+| lacks | equal to the copy's | not given | lacks the direct pixel or the detector angle | no |
+| lacks | equal to the copy's | given | lacks the direct pixel or the detector angle | no |
+| lacks | different | not given | changed | no |
+| lacks | different | given | lacks the direct pixel or the detector angle | no |
+| does not parse | none | not given | K2's error | — |
+| does not parse | none | given | K2's error | — |
+| does not parse | equal to the copy's | not given | K2's error | — |
+| does not parse | equal to the copy's | given | K2's error | — |
+| does not parse | different | not given | changed | no |
+| does not parse | different | given | K2's error | — |
+
+### Values added in v4 (each belongs to the row named, and is taken by the test named)
+
+| Row | Value | Test | The wrong build it tells apart |
+|---|---|---|---|
+| B10, section 5 row 11 | a made-up row whose copy's read raises an error with the number of an input/output error (put into the `open` the module reads a copy with): `reduce_row` raises K2's error; the machinery's reading of what was raised (`rows.describe`, then `rows.classify` with a directory that answers) is "host"; the message of the error raised does not hold the copy's name | T9 | the error caught and answered "not as recorded" (this branch at `b2203bf`) |
+| B10, section 5 row 11 | the same, with a chain that holds a permission error and under it an input/output error: raised, and read as "host" | T9 | the first error of the chain looked at and no other |
+| B10 | v3's two rows (a directory that cannot be searched; a directory that is a file) and a copy that is not text, recorded under its own hash: each answers "not as recorded" with the error's type, and nothing is raised | T9 | each error of a row raised to the machinery |
+| B5, B6 | each line of T5's table, by a record with a path and by a record with a name | T5 | "verified" answered before the look for the direct pixel; "gone" going on with the caller's word |
+| B5, B6 | in "changed" and in "used though changed", with two hashes that differ and two times that differ: each of the four values together with the words that stand before it in the text (`its hash is <the copy's>`, `the recorded one <the recorded hash>`, `the file's time is <the copy's>`, `the recorded time <the recorded time>`), and each under its own key in the details | T5 | the two times exchanged in the text; the two hashes exchanged in the text |
+
 ## 4. Files to change
 
 | File | What |
@@ -266,6 +343,12 @@ For every value named in section 3, the guard is broken for that value alone and
     at v1 stops at v3: the cases of T5 are run for a record with a hash and for one without, with and without the
     caller's word to use a changed copy. No `todo.md` is in the tree at the tag.
 11. **(v3)** The pull request names the module's limits that are not answered here, as the ledger lists them.
+12. **(v4)** The builds named in the last column of "Values added in v4" each leave the suite red; the commit
+    body says which test. What v4 changes is in `gate/beam_truth.py` and `tests/liqref_direct_beam_test.py`:
+    `git diff --stat b2203bf..HEAD` names those two files and no other, and `quicknxs/liqref/direct_beam.py` is
+    byte for byte v3's.
+13. **(v4)** T5 holds the 22 lines of "T5's table" and runs each by a path and by a name.
+14. **(v4)** No `todo.md` is in the tree at the tag.
 
 ## 9. Learnings relied on
 
@@ -395,3 +478,39 @@ to case; a file's error written as zero. Each needs new code in the module and n
   times;
 - a row of the leg: its copy read; its copy raising an error of the system (a directory that cannot be
   searched; a directory that is a file).
+
+### v4 — 2026-12-08, dispatched, the attempt the maintainer allowed past the cap: rejected at the review gate on three items, none in the module
+
+**The rejection** (`todo.md` at `d46e78b`; the gated commit `b2203bf`; the gate passed, the leg 45 identical;
+137 mutations, 136 red and one equivalent; the module exact):
+
+1. B10, section 5 row 11: the leg's new `except` takes a row's error whatever it carries, so a host's number
+   never reaches the machinery and a host's fault ends as a failed row.
+2. T5: the two times exchanged in the text of an answer stay green.
+3. T5, acceptance 10: a copy that lacks the direct pixel under a hash that matches, and "gone" with the
+   caller's word, are not built.
+
+**The extension.** The cap of three was reached (`plans/liqref-direct-beam-file-escalate.md`). The maintainer,
+2026-12-08: one attempt more, the narrow one; a fifth only if this one fails for a reason that is not
+functional, such as lint or documentation.
+
+**What changes in this text.** "What v4 asks"; "Behaviours made exact in v4", one row and the table of its
+three kinds; "T5's table"; "Values added in v4", five rows; acceptance 12 to 14. The declared scope names the
+same four files; v4 changes two of them.
+
+**The standing rows the amended row acts with,** and what holds for each:
+
+- section 5 row 11 ("in the gate, the machinery decides whose fault it is"): holds, for an error with a
+  host's number;
+- v3's row for B10 ("the leg prints nothing of an error's text"): holds; the leg's own answer gives the
+  error's type, and the machinery's text for a host error gives the type and the number's name;
+- v2's row "the hash comes first": not touched; the change is in what the leg does after `tell` has raised.
+
+**Type domains** (what each changed path acts on):
+
+- what a row's direct beam raises: a chain with a host's number; with a host's number under another number;
+  with numbers and no host's; without a number;
+- a copy against its record, for `tell`: gone, whole, lacking the direct pixel, not parsing; the record's hash
+  none, equal, different; the caller's word given, not given; the record with a path, with a name;
+- the text and the details of "changed" and of "used though changed": two hashes and two times, each with
+  the words before it and under its key.
