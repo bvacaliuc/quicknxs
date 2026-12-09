@@ -194,6 +194,27 @@ def _at_most_ten(positions):
     return shown if len(positions) <= 10 else "%s and %d more" % (shown, len(positions) - 10)
 
 
+@dataclasses.dataclass(frozen=True)
+class Looked:
+    """What the reader's own look at a file's header tells (K11, B1): the header's experiment, or None."""
+
+    experiment: object
+
+
+def look(path):
+    """None where the reader's own look at the header (``_header``) refuses the file (K2's error, whatever the
+    reason) or the system cannot take the path (``ValueError``, ``UnicodeError``); else ``Looked`` of the
+    ``experiment_id`` of the header's object where that is text and not empty, of None otherwise (K11, B1). It reads
+    through ``_header`` alone and takes the first of what it returns, however many values that is."""
+    try:
+        found = _header(path)
+    except (LiqrefError, ValueError, UnicodeError):
+        return None
+    config = found[0]
+    experiment = config.get("experiment_id") if isinstance(config, dict) else None
+    return Looked(experiment if isinstance(experiment, str) and experiment else None)
+
+
 def _beams(config, directory, notes):
     beams = config.get("DBname")
     if not isinstance(beams, list):

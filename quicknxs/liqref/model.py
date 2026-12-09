@@ -16,6 +16,12 @@ kept for it); ``curves()`` gives one LIQREF result for each angle, ``combined()`
 copies; ``open`` also reads the opened file's data block, and ``opened_curve`` (its first four columns) or
 ``opened_said`` (why it was not read) hold what came of it: a file whose curve cannot be read still opens.
 
+For the window's "Load Extraction" (K11): ``open_file(path)`` opens a reduced file of the new workflow as a whole or
+not at all, with the directories ``Model(directories=...)`` gives for the header's experiment, or the library's own
+(``adapter.default_directories``); the reads of one open, the reader's and the data block's, are held to one file by
+the four numbers of its status (device, inode, size, time of modification): a file changed while it was opened is
+refused, and the model is what it was.
+
 ``LiqrefReflectivity`` is what a reader of the curve needs and no more: ``Q``, ``R``, ``dR``, ``dQ`` (copies, in the
 library's order), ``options`` (a dictionary of its own: ``Reflectivity.DEFAULT_OPTIONS`` with their defaults, and
 ``number``, ``P0``, ``PN``, ``scale`` and ``normalization`` set), ``said`` (None, or why there are no points),
@@ -26,6 +32,7 @@ inner arrays raises ``NotAvailable``, an ``AttributeError``, whose text is the s
 Unlike the package's other modules, a ``Model`` holds state: one recipe and what its reduction gave.
 """
 import copy
+import os
 
 from quicknxs.liqref.adapter import LiqrefError
 
@@ -89,11 +96,26 @@ def _empty(run, said):
     return LiqrefReflectivity([], [], [], [], _options(run, "none"), said)
 
 
+def _numbers(status):
+    """The four numbers of a file's status that tell one file and one writing of it from another (K11, B3)."""
+    return status.st_dev, status.st_ino, status.st_size, status.st_mtime_ns
+
+
+def _numbers_at(path):
+    """The four numbers of what stands at ``path`` (``os.stat``, which opens nothing), or None where the look
+    raises ``OSError`` (the reads then refuse in their own way)."""
+    try:
+        return _numbers(os.stat(path))
+    except OSError:
+        return None
+
+
 def _data_block(path):
-    """``(curve, None)``: the first four columns of the data lines of the file at ``path`` as ``Q``, ``R``, ``dR``,
-    ``dQ``; or ``(None, why)`` where the file is not read, a data line has fewer than four columns or holds text
-    that is no number, or there is no data line (K10, B3). The file is read once, whole, through the package's one
-    reader of a file (K25) with K4's bound."""
+    """``(curve, None, numbers)``: the first four columns of the data lines of the file at ``path`` as ``Q``, ``R``,
+    ``dR``, ``dQ``; or ``(None, why, numbers)`` where a data line has fewer than four columns or holds text that is no
+    number, or there is no data line; ``numbers`` the four numbers of the status the file was read under. Where the
+    read refuses: ``(None, why, None)`` (K10, B3; K11, B3). The file is read whole through the package's one reader of
+    a file (K25) with K4's bound."""
     import numpy
 
     from quicknxs.liqref import files
@@ -101,9 +123,10 @@ def _data_block(path):
     from quicknxs.liqref.reduced_file import FILE_BOUND
 
     try:
-        content, _status = files.read_regular(path, FILE_BOUND, "the file")
+        content, status = files.read_regular(path, FILE_BOUND, "the file")
     except LiqrefError as error:
-        return None, "the opened file's curve is not read: %s" % error
+        return None, "the opened file's curve is not read: %s" % error, None
+    numbers = _numbers(status)
     rows = []
     for number, line in enumerate(content.decode("utf-8", "replace").split("\n"), 1):
         fields = line.split()
@@ -111,16 +134,17 @@ def _data_block(path):
             continue
         if len(fields) < 4:
             return None, "the opened file's curve is not read: its line %d has %d columns, not four" % (
-                number, len(fields))
+                number, len(fields)), numbers
         try:
             rows.append([float(field) for field in fields])
         except ValueError:
-            return None, "the opened file's curve is not read: its line %d holds text that is no number" % number
+            return None, "the opened file's curve is not read: its line %d holds text that is no number" % number, \
+                numbers
     if not rows:
-        return None, "the opened file's curve is not read: it has no data line"
+        return None, "the opened file's curve is not read: it has no data line", numbers
     width = min(len(row) for row in rows)
     columns = numpy.array([row[:width] for row in rows], dtype=float)
-    return Curve(*(columns[:, index].copy() for index in range(4))), None
+    return Curve(*(columns[:, index].copy() for index in range(4))), None, numbers
 
 
 def _equal(a, b):
@@ -142,9 +166,10 @@ def _same(a, b):
 class Model(object):
     """One LIQREF sequence and what its reduction gave (B2)."""
 
-    def __init__(self, reduce=None):
+    def __init__(self, reduce=None, directories=None):
         self._reduce, self._recipe, self._kept, self.reductions = reduce, None, None, 0
         self.opened_curve, self.opened_said = None, None
+        self._directories = directories  # a function of the experiment: (raw runs, direct beams); None: the library's
 
     def set_recipe(self, recipe):
         self._recipe = None if recipe is None else copy.deepcopy(recipe)
@@ -177,10 +202,50 @@ class Model(object):
     def open(self, path, raw_directory, direct_beam_directory, experiment=None):
         from quicknxs.liqref.reduced_file import open_reduced_file
 
+        kept = _numbers_at(path)  # before the first read of the open (K11, B3)
         opened = open_reduced_file(path, raw_directory, direct_beam_directory, experiment)
-        self.set_recipe(opened.recipe)
-        self.opened_curve, self.opened_said = _data_block(path)  # for looking; the open stands without it (K10, B3)
+        self._take(opened, path, kept)
         return opened
+
+    def open_file(self, path):
+        """Open a reduced file of the new workflow as a whole or not at all (K11, B4): None where the reader's own
+        look does not take it (nothing else is read or looked at); else ``(opened, raw_file)``, K4's ``Opened`` and
+        the path of the sequence's first run's file, the model holding the recipe, the directories asked for the
+        header's experiment, and the file's curve. Each refusal is K2's error and leaves the model what it was. It
+        reduces nothing: the model is then ``pending``."""
+        from quicknxs.liqref import adapter, reduced_file
+
+        kept = _numbers_at(path)
+        looked = reduced_file.look(path)
+        if looked is None:
+            return None
+        experiment = looked.experiment
+        if experiment is None:
+            raise LiqrefError("the file names no experiment, so the directories of its runs are not known")
+        directories = self._directories or adapter.default_directories
+        raw, beams = (os.fspath(place) for place in directories(experiment))
+        for which, place in (("the raw runs", raw), ("the direct beams", beams)):
+            if not os.path.isdir(place):
+                raise LiqrefError("the directory of %s is not there: %s" % (which, place))
+        opened = reduced_file.open_reduced_file(path, raw, beams, experiment)
+        run = next((run for run in opened.recipe.runs if isinstance(run, int) and not isinstance(run, bool)), None)
+        if run is None:
+            raise LiqrefError("the sequence has no run that is a whole number")
+        run_file = adapter.raw_file(raw, run)
+        if not os.path.isfile(run_file):
+            raise LiqrefError("the first run's file is not there: %s" % run_file)
+        self._take(opened, path, kept)
+        return opened, run_file
+
+    def _take(self, opened, path, kept):
+        """The data block read before the model is changed, and the four numbers of the status it was read under held
+        to those ``kept`` before the first read (K11, B3); then the model takes the recipe and the curve."""
+        curve, said, numbers = _data_block(path)
+        if numbers is not None and numbers != kept:
+            raise LiqrefError("the file changed while it was opened, so its recipe and its curve may be of two "
+                              "writings: open it again")
+        self.set_recipe(opened.recipe)
+        self.opened_curve, self.opened_said = curve, said  # for looking; the open stands without it (K10, B3)
 
     def curves(self):
         """One LIQREF result for each angle of the kept result, in the positions' order, each as ``curve(run)``
