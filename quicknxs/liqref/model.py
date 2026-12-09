@@ -6,9 +6,10 @@ are the same when their runs, experiment and two directories are equal and their
 value of the same type as well as equal, through lists and dictionaries: a recipe that differs in a type alone is
 another recipe (reducing once too often is safe, once too seldom is not). ``curve(run)`` gives the
 ``LiqrefReflectivity`` of the first position of the sequence that holds ``run``, and does not raise for a run: with no
-recipe, a run the sequence does not hold, a run that is not an integer, or a reduction that failed, it gives a result
-with no points and a sentence that says which. ``open(...)`` opens a reduced file with K4's reader and makes its
-recipe the model's; if the reader refuses, the model is what it was.
+recipe, a run the sequence does not hold, a run that is not an integer, or a reduction that failed (K2's error, or an
+error of another type: each is kept as a result is; an interrupt or an exit of the interpreter passes through, and
+nothing is kept for it), it gives a result with no points and a sentence that says which. ``open(...)`` opens a reduced
+file with K4's reader and makes its recipe the model's; if the reader refuses, the model is what it was.
 
 ``LiqrefReflectivity`` is what a reader of the curve needs and no more: ``Q``, ``R``, ``dR``, ``dQ`` (copies, in the
 library's order), ``options`` (a dictionary of its own: ``Reflectivity.DEFAULT_OPTIONS`` with their defaults, and
@@ -133,10 +134,10 @@ class Model(object):
             self.reductions += 1
             try:
                 got = reduce(copy.deepcopy(self._recipe))
-            except LiqrefError as error:
+            except Exception as error:  # noqa: BLE001 -- K2's error or another: kept (D-6); an interrupt passes
                 got = error
             self._kept = (copy.deepcopy(self._recipe), got)
-        if isinstance(self._kept[1], LiqrefError):
+        if isinstance(self._kept[1], Exception):
             raise self._kept[1]
         return self._kept[1]
 
@@ -152,8 +153,8 @@ class Model(object):
         position = runs.index(run) + 1
         try:
             result = self.result()
-        except LiqrefError as error:
-            return _empty(run, "the reduction of the sequence failed: %s" % error)
+        except Exception as error:  # noqa: BLE001 -- a kept error, of whichever type: no points and its sentence
+            return _empty(run, "the reduction of the sequence failed: %s: %s" % (type(error).__name__, error))
         angle = next((angle for angle in result.angles if angle.position == position), None)
         if angle is None:
             return _empty(run, "the reduction gave no curve for run %s" % run)
