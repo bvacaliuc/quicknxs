@@ -200,6 +200,7 @@ class MainGUI(QtWidgets.QMainWindow):
     # the LIQREF sequence the window shows; results.reflectivity answers a LIQREF dataset from it
     self.liqref=LiqrefModel()
     results.use(self.liqref)
+    self._liqref_sentence=None # the last LIQREF sentence said inside a busy scope (_say_liqref)
     self.setWindowTitle(u'QuickNXS   %s'%str_version)
     self._updateInstrumentLabels()
 
@@ -493,6 +494,10 @@ class MainGUI(QtWidgets.QMainWindow):
         self._cursor_active=False
       if done:
         self.activity_indicator.show_complete(done)
+      # the indicator cleared the status bar: a LIQREF sentence said inside the scope is said once more
+      sentence, self._liqref_sentence=self._liqref_sentence, None
+      if sentence:
+        info(sentence)
 
   @contextmanager
   def busy(self, message, done=u'Complete', show_cursor=True):
@@ -777,6 +782,8 @@ class MainGUI(QtWidgets.QMainWindow):
     xy=data.xydata
     xtof=data.xtofdata
     ref_norm=self.getNorm()
+    if self.ui.normalizeXTof.isChecked() and self._not_for_liqref('normalized image', dataset_only=True):
+      ref_norm=None
     if self.ui.normalizeXTof.isChecked() and ref_norm is not None:
       ref_norm=ref_norm.Rraw
       # normalize ToF dataset for wavelength distribution
@@ -1084,8 +1091,18 @@ class MainGUI(QtWidgets.QMainWindow):
     data=self.active_data[0] if self.active_data is not None and len(self.active_data)>0 else None
     if not (results.is_liqref(data) or (not dataset_only and isinstance(self.refl, LiqrefReflectivity))):
       return False
-    info(NOT_AVAILABLE[feature])
+    self._say_liqref(NOT_AVAILABLE[feature])
     return True
+
+  def _say_liqref(self, sentence):
+    '''
+    Say a LIQREF sentence (one of ``liqref.model.NOT_AVAILABLE``, or a LIQREF result's own) at INFO: the status bar,
+    no dialog. Inside a busy scope it is remembered (the last one), because the indicator clears the status bar when
+    the outermost scope ends; ``_activity_end`` says it once more then. Outside a scope nothing is remembered.
+    '''
+    info(sentence)
+    if self._busy_depth>0:
+      self._liqref_sentence=sentence
 
   @log_call
   def calc_refl(self):
@@ -1177,7 +1194,7 @@ class MainGUI(QtWidgets.QMainWindow):
       P0=len(self.refl.Q)
       PN=0
       if self.refl.said:
-        info(self.refl.said)
+        self._say_liqref(self.refl.said)
     else:
       P0=len(self.refl.Q)-self.ui.rangeStart.value()
       PN=self.ui.rangeEnd.value()
@@ -1476,11 +1493,15 @@ class MainGUI(QtWidgets.QMainWindow):
     '''
     plots=[self.ui.gisans_pp, self.ui.gisans_mm, self.ui.gisans_pm, self.ui.gisans_mp]
     norm=self.getNorm()
-    if self._not_for_liqref('GISANS') or norm is None:
+    if self._not_for_liqref('GISANS', dataset_only=True) or norm is None:
       for plot in plots:
         plot.clear()
         plot.draw()
       return
+    if isinstance(self.refl, LiqrefReflectivity):
+      # a file just opened, its result not made yet: the one on screen is the last file's, a LIQREF result, whose
+      # options no GISANS calculation is given
+      self.calc_refl()
     for i, plot in enumerate(plots):
       if i>=len(self.active_data):
         if plot.cplot is not None:
@@ -1817,6 +1838,7 @@ class MainGUI(QtWidgets.QMainWindow):
     The result is shown in the table and can be modified by the user.
     '''
     last_file=''
+    stopped=False
     self.clearRefList(do_plot=False)
     for filename in sorted(filenames):
       # read files data and extract reflectivity
@@ -1827,6 +1849,7 @@ class MainGUI(QtWidgets.QMainWindow):
           continue
       last_file=filename
       if self._not_for_liqref('automatic extraction', dataset_only=True):
+        stopped=True
         break
       self.calc_refl()
       if (self.refl.ai*180./pi)<0.05:
@@ -1853,6 +1876,9 @@ class MainGUI(QtWidgets.QMainWindow):
       self.fileOpen(last_file, do_plot=True)
     else:
       self.openByNumber(last_file, do_plot=True)
+    if stopped:
+      # said again after the last open, which clears the status bar: it is what the window shows when this returns
+      self._say_liqref(NOT_AVAILABLE['automatic extraction'])
 
   @log_call
   def autoRef(self):
