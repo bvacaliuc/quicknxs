@@ -898,7 +898,8 @@ def test_a_saved_file_opens_again(adapter, tmp_path):
         again = reduced_file.open_reduced_file(changed[-1], *places)
         assert again.recipe.runs == RUNS, change
         assert "per-angle files that differ from QuickNXS's line" in [n.kind for n in again.notes], change
-    good = json.loads(open(paths[-1], encoding="utf-8").read().split("\n")[14][len("# QuickNXS: "):])
+    with open(paths[-1], encoding="utf-8") as handle:
+        good = json.loads(handle.read().split("\n")[14][len("# QuickNXS: "):])
 
     def variant(**change):
         line = dict(good, **change)

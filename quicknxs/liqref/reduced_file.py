@@ -44,11 +44,23 @@ without blocking and is not read: a named pipe or a device is refused, a directo
 error. The one descriptor the reader opens is closed whether it reads the file or refuses it.
 
 B10. The header's object is parsed as JSON and by nothing else; no path the header holds is opened or listed.
+
+QuickNXS's line (K6, B7). A file QuickNXS saved (``quicknxs/liqref/export.py``) carries one line more, the header's
+last: ``# QuickNXS: `` and a JSON object of ``format`` (1), ``runs`` (every run of the sequence, null where a position
+has none), ``direct_beams`` (one object for each run, its position, name and K5's record), ``quicknxs`` and
+``library``. It is read in the one pass over the header. Where it is taken, the recipe's runs are the line's (B3 does
+not apply: the per-angle files beside it are listed once and compared, and a difference is a note, not a refusal);
+``Opened.records`` holds K5's ``Record`` for each direct beam and ``Opened.written_by`` a ``Writer``; the notes say the
+runs are the line's and name both versions in place of "the writer not stated". A line of that start that is not the
+header's last is a comment like another. A line that is not of that shape is not taken: a note says why, and the file
+opens as one without it. These notes are of a second closed list, ``KINDS_SAVED``, beside ``KINDS``. The records are
+given back as data: nothing they name is opened or listed. A file without the line opens as before.
 """
 import collections
 import dataclasses
 import datetime
 import json
+import math
 import os
 import re
 
@@ -64,6 +76,12 @@ DIRECTORIES = ("_NEXUSpathRB_override", "_DBpath_override", "_Spath_override", "
 KINDS = ("runs from the per-angle files", "runs from the header", "runs that differ from the header",
          "a list completed", "settings left to the adapter", "the header's directories not used",
          "a direct-beam file found", "a direct-beam file missing", "the writer not stated")
+# the kinds only a file with QuickNXS's line can give (K6, B7): a second closed list beside KINDS
+KINDS_SAVED = ("runs from QuickNXS's line", "per-angle files that differ from QuickNXS's line", "the writer stated",
+               "QuickNXS's line not taken")
+QUICKNXS = "# QuickNXS: "
+_LINE_KEYS = ("format", "runs", "direct_beams", "quicknxs", "library")
+_BEAM_KEYS = ("position", "name", "path", "sha1", "db_runs", "mtime")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -74,11 +92,20 @@ class Note:
 
 
 @dataclasses.dataclass(frozen=True)
+class Writer:
+    quicknxs: str
+    library_version: str
+    library_commit: str
+
+
+@dataclasses.dataclass(frozen=True)
 class Opened:
     recipe: Recipe
     sequence: str
     suffix: str
     notes: tuple
+    records: tuple = ()
+    written_by: object = None
 
 
 def _header(path):
@@ -89,7 +116,7 @@ def _header(path):
     file whose size is over FILE_BOUND is refused before a line is read, and one that gives more than FILE_BOUND bytes
     while its header is read is refused. After the header the reader reads its first line, of at most LINE_BOUND bytes
     and one, and if that line is blank at most LINE_BOUND bytes more, for anything that is not blank."""
-    config_line, data, empty, too_long = None, False, True, False
+    config_line, data, empty, too_long, last = None, False, True, False, None
     with files.open_regular(path, "the file") as (handle, status):
         modified = status.st_mtime
         if status.st_size > FILE_BOUND:
@@ -116,6 +143,7 @@ def _header(path):
                 raise LiqrefError("a line of the file's header is not UTF-8 text") from error
             if config_line is None and text.startswith(CONFIG.rstrip()):
                 config_line = text
+            last = text  # the header's last line, at the end of the loop (K6, B7)
     if empty:
         raise LiqrefError("the file is empty")
     if too_long:
@@ -134,7 +162,71 @@ def _header(path):
     if not data:
         raise LiqrefError("the file holds no data after its header (nothing but blank lines in the %d bytes after it)"
                           % LINE_BOUND)
-    return config, modified
+    return config, modified, (last.rstrip("\r\n") if last is not None and last.startswith(QUICKNXS) else None)
+
+
+def _whole(value):
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _saved_line(text):
+    """(the line's object, None) if QuickNXS's line is taken (K6, B7), else (None, why it is not)."""
+    from quicknxs.liqref import direct_beam
+
+    try:
+        line = json.loads(text[len(QUICKNXS):])
+    except RecursionError:
+        return None, "it is nested deeper than the parser goes"
+    except ValueError:
+        return None, "it does not hold JSON"
+    if not isinstance(line, dict) or set(line) != set(_LINE_KEYS):
+        return None, "it is not a JSON object of the keys %s" % ", ".join(_LINE_KEYS)
+    if line["format"] != 1 or not isinstance(line["format"], int) or isinstance(line["format"], bool):
+        return None, "its format is one this reader does not know: %r" % (line["format"],)
+    runs, beams, library = line["runs"], line["direct_beams"], line["library"]
+    if not isinstance(runs, list) or any(run is not None and not _whole(run) for run in runs) or \
+            not any(run is not None for run in runs):
+        return None, "its runs are a value of another kind"
+    positions = [position for position, run in enumerate(runs, 1) if run is not None]
+    if not isinstance(beams, list) or len(beams) != len(positions) or \
+            any(not isinstance(beam, dict) or set(beam) != set(_BEAM_KEYS) for beam in beams) or \
+            [beam["position"] for beam in beams] != positions:
+        return None, "its direct beams are a value of another kind"
+    for beam in beams:
+        try:
+            direct_beam._plain_name(beam["name"])
+        except LiqrefError:
+            return None, "a direct beam's name is not a file's name"
+        if any(beam[key] is not None and not isinstance(beam[key], str) for key in ("path", "sha1", "db_runs")):
+            return None, "a direct beam's path, hash or source runs are a value of another kind"
+        mtime = beam["mtime"]
+        if mtime is not None and (isinstance(mtime, bool) or not isinstance(mtime, (int, float)) or
+                                  not math.isfinite(mtime)):
+            return None, "a direct beam's time is a value of another kind"
+    if not isinstance(line["quicknxs"], str) or not isinstance(library, dict) or \
+            set(library) != {"version", "commit"} or not all(isinstance(value, str) for value in library.values()):
+        return None, "its versions are a value of another kind"
+    return line, None
+
+
+def _compared(directory, sequence, suffix, runs, notes):
+    """The per-angle files beside the file, listed once and held to the line's runs: a note where they differ."""
+    try:
+        names = os.listdir(directory or ".")
+    except OSError as error:
+        raise LiqrefError("the file's directory could not be listed (%s)" % type(error).__name__) from error
+    per_angle = re.compile(r"REFL_%s_([0-9]+)_([0-9]+)%s\.dat\Z" % (re.escape(sequence), re.escape(suffix)),
+                           re.DOTALL)
+    found = collections.defaultdict(list)
+    for name in names:
+        match = per_angle.match(name)
+        if match:
+            found[int(match.group(1))].append(int(match.group(2)))
+    expected = {position: [run] for position, run in enumerate(runs, 1) if run is not None}
+    if dict(found) != expected:
+        notes.append(Note("per-angle files that differ from QuickNXS's line", "runs",
+                          "the per-angle files beside it do not give QuickNXS's line's runs at its positions; the "
+                          "line's runs stand"))
 
 
 def _runs(directory, sequence, suffix, config, notes):
@@ -231,9 +323,20 @@ def open_reduced_file(path, raw_directory, direct_beam_directory, experiment=Non
     if not match:
         raise LiqrefError("the file's name is not of the form REFL_<sequence>_combined<suffix>.dat: %s" % name)
     sequence, suffix = match.groups()
-    config, modified = _header(path)
-    notes = []
-    runs = _runs(directory, sequence, suffix, config, notes)
+    config, modified, text = _header(path)
+    notes, line = [], None
+    if text is not None:
+        line, why = _saved_line(text)
+        if line is None:
+            notes.append(Note("QuickNXS's line not taken", "QuickNXS", "QuickNXS's line is not taken: %s; the file "
+                              "opens as one without it" % why))
+    if line is not None:
+        runs = list(line["runs"])
+        notes.append(Note("runs from QuickNXS's line", "runs", "the runs are QuickNXS's line's, in the order of their "
+                          "positions"))
+        _compared(directory, sequence, suffix, runs, notes)
+    else:
+        runs = _runs(directory, sequence, suffix, config, notes)
     settings = {key: value for key, value in config.items() if key not in OWNED}
     present = [key for key in OWNED if key in config]
     if present:
@@ -257,8 +360,19 @@ def open_reduced_file(path, raw_directory, direct_beam_directory, experiment=Non
         when = datetime.datetime.fromtimestamp(modified, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     except (OverflowError, OSError, ValueError):
         when = "at a time no date holds (%r seconds)" % modified
-    notes.append(Note("the writer not stated", name, "the file does not say which release of the library wrote it; "
-                      "it was last modified %s" % when))
+    records, written_by = (), None
+    if line is None:
+        notes.append(Note("the writer not stated", name, "the file does not say which release of the library wrote "
+                          "it; it was last modified %s" % when))
+    else:
+        from quicknxs.liqref import direct_beam
+
+        records = tuple(direct_beam.Record(beam["name"], path=beam["path"], sha1=beam["sha1"],
+                                           db_runs=beam["db_runs"], mtime=beam["mtime"])
+                        for beam in line["direct_beams"])
+        written_by = Writer(line["quicknxs"], line["library"]["version"], line["library"]["commit"])
+        notes.append(Note("the writer stated", name, "QuickNXS %s saved it, with the library %s (%s)" % (
+            written_by.quicknxs, written_by.library_version, written_by.library_commit)))
     recipe = Recipe(runs=runs, settings=settings, experiment=experiment, raw_directory=os.fspath(raw_directory),
                     direct_beam_directory=os.fspath(direct_beam_directory))
-    return Opened(recipe, sequence, suffix, tuple(notes))
+    return Opened(recipe, sequence, suffix, tuple(notes), records, written_by)
