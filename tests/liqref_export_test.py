@@ -834,14 +834,15 @@ def test_quicknxs_own_line(adapter, tmp_path):
         assert os.listdir(str(out)) == [], number
     # (v3) a refused mtime is refused by its own check, whose sentence names the type (and a whole number's bit
     # length) and holds no text made from the value
-    for value, says in ((10 ** 400, "an int of 1329 bits"), (10 ** 5000, "an int of 16610 bits"),
-                        (Unconverted(1.5), "an Unconverted"), (float("nan"), "a float")):
-        out = tmp_path / ("refused-time-%s" % says.split()[-2])
-        out.mkdir(exist_ok=True)
+    for number, (value, says) in enumerate(((10 ** 400, "int of %d bits" % (10 ** 400).bit_length()),
+                                            (10 ** 5000, "int of %d bits" % (10 ** 5000).bit_length()),
+                                            (Unconverted(1.5), "Unconverted"), (float("nan"), "float"))):
+        out = tmp_path / ("refused-time-%d" % number)
+        out.mkdir()
         error = _refused(lambda value=value, out=out: export.save(
             result, str(out), records=(dataclasses.replace(records[0], mtime=value),) + records[1:]),
             "a record's mtime is neither a finite number nor None: ")
-        assert says.split(" ", 1)[1] in str(error) and "0" * 20 not in str(error), str(error)
+        assert says in str(error) and "0" * 20 not in str(error), str(error)
 
 
 @pytest.mark.timeout(120)
