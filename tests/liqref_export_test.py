@@ -6,6 +6,7 @@ the library's own `save_reduced_data.save_results`, at the moments and under the
 here is made up and was checked against the exported reference before use.
 """
 import os
+import sys
 
 import numpy as np
 import pytest
@@ -234,6 +235,23 @@ def test_files_are_put_whole_at_the_look(tmp_path):
     out.mkdir()
     assert _put_three(export, str(out)) == [str(out / name) for name in NAMES]
     assert _state_of(str(out)) == dict(zip(NAMES, CONTENTS))
+    out = tmp_path / "the-look-errs"  # (v2) an error of the system at the look at the second name
+    out.mkdir()
+    before, real_lstat = _state_of(str(out)), os.lstat
+    second = os.path.join(str(out), NAMES[1])
+
+    def lstat(path, *args, **named):
+        if os.fspath(path) == second:
+            raise PermissionError(13, "made up", second)
+        return real_lstat(path, *args, **named)
+
+    os.lstat = lstat
+    try:
+        error = _refused(lambda: _put_three(export, str(out)))
+    finally:
+        os.lstat = real_lstat
+    assert isinstance(error.__cause__, PermissionError) and _made_up(str(out)) == []
+    assert _state_of(str(out)) == before
     for number, (kind, plain, over) in enumerate(cells):
         for overwrite, expected in ((False, plain), (True, over)):
             out = tmp_path / ("look-%d-%s" % (number, overwrite))
@@ -684,6 +702,27 @@ def test_the_header_is_the_librarys_but_for_five_settings(adapter, tmp_path):
                 "not JSON": "does not hold JSON", "no subname": "the four overrides and subname"}[what]
         _refused(lambda source=source, out=out: export.save(source, str(out)), says)  # each refused by its own check
         assert os.listdir(str(out)) == [], what
+    # (v2) the header's shape, line by line: each of the fourteen starts changed in turn, fourteen lines kept; then a
+    # fifteenth line after the library's fourteen
+    library_lines = result.files[0].content.split(b"\n")
+    assert len(_header(result.files[0].content)[0]) == 14  # the library's file has fourteen header lines
+
+    def changed(lines):
+        return _replace_files(result, lambda f: [type(f[0])(f[0].position, f[0].run, b"\n".join(lines))] + f[1:])
+
+    for number in range(1, 15):
+        lines = list(library_lines)
+        lines[number - 1] = b"# made-up start " + lines[number - 1][len(STARTS[number - 1]):]
+        assert len(_header(b"\n".join(lines))[0]) == 14, number
+        out = tmp_path / ("start-%d" % number)
+        out.mkdir()
+        _refused(lambda lines=lines, out=out: export.save(changed(lines), str(out)), "(line %d)" % number)
+        assert os.listdir(str(out)) == [], number
+    lines = library_lines[:14] + [b"# made up: a fifteenth line"] + library_lines[14:]
+    out = tmp_path / "a-fifteenth-line"
+    out.mkdir()
+    _refused(lambda: export.save(changed(lines), str(out)), "not the library's fourteen lines")
+    assert os.listdir(str(out)) == []
 
 
 @pytest.mark.timeout(120)
@@ -736,6 +775,7 @@ def test_quicknxs_own_line(adapter, tmp_path):
                (dataclasses.replace(result, settings=dict(result.settings, DBname=names[:2])), ()),
                (result, (dataclasses.replace(records[0], mtime=True),) + records[1:]),
                (result, (dataclasses.replace(records[0], mtime=float("nan")),) + records[1:]),
+               (result, (dataclasses.replace(records[0], mtime=10 ** 400),) + records[1:]),  # (v2) no float holds it
                (result, (dataclasses.replace(records[0], path=7),) + records[1:])]
     for number, (bad, given) in enumerate(refused):
         out = tmp_path / ("refused-records-%d" % number)
@@ -846,6 +886,18 @@ def _saved(adapter, tmp_path, where, runs=RUNS, records=()):
     return result, _export().save(result, str(out), records=records)
 
 
+counting = {"path": None, "opens": 0}
+
+
+def _count_opens(event, args):
+    if event == "open" and counting["path"] is not None and args and isinstance(args[0], (str, bytes, os.PathLike)):
+        if os.path.abspath(os.fsdecode(args[0])) == counting["path"]:
+            counting["opens"] += 1
+
+
+sys.addaudithook(_count_opens)  # an audit hook cannot be removed; it counts only while counting["path"] is set
+
+
 def _with_last_line(path, line):
     """The combined file at ``path`` with its header's last line replaced by ``line`` (None: taken out)."""
     with open(path, "rb") as handle:
@@ -939,6 +991,28 @@ def test_a_saved_file_opens_again(adapter, tmp_path):
     with open(twice[-1], "wb") as handle:
         handle.write(b"\n".join(lines))
     assert reduced_file.open_reduced_file(twice[-1], *places).records == records
+    # (v2) a direct beam's mtime that is a whole number of 400 digits: the line not taken; of 20 digits: taken
+    for digits, taken in ((400, False), (20, True)):
+        _r, long_paths = _saved(adapter, tmp_path, "mtime-%d-digits" % digits)
+        number = 10 ** (digits - 1)
+        line = variant(direct_beams=[dict(beams[0], mtime=number)] + beams[1:])
+        assert json.loads(line[len("# QuickNXS: "):])["direct_beams"][0]["mtime"] == number  # an integer
+        _with_last_line(long_paths[-1], line)
+        again = reduced_file.open_reduced_file(long_paths[-1], *places)
+        kinds = [n.kind for n in again.notes]
+        assert again.recipe.runs == RUNS, digits
+        if taken:
+            assert again.written_by is not None and again.records[0].mtime == number, digits
+        else:
+            assert "QuickNXS's line not taken" in kinds and again.records == () and again.written_by is None, digits
+    # (v2) the file is opened once while it is opened again: every open of its path is counted (an audit hook on the
+    # `open` event sees os.open, Python's open, io and pathlib)
+    counting["path"], counting["opens"] = os.path.abspath(paths[-1]), 0
+    try:
+        reduced_file.open_reduced_file(paths[-1], *places)
+    finally:
+        counted, counting["path"] = counting["opens"], None
+    assert counted == 1, counted
     own = tmp_path / "own"
     own.mkdir()
     for kept, name in zip(result.files, _saved_names(result)):
