@@ -1,7 +1,7 @@
 # Plan: `liqref-export` — a reduction is saved as the files the library itself wrote, with one line more that lets it be repeated, and nothing is written anywhere else
 
-**Campaign:** `liqref` · **Leaf:** `liqref-export` (K6; refs `triage/liqref-export`, `feature/liqref-export`, `qa/liqref-export`) ·
-**Status:** dispatched 2026-12-09, attempt 1 of 3. Staged on 2026-12-07; sealed again on 2026-12-09 against the tip K25 passed with, `eedfc7d`, which holds K4's passing tip `7ba3fe9` and K5's `7e8e8bf` ·
+**Campaign:** `liqref` · **Leaf:** `liqref-export` (K6; refs `triage/liqref-export-v2`, `feature/liqref-export`, `qa/liqref-export`) ·
+**Status:** v2 dispatched 2026-12-09, attempt 2 of 3. v1 was built at `02662ec`: step 0 held, the gate passed, the new leg passed on the 45 rows, and the review found the saving to hold under each of its probes; the review gate rejected it on four small items, one in the code and three in the tests (`todo.md` at `cda8f7a`). v2 continues from `cda8f7a`. Before that: dispatched 2026-12-09, attempt 1 of 3. Staged on 2026-12-07; sealed again on 2026-12-09 against the tip K25 passed with, `eedfc7d`, which holds K4's passing tip `7ba3fe9` and K5's `7e8e8bf` ·
 **Base:** `feature/liqref-readers-open-safely` at `eedfc7d`. K6 changes one file of K2's and one of K4's, as K25 left them, and uses K5's record ·
 **PR:** draft; stacked on K25's request; only the human merges ·
 **Requirement:** R7 · **Review domains:** test (block), security (block), numerical (advise) ·
@@ -76,6 +76,21 @@ must read the files QuickNXS saves, and nothing saved breaks the launcher or aut
 
 Today K2's adapter reduces and keeps nothing; K4's reader opens a file the library wrote; K5 knows where a
 direct beam came from. Nothing saves a reduction.
+
+### What v2 asks
+
+v1's build passes the gate, and the review found the saving to hold under each of its probes: what is written,
+where, and how. Four items block, each small (`todo.md` at `cda8f7a`):
+
+1. **B7, B9: a line of QuickNXS whose `mtime` is a whole number of some hundreds of digits makes K4's reader
+   raise the interpreter's `OverflowError`.** The same number in a record makes `save` raise it.
+2. **M4d: "the header's shape not held" stays green** for a build that holds the number of lines alone.
+3. **M7e: "the file opened a second time" stays green** when the second open does not go through the
+   package's one place.
+4. **M9: "an error of the system let out of `put_files`" stays green** when the error is the look's.
+
+v2 asks for these four, each with its way, and for one sentence more in what the module does not claim. What
+the review lists beside them is under "Left as it is in v2".
 
 ## 2. Verified facts (read again on 2026-12-09 at `eedfc7d`; the library's copy at `bb0b41e`, under `quicknxs/liqref_engine/lr_reduction/`)
 
@@ -219,7 +234,8 @@ the user or the directory: a result saved twice gives the same bytes.
 is written: another count than the angles'; a record whose `name` is not the name the settings give for its
 angle; a `DBname` that is not a list, or is too short for a position, or whose name for an angle is not a
 file's name by K5's rule (`direct_beam._plain_name`); a record's `path`, `sha1` or `db_runs` that is neither
-text nor None; a `mtime` that is neither a number nor None, or is a truth value, or is not finite.
+text nor None; a `mtime` that is neither a number nor None, or is a truth value, or is not finite (made exact
+in v2).
 
 **Values (T5).** Three angles with three records: one with its five fields, one with a name and a hash, one
 with a name alone. No records given (each entry holds the name the settings give; the rest null). The same
@@ -403,6 +419,10 @@ On the reader's path (its description at `eedfc7d`):
 
 ### What this work item does not claim
 
+- **(v2)** That a saved file, reduced again, gives the same numbers to nine digits is shown on the 45
+  reference rows and is not claimed beyond them: with automatic scaling on, the library can find a second
+  factor that is not 1 on data it has already scaled (the review saw it on made-up curves).
+
 - A filesystem that makes no hard links refuses a save that writes over nothing; with `overwrite` the save
   works there. Inferred, not shown.
 - The directory's own entry is not forced to the disk.
@@ -411,6 +431,54 @@ On the reader's path (its description at `eedfc7d`):
 - QuickNXS's line says what the writer said. It is no proof: a file made by hand can say anything.
 - The settings that name the library's other files under its binary folder are not checked here; they are
   K2's as it stands.
+
+### Behaviours made exact in v2
+
+| Row | What it says now |
+|---|---|
+| B5 (`save`, a record's `mtime`) and B7 (the reader, a direct beam's `mtime`) | **One rule for both: `mtime` is None, or a number that `float` turns into a finite float.** That is: an integer or a float, not a truth value, for which `float(mtime)` raises nothing and gives a finite number. A whole number too large for a float, NaN and the two infinities are not that. In `save` a record with such a value is refused with K2's error, before anything is written. In the reader the line is not taken, with its note (a value of another kind), and the file opens as one without the line |
+| B9 | **The look is named too:** an error of the system at the look at a name (`os.lstat`), other than that nothing is there, is K2's error with it as its cause; nothing is written |
+
+The standing sentences these act with, and what holds for each:
+
+- B5, "a `mtime` that is neither a number nor None, or is a truth value, or is not finite", and B7, "`mtime` a
+  finite number that is not a truth value, or null": hold; "finite" has its test now. The input on which the
+  old words and the new meet: a whole number of 400 digits. v1's words did not say how finiteness is asked,
+  and `math.isfinite` asked of that integer raises. Now it is refused in `save` and not taken in the reader.
+  A whole number of 20 digits is taken, as at v1.
+- B9, "One error type": holds. The first row is what makes it hold for such a number; the second says what
+  the build at `02662ec` already does at the look.
+- B6 (3), "The look at each name (`os.lstat`), before anything is written": holds. That nothing is there is
+  told by the system's own error for it; each other error of the system ends the call.
+- B4 (1), the fourteen lines, and B7, "the file is opened once, as today": not touched. They get the values
+  below.
+
+### Left as it is in v2 (advised by the review, and not taken)
+
+Each goes into the pull request's text.
+
+- The files are reached through paths. A party that can write in the parent of the directory given could put
+  another directory there after the look; opening the directory once and working through its descriptor
+  would close that. With it: the made-up file's identity is not looked at after a placing that worked, and
+  its descriptor is closed before the identity is compared. These go to the work item that gives the package
+  one way of writing (the campaign's ledger has it).
+- `Opened.records` hold the file's own word for a path, and K5's `tell` opens a record's path. No caller does
+  so in this branch. It goes to the work item that first hands an opened file's records to `tell`.
+- A key that stands twice in QuickNXS's line: the last one is taken.
+- The points of the tests the review lists: values that another check refuses too; checks without a value of
+  their own; a temporary directory set in one of its two ways.
+
+### Values added in v2 (each belongs to the row named, and is taken by the test named)
+
+| Row | Value | Test | The wrong build it tells apart, and the assertion |
+|---|---|---|---|
+| B7, B9 | a saved set whose combined file's QuickNXS line holds, for one direct beam, an `mtime` that is a whole number of 400 digits (the test writes the line; the per-angle files are beside the file; the test shows first that `json.loads` gives an integer for it): `open_reduced_file` returns; the note that the line is not taken is there; `records == ()`; the runs are the per-angle files' | T7 | `math.isfinite` asked of the integer (the build at `02662ec`): the call returns, and raises nothing. The error caught and the number taken: the note is there and `records == ()`. The file refused for it: the call returns |
+| B7 | the same with a whole number of 20 digits: the line is taken, and that record's `mtime` is the number | T7 | each large whole number turned away: `written_by` is there |
+| B5, B9 | a record whose `mtime` is a whole number of 400 digits: `save` raises K2's error, and the directory's listing is what it was | T5 | the interpreter's error let out: the error's type is K2's |
+| B4 (1) | for each of the fourteen lines in turn, a kept file whose header has that line's start changed and still has fourteen lines (the test builds it from the library's bytes, and shows first that it has fourteen header lines): refused with K2's error, whose sentence holds that line's number; nothing written | T4 | the number of lines held alone: each of the fourteen raises |
+| B4 (1) | a kept file whose header has a fifteenth line after the library's fourteen, which are as the library wrote them: refused; nothing written | T4 | fewer than fourteen lines refused alone; the first fourteen held and more let through: the call raises |
+| B7 | while a saved combined file is opened again, the opens of its path are counted with an audit hook on the `open` event, which sees `os.open`, Python's `open`, `io` and `pathlib`; the hook counts while the test's flag is set, and counts an event whose path is the file's: one | T7 | a second open through `os.open`; a second through Python's `open`: the count is 1 |
+| B6 (3), B9 | an error of the system put into `os.lstat` for the second of three names (`PermissionError`; each other call goes through to the system): K2's error, its cause that error; no made-up name in the directory; the directory's listing is what it was | T6 | the look's error let out as it is: the error's type is K2's. The look's error taken as "nothing there": K2's error is raised, and the listing is what it was |
 
 ## 4. Files to change
 
@@ -540,6 +608,15 @@ T9, which reads them without calling the library.
    differently (five settings); that the eight-column variants are not written; and the list of "does not
    claim".
 10. No test and no trial on the facility takes one of the four paths out of the library's call.
+11. **(v2)** Each wrong build named in the last column of "Values added in v2" leaves the suite red at the
+    assertion named with it; the commit body says which test.
+12. **(v2)** What v2 changes is in `quicknxs/liqref/reduced_file.py`, `quicknxs/liqref/export.py` and
+    `tests/liqref_export_test.py`: `git diff --stat 02662ec..HEAD` names those three and no other. In the two
+    modules the change is the rule for `mtime`, and in `export.py`'s description the sentence of acceptance
+    13.
+13. **(v2)** `export.py`'s description and the pull request say, in what the module does not claim, the
+    sentence on a saved file reduced again that section 3 has now. The pull request names what is left as it
+    is in v2.
 
 ## 9. Learnings relied on
 
@@ -652,3 +729,37 @@ place for one act; a wrong build named in words must fit one build, so section 7
   - **B7 says which line is QuickNXS's,** what makes it taken, and that K4's list of kinds stays as it is.
   - **B8 has three comparisons,** and no trial takes a path out of the library's call.
   - Section 7 names, for each wrong build, the assertion that tells it apart.
+
+### v2 — 2026-12-09, dispatched, attempt 2 of 3: rejected at the review gate on four small items
+
+**The rejection** (`todo.md` at `cda8f7a`; the gated commit `02662ec`; step 0 and the gate passed; the new leg
+passed on the 45 rows, and each of its three comparisons was shown to compare by the Integrator on the
+facility; the security, the numbers and the tests held but for the four):
+
+1. B7, B9: an `mtime` that is a whole number of 309 digits or more is a JSON integer; `math.isfinite` asked of
+   it raises `OverflowError`, which leaves K4's reader as it is. The same in `save`, for a record.
+2. Section 7, M4d: a build that holds the number of header lines alone passes the tests.
+3. Section 7, M7e: a second open of the file that is not the package's one place passes the tests.
+4. Section 7, M9: the look's error of the system, let out as it is, passes the tests.
+
+**What changes in this text.** "What v2 asks"; "Behaviours made exact in v2", two rows, and the standing
+sentences they act with; "Left as it is in v2"; "Values added in v2", seven rows; one sentence in "does not
+claim"; acceptance 11 to 13. The declared scope names the same files; v2 changes three of them.
+
+**Where v1's text fell short.** B5 and B7 said "finite" and gave it no test: the plainest one raises for a
+whole number that no float holds. Section 7 named one assertion for each wrong build, and a wrong build has
+more than one plain form: the same guard held by a weaker check (M4d: the count for the starts), the same act
+done another way (M7e: an open that is not the one place), the same error at another step (M9: the look).
+"Values added in v2" names the forms.
+
+**Why no more is taken in.** What the review advises beside the four is not shown as a harm in this branch.
+Each is named, with the work item it goes to.
+
+**Type domains** (what each changed path acts on):
+
+- a direct beam's `mtime`, in a record and in the line: None; a finite float; NaN; an infinity; a whole
+  number a float holds; a whole number of 400 digits; a truth value; text.
+- a kept file's header: the library's fourteen lines; fourteen with the start of the n-th changed, for n
+  from 1 to 14; fifteen with the extra line among them; fifteen with it at the end; thirteen.
+- the opens of a saved file while it is opened again: one; two, through `os.open`, through Python's `open`.
+- the look at a name: nothing there; something there (B6's first table); an error of the system.
