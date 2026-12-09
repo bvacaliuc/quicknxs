@@ -265,6 +265,41 @@ class BusyScopeTest(unittest.TestCase):
         self.gui.calc_refl()
     self.assertEqual((begun.call_count, model.reductions), (0, count))
 
+  def test_liqref_open_is_acknowledged_at_once(self):
+    """K11, B9 (T8): "Load Extraction" of a file of the new workflow: inside a stand-in for the model's open_file the
+    indicator shows "Loading extraction..." and one scope is open; when it has returned for a sequence that opens
+    and reduces, no scope, no cursor, "Complete", and the outermost scope was entered once. Every number and name
+    here is made up, but the run of the repository's own LIQREF file."""
+    import pathlib
+    import tempfile
+
+    from quicknxs.liqref import adapter
+    from tests.liqref_open_reduced_file_test import _give_model, _sequence_for_the_window
+
+    with tempfile.TemporaryDirectory(prefix='quicknxs-k11-t8-') as folder:
+      path, raw, beams, _first = _sequence_for_the_window(pathlib.Path(folder))
+      model = _give_model(self.gui, raw, beams)
+      inside, depths = [], []
+      real_open, real_begin = model.open_file, self.gui._activity_begin
+
+      def open_file(filename):
+        inside.append((self.gui.activity_indicator.text(), self.gui._busy_depth))
+        return real_open(filename)
+
+      def begin(*args, **named):
+        depths.append(self.gui._busy_depth)
+        return real_begin(*args, **named)
+
+      with patch.object(model, 'open_file', open_file), patch.object(self.gui, '_activity_begin', begin), \
+          patch.object(adapter, 'reduce_recipe', lambda recipe: _liqref_result(list(recipe.runs))):
+        self.gui.loadExtraction(path)
+      self.assertEqual(inside, [(u'Loading extraction...', 1)])
+      self.assertGreater(len(self.gui.refl.Q), 0)  # it opened and reduced
+      self.assertEqual(self.gui._busy_depth, 0)
+      self.assertIsNone(QApplication.overrideCursor())
+      self.assertEqual(self.gui.activity_indicator.text(), u'Complete')
+      self.assertEqual(depths.count(0), 1)
+
 
 # K10's made-up LIQREF sequence for the test above (no file: a made-up LRDataset in a made-up container)
 _LIQREF_RUNS = [86511, 86512, 86513]
