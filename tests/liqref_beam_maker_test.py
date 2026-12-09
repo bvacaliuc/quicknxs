@@ -174,6 +174,11 @@ def _state(standin, place, angles=None, **options):
     return state
 
 
+def _bytes(path):
+    with open(path, "rb") as handle:
+        return handle.read()
+
+
 def _refused(call, says=""):
     from quicknxs.liqref.adapter import LiqrefError
 
@@ -222,11 +227,11 @@ def test_what_is_refused_before_the_library(tmp_path, maker, standin, place, mon
     real_listdir, real_scandir = os.listdir, os.scandir
 
     def listdir(path="."):
-        listed.append(os.fspath(path))
+        listed.append(path if isinstance(path, int) else os.fspath(path))  # a descriptor too (shutil.rmtree)
         return real_listdir(path)
 
     def scandir(path="."):
-        listed.append(os.fspath(path))
+        listed.append(path if isinstance(path, int) else os.fspath(path))
         return real_scandir(path)
 
     monkeypatch.setattr(os, "listdir", listdir)
@@ -250,9 +255,9 @@ def test_what_is_refused_before_the_library(tmp_path, maker, standin, place, mon
         assert error.__cause__ is None, (args, named, error.__cause__)
     _refused(lambda: maker.make_direct_beam([3, 7], raw), "run 3")
     _refused(lambda: maker.make_direct_beam([7, 3], raw), "run 3")
+    assert listed == [], listed  # the raw directory was not listed (nor any other)
     assert state["constructed"] == [] and state["log_calls"] == [] and state["settings_calls"] == []
-    assert os.listdir(place["root"]) == [], os.listdir(place["root"])
-    assert listed == [], listed
+    assert real_listdir(place["root"]) == [], real_listdir(place["root"])
     made = maker.make_direct_beam([np.int64(7)], raw)  # numpy's whole number is taken
     assert made.runs == (7,) and type(made.runs[0]) is int
 
@@ -419,7 +424,7 @@ def test_the_cadmium_data_are_what_was_hashed(tmp_path, maker, standin, place):
 
 # ------------------------------------------------------------------------------------------------ T6
 @pytest.mark.timeout(60)
-def test_the_object_is_the_makers_file(maker, standin, place):
+def test_the_object_is_the_makers_file(maker, standin, place, monkeypatch):
     """T6 (B6): the object read from the maker's file with K5's reader, with an origin of its own: the name given, or
     DB_<run>.txt and DB_<lowest>-<highest>.txt; no path, no time; the content the maker's bytes; K2's error when the
     maker leaves no file, a file K5 refuses, one without the direct pixel or the angle, or with either not finite."""
@@ -427,14 +432,18 @@ def test_the_object_is_the_makers_file(maker, standin, place):
 
     raw = place["raw"]
     seen = {}
+    real = standin.Maker.create_db
 
-    def keep(made_by, call):
-        seen["path"] = os.path.join(made_by.savepath, call["save_name"])
+    def create_db(self, run_list, save_name, **named):
+        out = real(self, run_list, save_name, **named)
+        seen["content"] = _bytes(os.path.join(self.savepath, save_name))  # the maker's bytes, before the scratch goes
+        return out
 
-    _state(standin, place, during=keep)
+    _state(standin, place)
+    monkeypatch.setattr(standin.Maker, "create_db", create_db)
     made = maker.make_direct_beam([7], raw, name="made-up-beam.txt")
-    with open(seen["path"], "rb") as handle:
-        content = handle.read()
+    monkeypatch.setattr(standin.Maker, "create_db", real)
+    content = seen["content"]
     assert made.beam.content == content and made.beam.origin.name == "made-up-beam.txt"
     origin = made.beam.origin
     assert (origin.path, origin.mtime, origin.sha1, origin.size) == (None, None, hashlib.sha1(content).hexdigest(),
@@ -578,9 +587,9 @@ def test_saving_writes_one_file_and_over_nothing(tmp_path, maker, standin, place
     out = tmp_path / "out"
     out.mkdir()
     path = maker.save_direct_beam(made, str(out))
-    assert path == str(out / "DB_7.txt") and open(path, "rb").read() == made.beam.content
+    assert path == str(out / "DB_7.txt") and _bytes(path) == made.beam.content
     path = maker.save_direct_beam(made, str(out), name="made-up-other.txt")
-    assert path == str(out / "made-up-other.txt") and open(path, "rb").read() == made.beam.content
+    assert path == str(out / "made-up-other.txt") and _bytes(path) == made.beam.content
     assert made.beam.origin == origin and made.beam.origin.name == "DB_7.txt"
     _refused(lambda: maker.save_direct_beam(made, str(tmp_path / "absent")))
     assert not os.path.exists(str(tmp_path / "absent"))
