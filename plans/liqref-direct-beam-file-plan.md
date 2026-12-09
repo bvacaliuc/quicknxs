@@ -1,7 +1,7 @@
 # Plan: `liqref-direct-beam-file` — a direct beam is an object read from a spectrum file, it knows where it came from, and each way it can fail is noticed
 
-**Campaign:** `liqref` · **Leaf:** `liqref-direct-beam-file` (K5; refs `triage/liqref-direct-beam-file-v4`, `feature/liqref-direct-beam-file`, `qa/liqref-direct-beam-file`) ·
-**Status:** v4 dispatched 2026-12-08, the attempt the maintainer allowed past the cap: narrow, two files, the module not touched ("What v4 asks"). v3 was built at `b2203bf`: the gate passed and the module is exact, and the review gate rejected it on three items, none in the module (`todo.md` at `d46e78b`). Before that: v3 dispatched 2026-12-07, attempt 3 of 3. v2 was built at `aca5f26`: the gate passed, nine of the first review's twelve items and the rule's bounds are answered, and the review gate rejected it on three items in the module and four values whose wrong build still passes (`todo.md` at `a210170`). v2 was dispatched 2026-12-07, attempt 2 of 3. v1 was built at `e05560e`: the gate passed, the leg, the staging and the reading of a well formed file hold, and the review gate rejected it on four behaviours of the module and eight values that no test takes (`todo.md` at `7397fe9`). v1 was dispatched 2026-12-07, attempt 1 of 3. Written against K2's branch at `6e5ca80` and sealed to the tip K2 passed with, `76c8af1`: every file this text cites is the same at both ·
+**Campaign:** `liqref` · **Leaf:** `liqref-direct-beam-file` (K5; refs `triage/liqref-direct-beam-file-v5` for the merge of K2's branch, which is not an attempt; `triage/liqref-direct-beam-file-v4`, `feature/liqref-direct-beam-file`, `qa/liqref-direct-beam-file`) ·
+**Status:** **passed at its fourth attempt, 2026-12-09 (request #28, head `a1cfd0d`).** v4 was dispatched 2026-12-08, the attempt the maintainer allowed past the cap: narrow, two files, the module not touched ("What v4 asks"). v3 was built at `b2203bf`: the gate passed and the module is exact, and the review gate rejected it on three items, none in the module (`todo.md` at `d46e78b`). Before that: v3 dispatched 2026-12-07, attempt 3 of 3. v2 was built at `aca5f26`: the gate passed, nine of the first review's twelve items and the rule's bounds are answered, and the review gate rejected it on three items in the module and four values whose wrong build still passes (`todo.md` at `a210170`). v2 was dispatched 2026-12-07, attempt 2 of 3. v1 was built at `e05560e`: the gate passed, the leg, the staging and the reading of a well formed file hold, and the review gate rejected it on four behaviours of the module and eight values that no test takes (`todo.md` at `7397fe9`). v1 was dispatched 2026-12-07, attempt 1 of 3. Written against K2's branch at `6e5ca80` and sealed to the tip K2 passed with, `76c8af1`: every file this text cites is the same at both ·
 **Base:** K2's branch at its passing tip `76c8af1`, which holds K1's passing tip `c4b04b3`: the feature branch is cut from that commit; v3 continued it from `a210170`, the second review's commit; v4 continues it from `d46e78b`, the third review's. This work item needs K2's adapter and K1's gate. The base is `feature/liqref` once K1 and K2 are merged ·
 **PR:** draft; stacked on K2's request; only the human merges ·
 **Requirement:** R5, its half without a window (the panel and the dialog are K18; making a direct beam from runs is K14; writing the origin into a reduced file is K6) · **Review domains:** design (block), numerical (block), test (advise) ·
@@ -397,8 +397,42 @@ cannot be read by its mode and by its directory).
 | a sequence's direct beams together | B9 | T8 | M8 |
 | every reference row reproduces with the files it names | B10, R5 | G1, G2 | M9 |
 
+## The branch takes K2's branch as merged (2026-12-09; work order `triage/liqref-direct-beam-file-v5`)
+
+**This is not an attempt at K5,** and it is not the fifth version that the maintainer allowed for a rejection
+that is not functional. K5 has passed at `a1cfd0d` (request #28), and nothing of its scope is built, changed
+or reviewed again. The work order is on the bus only because the bus is how the Developer takes work.
+
+**Why.** K22 and K23 are in the base. K1's branch holds the base (`f7ad3c6`, gated), and K2's branch holds K1's
+since 2026-12-09 (`a6c4efa`). This branch is cut from K2's, and takes that line by one regular merge before its
+own request is merged. The work items cut from this branch then start on that line, K14 first.
+
+**What is done.**
+
+1. On `feature/liqref-direct-beam-file` at `a1cfd0d`: one regular merge of K2's branch at `a6c4efa`. No rebase,
+   no squash.
+2. **No conflict is expected.** This branch changed none of the files the base brought, and neither
+   `pyproject.toml`, `setup.py`, `setup.cfg` nor `pixi.lock`; a merge of the two commits made without a working
+   tree (`git merge-tree`) is clean (2026-12-09). **A conflict stops the work:** it is written to the campaign's
+   ledger, and nothing is merged by hand.
+3. The gate on the merge commit, and the clean-worktree locked install.
+4. `qa/liqref-direct-beam-file` at the merge commit.
+
+**Declared scope.** In: the merge commit. Out: every other content of every file; any change to what K5 built.
+
+**Acceptance.**
+
+1. The commit at the tag has two parents: `a1cfd0d` and `a6c4efa`.
+2. `git diff a6c4efa..<the tag> --stat` names what this branch added to K2's and no other file; `git diff
+   a1cfd0d..<the tag> --stat` names what K2's branch brought: K22's and K23's files, and `pixi.lock`.
+3. `pixi.lock` at the tag is byte for byte K1's at `f7ad3c6`.
+4. `pixi run gate` returns zero at the tag, each leg with its wall time; the locked install from a clean
+   worktree returns zero. The two lines of the base that failed the lint are gone.
+5. No `todo.md` is in the tree at the tag.
+
 ## Revision history
 
+- **2026-12-09 (A-77): passed at the fourth attempt (I-25); then the branch takes K2's branch as merged,** a work order on the bus (`triage/liqref-direct-beam-file-v5`) that is not an attempt: the section above. The attempts of K5 stay four.
 - **v1 — 2026-12-06 (A-32), dispatched 2026-12-07 (A-51), attempt 1 of 3.** Written against K2's branch at `6e5ca80`, which was built
   and not yet passed; the library's copy at `bb0b41e`; and the reference's design for the direct beam with the
   maintainer's decisions in it (V6, V7). Sealed when K2 passed, at `76c8af1`: between the two commits nothing changed in `quicknxs/`, in the rows
