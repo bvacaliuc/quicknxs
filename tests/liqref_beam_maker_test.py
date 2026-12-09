@@ -130,6 +130,18 @@ def task(made_task):
     reset({run: 0.75 for run in made_task.runs}, mode=mode, raise_maker=raised)
     STATE["cd_default"] = os.environ["QUICKNXS_TEST_MAKER_CD"]
     beam_maker._library = library
+    if mode == "saved":
+        save = beam_maker.save_direct_beam
+
+        def save_altered(made, directory, name=None):
+            path = save(made, directory, name)
+            with open(path, "rb") as handle:
+                content = handle.read()
+            with open(path, "wb") as handle:
+                handle.write(content.replace(b"2.000000000000000000e+01", b"2.000100000000000000e+01"))
+            return path
+
+        beam_maker.save_direct_beam = save_altered
     return made_truth.make_and_compare(made_task)
 '''
 
@@ -242,19 +254,23 @@ def test_what_is_refused_before_the_library(tmp_path, maker, standin, place, mon
     state = _state(standin, place)
     raw, a_file = place["raw"], os.path.join(place["raw"], "REF_L_7.nxs.h5")
     (tmp_path / "a-directory").mkdir()
-    calls = [(([], raw), {})]  # (a)
-    calls += [(([run], raw), {}) for run in (0, -1, 1.0, "7", True, None)]  # (b)
-    calls += [(([7, 8, 7], raw), {})]  # (c)
-    calls += [(([7], directory), {}) for directory in (None, "", a_file)]  # (d)
-    calls += [(([3, 7], raw), {}), (([7, 3], raw), {})]  # (e): the first run's file absent, and the last run's
-    calls += [(([7], raw), {"name": name}) for name in ("a/b", os.path.abspath("x"), "..", "", "a\x00b")]  # (f)
-    calls += [(([7], raw), {"attenuation_file": given})  # (g)
+    for run in (0, -1, 1):  # so that a run's own refusal, and not its file's, is what refuses these values
+        with open(os.path.join(raw, "REF_L_%d.nxs.h5" % run), "wb") as handle:
+            handle.write(b"made up")
+    monkeypatch.chdir(raw)  # so that "" as the raw directory would find the run's file, if (d) let it through
+    whole = "a run is a whole number above zero"
+    calls = [(([], raw), {}, "no runs")]  # (a)
+    calls += [(([run], raw), {}, whole) for run in (0, -1, 1.0, "7", True, None)]  # (b)
+    calls += [(([7, 8, 7], raw), {}, "a run given twice: 7")]  # (c)
+    calls += [(([7], directory), {}, "the raw directory is not a directory") for directory in (None, "", a_file)]  # (d)
+    calls += [(([3, 7], raw), {}, "run 3: its file"), (([7, 3], raw), {}, "run 3: its file")]  # (e)
+    calls += [(([7], raw), {"name": name}, "not a file's name")  # (f)
+              for name in ("a/b", os.path.abspath("x"), "..", "", "a\x00b")]
+    calls += [(([7], raw), {"attenuation_file": given}, "the attenuation file given is not a file")  # (g)
               for given in (str(tmp_path / "absent.dat"), str(tmp_path / "a-directory"))]
-    for args, named in calls:
-        error = _refused(lambda args=args, named=named: maker.make_direct_beam(*args, **named))
+    for args, named, says in calls:
+        error = _refused(lambda args=args, named=named: maker.make_direct_beam(*args, **named), says)
         assert error.__cause__ is None, (args, named, error.__cause__)
-    _refused(lambda: maker.make_direct_beam([3, 7], raw), "run 3")
-    _refused(lambda: maker.make_direct_beam([7, 3], raw), "run 3")
     assert listed == [], listed  # the raw directory was not listed (nor any other)
     assert state["constructed"] == [] and state["log_calls"] == [] and state["settings_calls"] == []
     assert real_listdir(place["root"]) == [], real_listdir(place["root"])
@@ -284,7 +300,7 @@ def test_runs_of_one_angle(maker, standin, place):
     _refused(lambda: maker.make_direct_beam([7, 8, 9], raw), "run 9 at 0.016")
     for value in (float("nan"), float("inf")):
         state = _state(standin, place, {7: 0.75, 8: value})
-        _refused(lambda: maker.make_direct_beam([7, 8], raw), "run 8")
+        _refused(lambda: maker.make_direct_beam([7, 8], raw), "run 8: its detector angle is not a finite number")
         assert state["calls"] == []
     state = _state(standin, place, {7: 0.75})
     maker.make_direct_beam([7], raw)
@@ -604,7 +620,9 @@ def test_saving_writes_one_file_and_over_nothing(tmp_path, maker, standin, place
         before = os.lstat(str(target))
         _refused(lambda there=there: maker.save_direct_beam(made, str(out), name=there))
         assert os.lstat(str(target)) == before
-    _refused(lambda: maker.save_direct_beam(made, str(out), name="a/b.txt"))
+    (out / "sub").mkdir()  # so that the name would be written, if the rule for a name let it through
+    _refused(lambda: maker.save_direct_beam(made, str(out), name="sub/b.txt"), "not a file's name")
+    assert os.listdir(str(out / "sub")) == []
 
 
 # ------------------------------------------------------------------------------------------------ T11
@@ -658,6 +676,20 @@ def test_the_legs_task_and_its_telling(tmp_path, standin, place, monkeypatch):
         assert all(says in detail and PURPOSE in detail for detail in result.details), (mode, result.details)
         assert not any(_tokens_in(detail) for detail in result.details), (mode, result.details)
         assert all("db_pixel" not in detail for detail in result.details) or mode != "tthd", result.details
+    own = {}
+    from quicknxs.liqref import beam_maker
+
+    for mode in ("differs", "tthd", "saved"):  # the texts the task itself returns, before any redaction
+        monkeypatch.setenv("QUICKNXS_TEST_MAKER_MODE", mode)
+        monkeypatch.setattr(beam_maker, "_library", beam_maker._library)
+        monkeypatch.setattr(beam_maker, "save_direct_beam", beam_maker.save_direct_beam)
+        scratch = tmp_path / ("task-" + mode)
+        own[mode] = standin.task(made_truth.Task("the set %s" % PURPOSE, SET_RUNS,
+                                                 os.path.join(mount, "REF_L", EXPERIMENT, "nexus"), str(scratch)))
+        assert own[mode][0] == "differs" and PURPOSE in own[mode][1] and not _tokens_in(own[mode][1]), own[mode]
+        assert not any(character.isdigit() for character in own[mode][1]), own[mode]
+    assert "the saved file" in own["saved"][1] and "the made direct beam" not in own["saved"][1], own["saved"]
+    assert "the made direct beam" in own["differs"][1] and "rows of numbers" not in own["tthd"][1], own
     assert isinstance(seen["eio"], runner.HostError) and "EIO" in str(seen["eio"]), seen["eio"]
     assert not _tokens_in(str(seen["eio"]).replace(mount, "")), str(seen["eio"])
     failed = seen["eacces"]
