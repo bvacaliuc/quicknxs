@@ -464,7 +464,7 @@ def test_files_are_put_whole_through_errors(tmp_path, monkeypatch):
 
     with monkeypatch.context() as patch:
         patch.setattr(os, "fstat", fstat_refused)
-        error = _refused(lambda: _put_three(export, str(out)))
+        error = _refused(lambda: _put_three(export, str(out)), NAMES[1] + " could not be written")  # its own sentence
     assert raised and error.__cause__ is raised[0], error.__cause__
     assert os.listdir(str(out)) == []
     real_unlink, real_link = os.unlink, os.link
@@ -832,6 +832,16 @@ def test_quicknxs_own_line(adapter, tmp_path):
         out.mkdir()
         _refused(lambda bad=bad, given=given, out=out: export.save(bad, str(out), records=given))
         assert os.listdir(str(out)) == [], number
+    # (v3) a refused mtime is refused by its own check, whose sentence names the type (and a whole number's bit
+    # length) and holds no text made from the value
+    for value, says in ((10 ** 400, "an int of 1329 bits"), (10 ** 5000, "an int of 16610 bits"),
+                        (Unconverted(1.5), "an Unconverted"), (float("nan"), "a float")):
+        out = tmp_path / ("refused-time-%s" % says.split()[-2])
+        out.mkdir(exist_ok=True)
+        error = _refused(lambda value=value, out=out: export.save(
+            result, str(out), records=(dataclasses.replace(records[0], mtime=value),) + records[1:]),
+            "a record's mtime is neither a finite number nor None: ")
+        assert says.split(" ", 1)[1] in str(error) and "0" * 20 not in str(error), str(error)
 
 
 @pytest.mark.timeout(120)
