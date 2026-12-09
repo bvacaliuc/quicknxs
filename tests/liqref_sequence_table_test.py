@@ -666,9 +666,9 @@ def test_what_is_said_and_that_it_stays(window):
     with gui.busy(u"made up"):
         pass
     assert said.count(sentence) == 1
-    assert NOT_AVAILABLE["reduction table"] == ("A LIQREF run is kept in the reduction table as an angle of an open "
-                                                "sequence: open the sequence's reduced file with Load Extraction "
-                                                "first.")
+    assert NOT_AVAILABLE["reduction table"] == ("The reduction table is not available for LIQREF without an open "
+                                                "sequence: open a sequence's reduced file with Load Extraction first; "
+                                                "Keep Item in List then adds the run looked at as an angle.")
 
 
 # ------------------------------------------------------------------------------------------------ T10
@@ -726,6 +726,26 @@ def test_magrefs_writers_while_the_sequence_is_shown(window):
     assert calls == []
 
 
+@pytest.mark.timeout(300)
+def test_automatic_extraction_of_a_liqref_file(window):
+    """T10 (B10's seventh value, added at the build): automaticExtraction of the repository's LIQREF sample with the
+    model holding S: K20's sentence of "automatic extraction" in the status bar; MAGREF's list empty; the table the
+    sequence's, 15 columns and three rows, each row's Run cell that position's run; the model's runs as given. With no
+    sequence: 13 columns and no row."""
+    from quicknxs.liqref.model import NOT_AVAILABLE
+
+    gui, table = window.gui, window.gui.ui.reductionTable
+    sample = os.path.join(REPO, "tests", "test_refl_histo.nxs")
+    gui.automaticExtraction([sample])
+    assert gui.ui.statusbar.currentMessage() == NOT_AVAILABLE["automatic extraction"]
+    assert gui.reduction_list == [] and (table.columnCount(), table.rowCount()) == (15, 3)
+    assert [table.item(row, 1).text() for row in range(3)] == [str(run) for run in RUNS]
+    assert list(gui.liqref.recipe.runs) == RUNS
+    gui.liqref.set_recipe(None)
+    gui.automaticExtraction([sample])
+    assert (table.columnCount(), table.rowCount()) == (13, 0)
+
+
 # ------------------------------------------------------------------------------------------------ T11
 @pytest.mark.timeout(300)
 def test_the_leg(window, tmp_path, monkeypatch):
@@ -733,7 +753,11 @@ def test_the_leg(window, tmp_path, monkeypatch):
     (``table_truth.walk``, given the window, the recipe, the positions and the two functions that give a run's path
     and compare a curve) with the window's reduction stood in: a made-up recipe of three runs holds; a stand-in window
     whose table shows one wrong cell (the program's own module made to give it) fails, naming the row, the position
-    and the column, with no number of four digits or more. (Steps 3 and 5 wait on step 0's stop: not built.)"""
+    and the column, with no number of four digits or more; a stand-in reduction that ignores ScaleFactor fails at step
+    5; one whose first angle is below 0 throughout and follows its factor holds; one whose first angle is 0
+    throughout fails at step 5 (added at the build)."""
+    import dataclasses
+
     import re
 
     import numpy as np
@@ -749,21 +773,45 @@ def test_the_leg(window, tmp_path, monkeypatch):
     gui = window.gui
     paths = {"/made/up/REF_L_%d.nxs.h5" % run: run for run in RUNS}
     monkeypatch.setattr(gui, "fileOpen", lambda path, do_plot=True: _active(gui, _lr(paths[path])))
-    reference = Reducer()(_recipe(window.raw))
 
-    def compare(position, path):
-        return np.allclose(np.loadtxt(path)[:, 1], reference.angles[position - 1].R)
+    def made(follows=True, sign=1.0, zero=False):
+        """A stand-in reduction: the made-up curves, each angle's R and dR times its ScaleFactor where it follows the
+        factor; the first angle's R times ``sign``, or 0 throughout."""
+        def reduce(recipe):
+            got = Reducer()(recipe)
+            factors = recipe.settings.get("ScaleFactor") or [1] * len(recipe.runs)
+            angles = []
+            for angle in got.angles:
+                factor = factors[angle.position - 1] if follows else 1
+                first = angle.position == 1
+                R = angle.R * (0.0 if zero and first else sign if first else 1.0)
+                angles.append(dataclasses.replace(angle, R=R * factor, dR=angle.dR * factor))
+            return dataclasses.replace(got, angles=tuple(angles))
 
-    def walk(scratch):
+        return reduce
+
+    def walk(scratch, reduce=None):
+        reduce = reduce or made()
         gui.liqref = _model(window.raw)
+        gui.liqref._reduce = reduce
         results.use(gui.liqref)
+        reference = reduce(gui.liqref.recipe)
         gui.trigger = lambda action, *args: None  # the leg's recorder: no drawing made
         os.makedirs(str(tmp_path / scratch))
+
+        def compare(position, path):
+            return np.allclose(np.loadtxt(path)[:, 1], reference.angles[position - 1].R)
+
         return table_truth.walk(gui, 7, gui.liqref.recipe, list(enumerate(RUNS, 1)),
                                 lambda run: "/made/up/REF_L_%d.nxs.h5" % run, compare, str(tmp_path / scratch))
 
     assert walk("holds") == []
-    assert gui.liqref.reductions == 1
+    assert gui.liqref.reductions == 2
+    ignores = walk("ignores", made(follows=False))
+    assert ignores and any("position 1, column Scale" in problem for problem in ignores), ignores
+    assert walk("below", made(sign=-1.0)) == []
+    zero = walk("zero", made(zero=True))
+    assert zero and any("position 1, column Scale" in problem for problem in zero), zero
     text = sequence.text
     monkeypatch.setattr(sequence, "text", lambda value: "999" if value == 0.5 else text(value))
     problems = walk("one-wrong-cell")
