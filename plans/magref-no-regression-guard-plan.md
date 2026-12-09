@@ -1,6 +1,6 @@
 # Plan: `magref-no-regression-guard` — the gate's MAGREF leg: what QuickNXS exports for MAGREF is held to the baseline K1 recorded
 
-**Campaign:** `liqref` · **Leaf:** `magref-no-regression-guard` (K3; refs `triage/magref-no-regression-guard`, `feature/magref-no-regression-guard`, `qa/magref-no-regression-guard`) ·
+**Campaign:** `liqref` · **Leaf:** `magref-no-regression-guard` (K3; refs `triage/magref-no-regression-guard-v2` for the merge of K1's branch and the baseline's one move, which is not an attempt; `triage/magref-no-regression-guard`, `feature/magref-no-regression-guard`, `qa/magref-no-regression-guard`) ·
 **Status:** dispatched 2026-12-06 as v1, attempt 1 of 3, sealed against K1's branch at `37af210`. It goes out before K1 has passed, on the maintainer's word; K1's fourth attempt is in flight ·
 **Base:** K1's branch at `37af210`, K1's third attempt as gated: the feature branch is cut from that commit. It takes K1's later commits only from K1's passing tip, by one regular merge, and its `qa/` tag is not pushed before that merge (acceptance 7). K1's fourth attempt changes `gate/leak.py`, `tests/gate_test.py` and the document, none of which this work item touches. The base is `feature/liqref` once K1 is merged ·
 **PR:** draft; into `feature/liqref` once K1 is merged, stacked on K1's request before; only the human merges ·
@@ -207,8 +207,56 @@ marked as inferred where it stands: this is what acceptance 6 was held to, three
 | nothing written, nothing of a record printed | B5 | T8; acceptance 5 | M6 |
 | how the baseline moves is written in the leg | B6 | read by the reviewer against this row | — |
 
+## The branch takes K1's branch as merged (2026-12-09; work order `triage/magref-no-regression-guard-v2`)
+
+**This is not an attempt at K3.** K3 has passed at `b57ad8f`, and nothing of its scope is built, changed or
+reviewed again. The work order is on the bus only because the bus is how the Developer takes work.
+
+**Why.** K22 and K23 are in the base, and K1's branch holds the base since 2026-12-08 (`f7ad3c6`, gated by the
+Integrator). This branch is cut from K1's, and takes that line by one regular merge before its own request is
+merged.
+
+**What is done.**
+
+1. On `feature/magref-no-regression-guard` at `b57ad8f`: one regular merge of K1's branch at `f7ad3c6`. No rebase, no squash.
+2. **No conflict is expected.** This branch changed none of the files the base brought, and neither
+   `pyproject.toml`, `setup.py`, `setup.cfg` nor `pixi.lock`; a merge of the two commits made without a working
+   tree (`git merge-tree`) is clean (2026-12-09). **A conflict stops the work:** it is written to the campaign's
+   ledger, and nothing is merged by hand.
+3. The gate on the commit that moves the baseline (below), and the clean-worktree locked install.
+4. `qa/magref-no-regression-guard` at that commit.
+
+**The baseline moves, once (this plan's B6, applied).** The leg takes a seat's baseline only under the lock it
+was made with, and K23 changed one line of the lock. So after the merge the leg cannot run until the baseline is
+recorded again:
+
+5. At the merge commit, in a clean checkout: a new baseline is recorded with the leg's two commands.
+6. The old baseline and the new one are compared with K1's `compare`, and the outcome is written to the
+   campaign's ledger before the tag. It is also the evidence that K22's two wrapped lines and K23's lines of
+   the About dialog leave what MAGREF exports as it was. **If the comparison shows a difference, the work stops
+   there:** the difference is written to the ledger and nothing is tagged.
+7. One commit after the merge changes `BASELINE_TREE` in `gate/legs/magref.py` to the tree of `quicknxs/` at
+   the merge commit, and the comment above it that says which tree it is. Nothing else.
+
+**Declared scope.** In: the merge commit, and the one commit that moves `BASELINE_TREE` and its comment. Out: every other content of every file; any change to what
+K3 built.
+
+**Acceptance.**
+
+1. Two commits beyond `b57ad8f`: the merge, with the parents `b57ad8f` and `f7ad3c6`; then one commit that changes `BASELINE_TREE` and its comment in `gate/legs/magref.py`, and no other line of any file.
+2. `git diff f7ad3c6..<the tag> --stat` names what this branch added to K1's and no other file; `git diff
+   b57ad8f..<the merge commit> --stat` names what K1's branch brought: K22's and K23's files, and `pixi.lock`.
+3. `pixi.lock` at the tag is byte for byte K1's at `f7ad3c6`.
+4. `pixi run gate` returns zero at the tag, each leg with its wall time; the locked install from a clean
+   worktree returns zero.
+5. No `todo.md` is in the tree at the tag.
+6. `BASELINE_TREE` is the tree of `quicknxs/` at the tag (`git rev-parse <the tag>:quicknxs`).
+7. The campaign's ledger holds, written before the tag, the comparison of the old baseline with the new one:
+   no difference. K3's leg is among the legs that pass at the tag, with the new baseline.
+
 ## Revision history
 
+- **2026-12-09 (A-76): the branch takes K1's branch as merged.** A work order on the bus (`triage/magref-no-regression-guard-v2`) that is not an attempt: the section above.
 - **v1 — 2026-12-06 (A-14):** staged, not dispatched. Sealed against K1's branch at `13f9f22`: the recorder, the
   comparison, the legs' interface and the tree of `quicknxs/` were read there. If K1 is rejected and its
   branch changes, the seal is made again; the leg's constant is the tree of `quicknxs/` at the tip K1 passes
