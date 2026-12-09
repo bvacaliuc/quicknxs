@@ -680,7 +680,9 @@ def test_the_header_is_the_librarys_but_for_five_settings(adapter, tmp_path):
             result, lambda f, change=change: [type(f[0])(f[0].position, f[0].run, change(f[0].content))] + f[1:])
         out = tmp_path / ("bad-" + what.replace(" ", "-"))
         out.mkdir()
-        _refused(lambda source=source, out=out: export.save(source, str(out)))
+        says = {"fifteen": "not the library's fourteen lines (line 6)", "thirteen": "not the library's fourteen lines",
+                "not JSON": "does not hold JSON", "no subname": "the four overrides and subname"}[what]
+        _refused(lambda source=source, out=out: export.save(source, str(out)), says)  # each refused by its own check
         assert os.listdir(str(out)) == [], what
 
 
