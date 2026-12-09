@@ -945,3 +945,34 @@ def test_a_saved_file_opens_again(adapter, tmp_path):
     assert library.records == () and library.written_by is None
     assert all(note.kind in reduced_file.KINDS for note in library.notes)
     assert "the writer not stated" in [note.kind for note in library.notes]
+
+
+# ------------------------------------------------------------------------------------------------ cycle 5: T9
+@pytest.mark.timeout(60)
+def test_the_leg_is_found_and_ordered(tmp_path):
+    """T9 (B8): the leg is found under its name, ordered after 28 and before 40; `overrides(out, beams, nexus)` holds
+    the four path settings, `subname` and `plotON` and no other key, its save folder and binary folder `out`; the
+    detail of a failing comparison of a made-up row names the manifest row and which comparison, and no number of
+    four digits or more."""
+    import re
+
+    from gate import runner, saved_truth, truth
+
+    found = [leg for leg in runner.discover() if getattr(leg, "NAME", None) == "ground-truth-saved"]
+    assert found and 28 < found[0].ORDER < 40, found
+    overrides = saved_truth.overrides("/made/up/out", "/made/up/beams", "/made/up/nexus")
+    assert set(overrides) == {"_Spath_override", "_BINpath_override", "_DBpath_override", "_NEXUSpathRB_override",
+                              "subname", "plotON"}, overrides
+    assert overrides["_Spath_override"] == overrides["_BINpath_override"] == "/made/up/out"
+    assert overrides["_DBpath_override"] == "/made/up/beams" and overrides["_NEXUSpathRB_override"] == "/made/up/nexus"
+    assert overrides["plotON"] is False
+    made, other = tmp_path / "made.dat", tmp_path / "other.dat"
+    made.write_text("0.01\t1.0\t0.1\t0.001\n")
+    other.write_text("0.01\t2.0\t0.1\t0.001\n")
+    full, nine, rows = truth.data_hashes(str(made))
+    compared = truth.compare_row(7, [("combined", str(other), {"sha1": full, "sha1_9digits": nine, "points": rows,
+                                                                "data_sha1": full, "data_sha1_9digits": nine})])
+    for which in ("saved", "opened again", "through the library"):
+        outcome, detail = saved_truth.told(7, which, compared)
+        assert outcome not in ("identical", "equal to nine digits"), compared
+        assert "manifest row 7" in detail and which in detail and not re.search(r"\d{4,}", detail), detail
