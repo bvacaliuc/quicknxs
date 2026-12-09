@@ -23,6 +23,7 @@ from . import results
 from .liqref import bands as liqref_bands
 from .liqref.adapter import LiqrefError
 from .liqref.model import NOT_AVAILABLE, LiqrefReflectivity, Model as LiqrefModel
+from .liqref import sequence as liqref_sequence
 from .activity_status import ActivityIndicator
 from .advanced_background import BackgroundDialog
 from .compare_plots import CompareDialog
@@ -123,6 +124,18 @@ class gisansCalcThread(QtCore.QThread):
     self.gisans=gisans
 
 
+
+# K7, B6: the reduction table's fifteen columns for a LIQREF sequence: the header, the member of an angle (None: the
+# position), and the index within a pair or an entry
+SEQUENCE_COLUMNS=((u'Pos', None, None), (u'Run', 'run', None), (u'Direct beam', 'beam', None),
+                  (u'Peak lo', 'peak', 0), (u'Peak hi', 'peak', 1), (u'Bg 1', 'background', 0),
+                  (u'Bg 2', 'background', 1), (u'Bg 3', 'background', 2), (u'Bg 4', 'background', 3),
+                  (u'Subtract', 'subtract', None), (u'TOF min', 'tof', 0), (u'TOF max', 'tof', 1),
+                  (u'Method', 'method', None), (u'Offset', 'shift', None), (u'Scale', 'scale', None))
+SEQUENCE_WORDS={'run': u'run', 'beam': u'direct beam', 'peak': u'peak', 'background': u'background',
+                'subtract': u'background subtraction', 'tof': u'time-of-flight range', 'method': u'method',
+                'shift': u'angle offset', 'scale': u'scale factor'}
+
 class MainGUI(QtWidgets.QMainWindow):
   '''
   The program top level window with all direct event handling.
@@ -215,6 +228,26 @@ class MainGUI(QtWidgets.QMainWindow):
     self._shown_bands=None
     self._band_drag=None
     self._band_extra={}
+    # K7: the reduction table shows a LIQREF sequence (B5): whether it does, MAGREF's items kept meanwhile, the form's
+    # tooltip of "Clear List", and the two actions that move an angle, after "Remove" in each of its widgets
+    self._table_sequence=False
+    self._table_kept=None
+    self._clear_tip=ui.actionClear.toolTip()
+    self.actionMoveAngleUp=QtWidgets.QAction(u'Move Angle Up', self)
+    self.actionMoveAngleDown=QtWidgets.QAction(u'Move Angle Down', self)
+    for widget in ui.actionRemove.associatedWidgets():
+      actions=widget.actions()
+      if ui.actionRemove in actions:
+        after=actions.index(ui.actionRemove)+1
+        before=actions[after] if after<len(actions) else None
+        for action in (self.actionMoveAngleUp, self.actionMoveAngleDown):
+          if before is None:
+            widget.addAction(action)
+          else:
+            widget.insertAction(before, action)
+    for action, step in ((self.actionMoveAngleUp, -1), (self.actionMoveAngleDown, 1)):
+      action.setVisible(False)
+      action.triggered.connect(lambda checked=False, step=step: self._move_angle(step))
     self.setWindowTitle(u'QuickNXS   %s'%str_version)
     self._updateInstrumentLabels()
 
@@ -1158,6 +1191,7 @@ class MainGUI(QtWidgets.QMainWindow):
     of the window's model's sequence): the run's bands are shown and said, and nothing is written to the model.
     Otherwise the mode is left, where it was the sequence's.
     '''
+    self._table_mode()
     data=self.active_data[0] if self.active_data is not None and len(self.active_data)>0 else None
     liqref=results.is_liqref(data)
     self._form_texts(liqref)
@@ -1173,6 +1207,258 @@ class MainGUI(QtWidgets.QMainWindow):
     self._show_bands(shown)
     self._say_bands(run)
     return True
+
+  def _table_mode(self):
+    '''
+    The reduction table's content, decided for the dataset looked at (K7, B5): the sequence's where that dataset is
+    LIQREF's and the model holds a sequence; MAGREF's otherwise. Entering keeps MAGREF's column count, header items, row
+    count and cells' items, taken out of the widget, disables "Clear List" and shows the two actions that move an
+    angle; the sequence's table is then filled (B6). Leaving, only where the table is the sequence's, puts the kept
+    items back, the same objects. Under ``auto_change_active``. True where the table is the sequence's.
+    '''
+    data=self.active_data[0] if self.active_data is not None and len(self.active_data)>0 else None
+    if not (results.is_liqref(data) and self.liqref.angles()):
+      self._table_to_magref()
+      return False
+    old=self.auto_change_active
+    self.auto_change_active=True
+    try:
+      if not self._table_sequence:
+        table=self.ui.reductionTable
+        columns, count=table.columnCount(), table.rowCount()
+        self._table_kept=(columns, [table.takeHorizontalHeaderItem(column) for column in range(columns)], count,
+                          dict(((row, column), table.takeItem(row, column)) for row in range(count)
+                               for column in range(columns)))
+        table.setRowCount(0)
+        self.ui.actionClear.setEnabled(False)
+        self.ui.actionClear.setToolTip(u'Clear List is not available for a LIQREF sequence: Remove takes an angle '
+                                       u'out.')
+        self.actionMoveAngleUp.setVisible(True)
+        self.actionMoveAngleDown.setVisible(True)
+        self._table_sequence=True
+      self._fill_sequence_table()
+    finally:
+      self.auto_change_active=old
+    return True
+
+  def _table_to_magref(self):
+    '''The table made MAGREF's again where it is the sequence's: the kept items put back (K7, B5, "Left").'''
+    if not self._table_sequence:
+      return
+    old=self.auto_change_active
+    self.auto_change_active=True
+    try:
+      table=self.ui.reductionTable
+      table.setRowCount(0)
+      columns, headers, count, cells=self._table_kept
+      table.setColumnCount(columns)
+      for column, header in enumerate(headers):
+        table.setHorizontalHeaderItem(column, header)
+      table.setRowCount(count)
+      for (row, column), item in cells.items():
+        if item is not None:
+          table.setItem(row, column, item)
+      self.ui.actionClear.setEnabled(True)
+      self.ui.actionClear.setToolTip(self._clear_tip)
+      self.actionMoveAngleUp.setVisible(False)
+      self.actionMoveAngleDown.setVisible(False)
+      self._table_sequence, self._table_kept=False, None
+    finally:
+      self.auto_change_active=old
+
+  def _fill_sequence_table(self):
+    '''
+    The sequence's table (K7, B6): a row for each angle, fifteen columns, one value in a cell; a member not taken shown
+    empty and not typed; the row of the run looked at in bold; the current cell kept where its row is still there.
+    '''
+    table=self.ui.reductionTable
+    current=(table.currentRow(), table.currentColumn())
+    angles=self.liqref.angles()
+    table.setColumnCount(len(SEQUENCE_COLUMNS))
+    tips={u'Scale': u'The factor asked for this angle (ScaleFactor). With scaling between angles on, the library '
+                    u'multiplies it by the factor it finds against the angle before.',
+          u'Method': u'One of: %s.'%u', '.join(liqref_sequence.methods())}
+    for name in (u'Bg 1', u'Bg 2', u'Bg 3', u'Bg 4'):
+      tips[name]=(u"The background's four bounds, as the sequence holds them: the library sorts them, and puts the "
+                  u"peak's ends where two are 0.")
+    for column, (header, _member, _index) in enumerate(SEQUENCE_COLUMNS):
+      item=QtWidgets.QTableWidgetItem(header)
+      if header in tips:
+        item.setToolTip(tips[header])
+      table.setHorizontalHeaderItem(column, item)
+    table.setRowCount(len(angles))
+    for angle in angles:
+      self._fill_sequence_row(angle)
+    if 0<=current[0]<table.rowCount():
+      table.setCurrentCell(current[0], max(current[1], 0))
+
+  def _fill_sequence_row(self, angle):
+    '''One row of the sequence's table from one angle (K7, B6).'''
+    table=self.ui.reductionTable
+    data=self.active_data[0] if self.active_data is not None and len(self.active_data)>0 else None
+    looked=angle.run is not None and data is not None and data.number==angle.run
+    for column, (_header, member, index) in enumerate(SEQUENCE_COLUMNS):
+      value=angle.position if member is None else getattr(angle, member)
+      item=QtWidgets.QTableWidgetItem()
+      if member=='subtract':
+        item.setFlags(QtCore.Qt.ItemIsEnabled|(QtCore.Qt.ItemIsUserCheckable if value is not None else
+                                               QtCore.Qt.NoItemFlags))
+        if value is not None:
+          item.setCheckState(QtCore.Qt.Checked if value else QtCore.Qt.Unchecked)
+      elif member is None:
+        item.setText(liqref_sequence.text(value))
+        item.setFlags(QtCore.Qt.ItemIsEnabled|QtCore.Qt.ItemIsSelectable)
+      elif value is None and member!='run':
+        item.setFlags(QtCore.Qt.ItemIsEnabled|QtCore.Qt.ItemIsSelectable)
+      else:
+        if index is not None:
+          value=value[index]
+        item.setText(value if isinstance(value, str) else liqref_sequence.text(value))
+        item.setFlags(QtCore.Qt.ItemIsEnabled|QtCore.Qt.ItemIsSelectable|QtCore.Qt.ItemIsEditable)
+      if member is not None and member!='run' and getattr(angle, member) is None:
+        item.setToolTip(u"Not shown: the sequence's settings hold no value the window takes here.")
+      if looked and column<2:
+        font=item.font()
+        font.setBold(True)
+        item.setFont(font)
+      table.setItem(angle.position-1, column, item)
+
+  def _say_change(self, sentence):
+    '''
+    The sentence of a change the model wrote, at INFO (K7, B9): where the drawing it asks for will reduce (the model's
+    ``will_reduce`` for the run looked at), it is remembered as one said inside a busy scope is, so that the end of
+    K10's scope says it once more; otherwise it is said once.
+    '''
+    self._say_liqref(sentence)
+    data=self.active_data[0] if self.active_data is not None and len(self.active_data)>0 else None
+    if data is not None and self.liqref.will_reduce(data.number):
+      self._liqref_sentence=sentence
+
+  @staticmethod
+  def _member_text(member, value):
+    '''A member's value as the sentence of a change says it (K7, B9).'''
+    if member=='run':
+      return u'none' if value is None else liqref_sequence.text(value)
+    if value is None:
+      return u'none'
+    if member in ('peak', 'tof'):
+      return u'%s to %s'%tuple(liqref_sequence.text(number) for number in value)
+    if member=='background':
+      return u', '.join(liqref_sequence.text(number) for number in value)
+    if member=='subtract':
+      return u'on' if value else u'off'
+    if member in ('beam', 'method'):
+      return value
+    return liqref_sequence.text(value)
+
+  def _sequence_cell_changed(self, item):
+    '''
+    A cell of the sequence's table changed (K7, B7): the value read from the cell, ``Model.set_angle``; taken and
+    written: the table and K9's fields decided again, the sentence said last, the drawing asked for; taken and equal:
+    the row filled again; refused: the row filled again and the refusal said, no dialog.
+    '''
+    position=item.row()+1
+    _header, member, index=SEQUENCE_COLUMNS[item.column()]
+    angles=self.liqref.angles()
+    if member is None or position>len(angles):
+      self._table_mode()
+      return
+    before=angles[position-1]
+    try:
+      if member in ('beam', 'method'):
+        value=item.text().strip()
+      elif member=='subtract':
+        value=item.checkState()==QtCore.Qt.Checked
+      else:
+        value=liqref_sequence.typed(item.text())
+        if member in ('peak', 'tof', 'background'):
+          held=list(getattr(before, member) or (None,)*(4 if member=='background' else 2))
+          held[index]=value
+          value=tuple(held)
+      after=self.liqref.set_angle(position, member, value)
+    except LiqrefError as error:
+      self._refill_sequence_row(position)
+      self._say_liqref(u'LIQREF: position %d is not changed: %s'%(position, error))
+      return
+    if getattr(after, member)==getattr(before, member) and after.run==before.run:
+      self._refill_sequence_row(position)
+      return
+    self._band_mode()
+    self._say_change(u'LIQREF position %d of %d (run %s): %s %s -> %s.'%(
+        position, len(self.liqref.angles()), self._member_text('run', after.run), SEQUENCE_WORDS[member],
+        self._member_text(member, getattr(before, member)), self._member_text(member, getattr(after, member))))
+    self.trigger('initiateReflectivityPlot', False)
+
+  def _refill_sequence_row(self, position):
+    old=self.auto_change_active
+    self.auto_change_active=True
+    try:
+      self._fill_sequence_row(self.liqref.angles()[position-1])
+    finally:
+      self.auto_change_active=old
+
+  def _add_angle(self, run):
+    '''"Keep Item in List" for a LIQREF run with a sequence open: the run added as the last angle (K7, B8).'''
+    try:
+      position, own, copied=self.liqref.add_run(run)
+    except LiqrefError as error:
+      self._say_liqref(u'LIQREF: run %s is not added: %s'%(run, error))
+      return
+    self._band_mode()
+    parts=[]
+    if own:
+      parts.append(u'%s as the sequence held them for that position'%u', '.join(own))
+    if copied:
+      parts.append(u"%s as position %d's"%(u', '.join(copied), position-1))
+    sentence=u'LIQREF run %s added as position %d of %d'%(run, position, position)
+    self._say_change(sentence+(u': '+u'; '.join(parts) if parts else u'')+u'.')
+    self.trigger('initiateReflectivityPlot', False)
+
+  def _selected_angle(self):
+    row=self.ui.reductionTable.currentRow()
+    if row<0:
+      self._say_liqref(u'LIQREF: no angle is selected in the table.')
+      return None
+    return row+1
+
+  def _remove_angle(self):
+    '''"Remove" for the sequence's table: the current row's angle taken out (K7, B8).'''
+    position=self._selected_angle()
+    if position is None:
+      return
+    try:
+      run=self.liqref.remove_position(position)
+    except LiqrefError as error:
+      self._say_liqref(u'LIQREF: position %d is not removed: %s'%(position, error))
+      return
+    table=self.ui.reductionTable
+    column=max(table.currentColumn(), 0)
+    self._band_mode()
+    count=len(self.liqref.angles())
+    table.setCurrentCell(min(position-1, count-1), column)
+    self._say_change(u'LIQREF position %d (run %s) removed: %d %s.'%(
+        position, self._member_text('run', run), count, u'angle remains' if count==1 else u'angles remain'))
+    self.trigger('initiateReflectivityPlot', False)
+
+  def _move_angle(self, step):
+    '''"Move Angle Up" (step -1) and "Move Angle Down" (step 1): the current row's angle moved, the current cell
+    going with it (K7, B8).'''
+    position=self._selected_angle()
+    if position is None:
+      return
+    try:
+      self.liqref.move_position(position, position+step)
+    except LiqrefError as error:
+      self._say_liqref(u'LIQREF: position %d is not moved: %s'%(position, error))
+      return
+    table=self.ui.reductionTable
+    column=max(table.currentColumn(), 0)
+    self._band_mode()
+    table.setCurrentCell(position+step-1, column)
+    angles=self.liqref.angles()
+    self._say_change(u'LIQREF run %s moved from position %d to position %d of %d.'%(
+        self._member_text('run', angles[position+step-1].run), position, position+step, len(angles)))
+    self.trigger('initiateReflectivityPlot', False)
 
   def _band_values(self):
     ui=self.ui
@@ -1310,7 +1596,9 @@ class MainGUI(QtWidgets.QMainWindow):
       self._say_liqref(u'LIQREF: the bands are not changed: %s'%error)
       self._band_mode()
       return None
-    self._say_bands(run)
+    self._table_mode()
+    self._say_change(liqref_bands.said(run, self.liqref.position(run), len(self.liqref.recipe.runs),
+                                       self.liqref.bands(run)))
     return True
 
   def _band_pick(self, event, place):
@@ -2309,6 +2597,10 @@ class MainGUI(QtWidgets.QMainWindow):
     Remove overlapping points in the reflecitviy, cutting always from the lower Qz
     measurements.
     '''
+    if self._table_sequence:
+      # the table shows a LIQREF sequence: no cell is written (K7, B10)
+      self._say_liqref(NOT_AVAILABLE['cut points'])
+      return
     if len(self.reduction_list)<2:
       warning('You need to have at least two datasets in the reduction table')
       return
@@ -2691,8 +2983,14 @@ class MainGUI(QtWidgets.QMainWindow):
     Collect information about the current extraction settings and store them
     in the list of reduction items.
     '''
+    data=self.active_data[0] if self.active_data is not None and len(self.active_data)>0 else None
+    if results.is_liqref(data) and isinstance(self.refl, LiqrefReflectivity) and self.liqref.angles():
+      # a LIQREF run looked at, its LIQREF result, a sequence open: the run is added as its last angle (K7, B8)
+      self._add_angle(data.number)
+      return
     if self._not_for_liqref('reduction table'):
       return
+    self._table_to_magref()
     if self.refl is None:
       return
     if self.refl.options['normalization'] is None:
@@ -2780,6 +3078,10 @@ class MainGUI(QtWidgets.QMainWindow):
     '''
     if self.auto_change_active:
       return
+    if self._table_sequence:
+      # a cell of a LIQREF sequence's table (K7, B7)
+      self._sequence_cell_changed(item)
+      return
     with self.busy(u'Updating reduction table...'):
       entry=item.row()
       column=item.column()
@@ -2856,6 +3158,7 @@ class MainGUI(QtWidgets.QMainWindow):
     '''
     Remove all items from the reduction list.
     '''
+    self._table_to_magref()
     with self.busy(u'Clearing reduction list...'):
       self.reduction_list=[]
       self.ui.reductionTable.setRowCount(0)
@@ -2868,12 +3171,17 @@ class MainGUI(QtWidgets.QMainWindow):
       self.reflectivityUpdated.emit(do_plot)
       if do_plot:
         self.initiateReflectivityPlot.emit(False)
+    self._table_mode()  # the table decided again (K7, B10)
 
   @log_call
   def removeRefList(self):
     '''
     Remove one item from the reduction list.
     '''
+    if self._table_sequence:
+      # the current row's angle taken out of the LIQREF sequence (K7, B8)
+      self._remove_angle()
+      return
     index=self.ui.reductionTable.currentRow()
     if index<0:
       return
@@ -3169,6 +3477,9 @@ class MainGUI(QtWidgets.QMainWindow):
       self.ui.refXWidth.setValue(abs(xpos-event.ydata)*2.)
 
   def scaleOnPlot(self, event):
+    if self._table_sequence:
+      # the table shows a LIQREF sequence: no cell is written (K7, B10)
+      return
     steps=event.step
     xpos=event.xdata
     if xpos is None:
