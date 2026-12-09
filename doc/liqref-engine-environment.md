@@ -145,11 +145,22 @@ NUL-separated with rename detection off; contents are read from git's objects an
 leg, so no diff of contents is asked of git. What is read therefore does not depend on the seat's git configuration
 or attributes in six respects: the prefixes a diff prints, the quoting of names, a textconv driver, an external diff
 driver, an attribute that marks a path as binary or as having no diff, and rename detection
-(`tests/gate_test.py::test_leak_scan_reads_every_name_and_configuration`); no other respect is claimed. Every added
+(`tests/gate_test.py::test_leak_scan_reads_every_name_and_configuration`); nor, a seventh, on the language the seat's
+git speaks: the leg runs git with `LC_ALL=C` and without `LANGUAGE` wherever it reads git's text
+(`test_the_verdict_does_not_depend_on_the_language`, German and French; two calls that read none of git's text, of a
+file's content and of a ref's existence, run git as the seat has it); no other respect is claimed. Every added
 line is read as text: UTF-8, and a file holding a NUL byte (what git takes for binary) byte for byte; a token written
 in another encoding (UTF-16, say) or inside compressed content (gzip, a compressed HDF5 dataset, a git-lfs object) is
 not seen. Added content that cannot be read -- a committed file, a tracked file changed in the working tree, an
-untracked file -- makes the leg unable to run, and the leg names the path. An untracked symbolic link is read as git
+untracked file, by its own mode or through a directory that cannot be searched, listed or entered -- makes the leg
+unable to run. A path git reports as deleted from the working tree is looked at there: only a refusal of the system
+(a directory above it that cannot be searched) is content that cannot be read; in every other state it is a deletion,
+and what stands at its place now is read as an untracked path is (`test_content_that_cannot_be_reached`). The leg
+listens for git's notices that it could not reach a path ("could not open directory", "unable to access",
+"permission denied") on two calls only, the working tree's diff and its untracked listing, whatever path a notice
+there names (the seat's own git configuration included); a notice met while the base is read or ignored paths are
+listed does not stop the leg (`test_only_what_the_branch_adds_can_stop_the_leg`). A refusal names the path and gives the reason with every token
+left out, the reason cut after that (`test_a_refusal_shows_no_token`). An untracked symbolic link is read as git
 would add it, as the path it points to, not through it. An untracked path that git cannot add (a FIFO, a socket, a
 device) is not opened: the leg names it and goes on (`tests/gate_test.py::test_added_content_that_cannot_be_read`).
 Each commit's message is read whole, from the commit object, whatever characters it holds.
