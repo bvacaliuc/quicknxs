@@ -394,3 +394,26 @@ def test_magref_is_what_it_was(window):
     direct = Reflectivity(gui.active_data[gui.active_channel], **gui.refl.options)
     for name in ("Q", "R", "dR"):
         assert np.array_equal(getattr(gui.refl, name), getattr(direct, name), equal_nan=True), name
+
+
+# ------------------------------------------------------------------------------------------------ T8
+@pytest.mark.timeout(120)
+def test_the_leg_is_found_and_ordered(tmp_path):
+    """T8 (B8): the leg is found under its name, ordered after the magref leg (30) and before the leak leg (40); the
+    details the row function makes for a failing position of a made-up row (its own, and K1's comparison of the
+    position's file under the row function's label) hold the manifest row and the position, and no number of four
+    digits or more."""
+    from gate import runner, truth, window_truth
+
+    legs = {leg.NAME: leg for leg in runner.discover()}
+    assert not any(isinstance(leg, runner.LoadFailure) for leg in legs.values())
+    assert (legs["magref"].ORDER, legs["reference-leak"].ORDER) == (30, 40)
+    assert 30 < legs["ground-truth-window"].ORDER < 40
+    position_file = tmp_path / "angle-3.dat"
+    position_file.write_text("0.01\t1.0\t0.1\t0.001\n0.02\t0.5\t0.05\t0.002\n")
+    made_up = {"data_sha1": "0" * 40, "data_sha1_9digits": "0" * 40}
+    outcome, compared = truth.compare_row(7, [(window_truth.LABEL % 3, str(position_file), made_up)])
+    assert outcome == "mismatch"
+    for detail in (window_truth.failing(7, 3, "the window's result has no points"), compared):
+        assert "manifest row 7" in detail and "position 3" in detail, detail
+        assert not re.search(r"\d{4,}", detail), detail
