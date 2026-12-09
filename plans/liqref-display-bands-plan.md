@@ -1,7 +1,8 @@
 # Plan: `liqref-display-bands` — the bands of a LIQREF run, drawn on the detector axis the library resolves along and set with the mouse
 
 **Campaign:** `liqref` · **Leaf:** `liqref-display-bands` (K9; refs `triage/liqref-display-bands`, `feature/liqref-display-bands`, `qa/liqref-display-bands`) ·
-**Status:** dispatched 2026-12-09, attempt 1 of 3.
+**Status:** dispatched 2026-12-09, attempt 1 of 3; amended at the build on the Developer's flag (V2 run; one pin
+added to T12): not an attempt.
 **Base:** `feature/liqref-open-reduced-file` at `5498d19` (K11's passing tip; it holds K10's line, K20's, K25's and K24's) ·
 **PR:** draft; stacked on K11's request; only the human merges ·
 **Requirement:** R8, R10 · **Review domains:** ui (block), numerical (advise) ·
@@ -81,7 +82,8 @@ The runs are by three scripts of the campaign's ledger, on the tree of `5498d19`
 and no display: `scripts/analyst-k9-sample-facts.py`, `scripts/analyst-k9-library-band-facts.py`,
 `scripts/analyst-k9-baseline-case-turned.py`. A fourth, `scripts/analyst-k9-plan-values.py`, holds the rules
 of B3 and B4 as this text words them and asserts every number of B3, B4, B6, B7, B8 and B10 by them: a
-reference for the arithmetic, not code for the subject.
+reference for the arithmetic, not code for the subject. A fifth, `scripts/analyst-k9-pixel-numbering.py`, is
+V2's run.
 
 - **V1 (read).** The reader bins a file's events as `[x, y, time of flight]` with `x = id // n_y` and
   `y = id % n_y` (`MRDataset.devide_bin`: the counts of the pixel numbers, reshaped to the two dimensions it
@@ -89,12 +91,16 @@ reference for the arithmetic, not code for the subject.
   that array summed over time and transposed (`[y, x]`), its `xtofdata` the array summed over `y`; `xdata`
   is the mean of `xydata` over its first axis (a profile along `x`) and `ydata` over its second. The window
   draws `xdata` as its "X" projection and puts the peak and background lines on it.
-- **V2 (read).** The library takes `xvals = event_id // n_y` and `yvals = event_id % n_y`
+- **V2 (read; the numbering run).** The library takes `xvals = event_id // n_y` and `yvals = event_id % n_y`
   (`binary_processing.py`, `get_y_tof`); its low-resolution range is on `x`, both ends in
   (`(xvals >= lowres[0]) & (xvals <= lowres[1])`); it bins `y` against time of flight. It then turns that
   array over and numbers its rows from `n_y - 1` down to 0 (`np.flipud`; `ypix = np.linspace(n - 1, 0, n)`),
   so a row's number is the file's `y` of that row. The peak band is `(ypix >= RB_Ymin[i]) & (ypix <=
-  RB_Ymax[i])`.
+  RB_Ymax[i])`. **Run** with made-up events at one pixel, x 100 and y 40, far from the middle of both axes:
+  the library's binning holds them in row 40; with its rows turned over and numbered as its reduction numbers
+  them, the row's number is 40, the band 38 to 42 holds all of them and the mirrored band 261 to 265 none.
+  The window's reader (`MRDataset.bin_events`) holds the same events at index 40 along `y` and 100 along `x`,
+  and turned as B1 says at index 40 of the first axis. The library's pixel number is the reader's index.
 - **V3 (run).** That mask for 140 and 150 holds eleven pixels, 140 to 150. The library finds a bound's row by
   equality (`nr_tools.find_pixel_index`): 140 and 140.0 are found; 139.7, 304 and -1 raise `IndexError`. It
   asks so for `RB_Ymin` and `RB_Ymax` where the background is not subtracted, and for the outermost two of
@@ -172,6 +178,11 @@ The counts go to `plans/liqref-display-bands-step0.md` in the ledger: no path, n
 outcomes is not the record's: stop, and say so in the logbook before building.** The axis, its direction or
 V11 is then not what this text says, and this text is amended. A position that (d) finds not taken is not a stop: it is
 counted, and B11 says what the leg does with its row.
+
+**What step 0 could not tell** (the Developer's flag at the build, 2026-12-09). On this instrument every
+peak's centre lies within ten pixels of the detector's middle, so the profile read backwards keeps its
+largest value inside most peak bands: (a) and (b) nearly agree, and the data tells the direction only
+weakly. The direction is V2's, run with made-up events far from the middle, and pinned by T12.
 
 ## 3. Design — behaviours
 
@@ -623,7 +634,7 @@ LIQREF dataset is an `LRDataset` made in the test, but for T1.
 | T9 | B9 | the value; each "not taken" part alone; K20's sentence for a run of no sequence, and not for a run of one |
 | T10 | B10 | B10's values, read from the plots' own lines (the visible ones that are not the curve or the image) |
 | T11 | B11 | the leg is found, named and ordered (35: after 33, before 40); the walk of one row (a function of `gate/bands_truth.py` that is given the window, the positions and the two functions that give a run's path and compare a curve) with the window's reduction stood in: a recipe of three positions passes; one whose stand-in gives the same curve after the move fails at step 2; one whose `RB_Ymin` entry is `140.5` fails naming the member; each detail holds the manifest row and the position and no number of four digits or more |
-| T12 | V3 to V5 | `bands.bounds` against the library's own sorter for each taken form of V4's table; the library's mask for 140 and 150 holds eleven pixels; `RESOLVED` and `ACROSS` are the literals of the library's class (its source holds `n_y=304` and `n_x=256`): where the library changes one, this says so |
+| T12 | V2 to V5 | `bands.bounds` against the library's own sorter for each taken form of V4's table; the library's mask for 140 and 150 holds eleven pixels; `RESOLVED` and `ACROSS` are the literals of the library's class (its source holds `n_y=304` and `n_x=256`); the library's `get_y_tof` and the reader's `bin_events`, given the same made-up events at x 100 and y 40, hold them at the same number, 40 (the library's rows turned over and numbered 303 down to 0, as its reduction numbers them), and the band 261 to 265 holds none; the source of the library's `_load_and_extract_lambda` holds the two lines that turn and number its rows. Where the library changes one of these, this says so |
 
 ### On the facility
 
@@ -715,7 +726,7 @@ Each is this seat's, made for this work order, and is named in the draft request
 
 | Clause | Tests | Mutations |
 |---|---|---|
-| B1 | T1 | M1a, M1b, M1c, M1d |
+| B1 | T1, T12 | M1a, M1b, M1c, M1d |
 | B2 | T2 | M2a, M2b |
 | B3 | T3, T12 | M3a, M3b |
 | B4 | T4 | M4a, M4b, M4c, M4d |
@@ -734,3 +745,13 @@ Each is this seat's, made for this work order, and is named in the draft request
 First text. Written against `5498d19`. It builds K20's D-1 (the turn and the axes' names) and R8 (the bands
 shown and set). What this seat could run, it ran (section 2); what it could not, the recipes' pixel numbers
 against real runs and the `magref` leg, is step 0.
+
+### v1, amended at the build — 2026-12-09 (not an attempt)
+
+On the Developer's flag. **Where v1's text fell short:** its step 0 asked the data for the direction of the
+axis, and on this instrument the data cannot tell it: every peak lies near the detector's middle, where the
+axis read backwards looks the same. And V2, the ground the direction then rests on, was read and not run.
+**What changes:** V2 is run with made-up events far from the middle (its numbers are in section 2); T12
+holds the library's numbering to the reader's index and pins the two lines of the library that make it; a
+note under step 0 says what it could not tell. Nothing of B1 to B11 changes. **Type domain of the new
+check:** made-up events at one pixel off the middle of both axes; the library's binning and the reader's.
