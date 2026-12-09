@@ -7,9 +7,9 @@ Run from a clean checkout (no change to a tracked file): what is installed is th
 not there, or is an empty directory; it is not a symbolic link and not inside the checkout. The command makes, in
 order: a clone of the checkout at its commit, detached, with the checkout's `origin` URL or no remote; the locked
 environment, inside DIRECTORY (`pixi install --locked`, the cache `DIRECTORY/.cache`), the lock byte for byte what it
-was; the bytecode of the package and of the environment's site-packages; the modes (every file and directory usable
-by the group, nothing writable by the group or by others), checked over the tree; and last the record,
-`INSTALLED.json`. A refusal is one sentence and exit
+was; the bytecode of the package and of the environment's site-packages, and fontconfig's cache; the modes (every
+file and directory usable by the group, nothing writable by the group or by others), checked over the tree; and last
+the record, `INSTALLED.json`. A refusal is one sentence and exit
 status 2, with nothing made. A step that fails is named, the directory is left without the record (it is not an
 installation, and can be removed), and the exit status is 1. Start the program with
 `DIRECTORY/scripts/quicknxs-shared --instrument ref_l`; see doc/shared-installation.md.
@@ -133,6 +133,11 @@ def install(checkout, directory, git, pixi):
     for site in sorted(glob.glob(os.path.join(environment, "lib", "python*", "site-packages"))):
         subprocess.run([python, "-I", "-m", "compileall", "-q", site], stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL)
+    # and fontconfig's cache, which the environment's fonts.conf keeps inside the environment: built here with the
+    # environment's own fc-cache, so that a start (which loads fonts) finds it and writes nothing
+    fc_cache = os.path.join(environment, "bin", "fc-cache")
+    if os.access(fc_cache, os.X_OK):
+        subprocess.run([fc_cache], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     # 5. the modes, then checked
     for path in _tree(directory):
         mode = os.lstat(path).st_mode

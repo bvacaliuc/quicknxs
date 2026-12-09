@@ -25,7 +25,8 @@ its parent is not a directory; the directory is inside the checkout. A refusal i
 2. the locked environment, inside the directory: `pixi install --locked` with the cache at `<directory>/.cache`,
    whatever the installer's own setting; the lock file must stay byte for byte what it was;
 3. a check that the environment is inside the directory;
-4. the compiled files of the package and of the environment's site-packages, so that a start has nothing to write;
+4. the compiled files of the package and of the environment's site-packages, and fontconfig's cache of the
+   environment (`fc-cache`), so that a start has nothing to write;
 5. the modes: every file and directory is made readable (and, where its owner can execute it, executable) by the
    installer's group, and write permission is taken from the group and from others; then the whole tree is checked;
 6. the version, read from the installed environment;
