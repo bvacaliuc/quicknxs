@@ -1,8 +1,8 @@
 # Plan: `liqref-readers-open-safely` — one place where the LIQREF package opens a file to read it, and both readers on it
 
-**Campaign:** `liqref` · **Leaf:** `liqref-readers-open-safely` (K25; refs `triage/liqref-readers-open-safely`, `feature/liqref-readers-open-safely`, `qa/liqref-readers-open-safely`) ·
-**Status:** v1 dispatched 2026-12-09, attempt 1 of 3. Sealed that day against K4's branch at `7ba3fe9` and K5's at `7e8e8bf` ·
-**Base:** K4's branch at `7ba3fe9` (K4's passing tip `7521053` with K2's merged branch in it), with K5's branch at `7e8e8bf` merged into it as this branch's first commit, by one regular merge; a merge of the two made without a working tree is clean (2026-12-09). Written against K4 at `7521053` and K5 at `7e8e8bf`; the reader, the module and their tests are the same blobs at the two tips. This work item needs K4's reader, K5's module, K2's error type and K1's gate ·
+**Campaign:** `liqref` · **Leaf:** `liqref-readers-open-safely` (K25; refs `triage/liqref-readers-open-safely-v2`, `feature/liqref-readers-open-safely`, `qa/liqref-readers-open-safely`) ·
+**Status:** v2 dispatched 2026-12-09, attempt 2 of 3. v1 was built at `034c76f`: the gate passed, the security and the design review passed, and the review gate rejected it on one item in the tests, with three of the module's own asked beside it (`todo.md` at `64ca252`) ·
+**Base:** K4's branch at `7ba3fe9` (K4's passing tip `7521053` with K2's merged branch in it), with K5's branch at `7e8e8bf` merged into it as this branch's first commit, by one regular merge; a merge of the two made without a working tree is clean (2026-12-09). Written against K4 at `7521053` and K5 at `7e8e8bf`; the reader, the module and their tests are the same blobs at the two tips. v2 continues the branch from `64ca252`, the first review's commit. This work item needs K4's reader, K5's module, K2's error type and K1's gate ·
 **PR:** draft; stacked on K4's request with K5's merged in; only the human merges ·
 **Requirement:** none of R1 to R17 by itself: it closes K4's item at the cap for every reader and the widest limit of K5's module, before a window hands either a file a person picked (the charter's edges K25 → K20, K25 → K15) · **Review domains:** security (block), test (block), design (advise) ·
 **Gate:** `pixi run gate` from the repository root.
@@ -43,6 +43,30 @@ memory). The maintainer marked this work item on 2026-12-08: one way of opening 
 built and reviewed once, before a window hands a reader a file a person picked. The next reader to be written
 (K15's, of an ORSO file) starts on it.
 
+### What v2 asks
+
+v1's build passes the gate. The security review found no wait, no escape and no descriptor left open for twelve
+kinds of thing at the path, at the look and after it, through six ways in, and in about six million raced calls.
+The design review found the scope exact and both readers' results byte for byte the base's. One item blocks,
+in the tests (`todo.md` at `64ca252`):
+
+1. **Section 7, M7 and M8: a reader that opens by itself, the safe way, stays green.** Each reader given its own
+   exact copy of the opener passes every test. Then only the `git grep` of acceptance 4, run once, keeps the
+   readers on the one place, which is what this work item is for.
+
+Three things of the module are asked beside it, while it is open:
+
+2. **The whole bound is asked for in one read,** and the handle makes room for all of it first: a file of ten
+   bytes costs 64 MiB for a moment, and under a tight limit of memory raises `MemoryError`.
+3. **An error at the close leaves as the system's own:** the close stands outside the handling. For K5's module
+   that is a step back from its base, where the same error was K2's.
+4. **The descriptor stays non-blocking for the read.** Where a filesystem honours that on a regular file, a
+   read that has nothing yet gives no error, and both readers take it for the end of the file: a short read,
+   and no error. v1's D-3 took this for a gain; it was inferred, and the review shows the loss.
+
+v2 asks for these four, and for six points of the tests that the review lists. What else it lists is under
+"Left as it is in v2".
+
 ## 2. Verified facts (2026-12-09; K4's branch at `7521053`, the same at `7ba3fe9` in every file cited; K5's at `7e8e8bf`)
 
 | # | Fact | Where |
@@ -70,6 +94,57 @@ built and reviewed once, before a window hands a reader a file a person picked. 
 | B6 | **K4's reader on it.** `_header` opens through `open_regular(path, "the file")`; its own look, open, look at the descriptor and close are taken out. Its sentences and its causes are the ones it has today. Its loop gets two checks and no other change: a file whose size is over `FILE_BOUND`, 64 MiB, is refused before a line is read; and a file that gives more than `FILE_BOUND` bytes while its header is read is refused. K4's tests pass as they are; if one of them cannot, the work stops and the campaign's ledger says which and why | K4's test file, unchanged; with the bound set to a small number by the test: a file with a good header and a size over the bound (refused, and the handle gave no byte: counted as K4's test of the bounded search counts); a file with a good header at the look at its descriptor, into which lines of the header are written past the bound before the loop reaches its end (refused); a file of exactly the bound (opened as today) |
 | B7 | **K5's module on it.** `_bytes_of` reads through `read_regular(path, FILE_BOUND, "the direct-beam file")`, with `FILE_BOUND` 64 MiB. `read_direct_beam` and `tell` are not changed otherwise: `tell` still looks first with `os.lstat` for its answer "gone". Three tests that watch or replace `builtins.open` called with the file's path (V6) watch or replace `os.open` instead, and assert what they assert today. If another test of K5 cannot pass as it is, the work stops and the campaign's ledger says which and why | through `read_direct_beam`, through `tell` with a record that holds a path, and through `tell` with a record that holds a name, each: a named pipe at the path (K2's error within the test's bound; the module at `7e8e8bf` does not return), a link to a device (refused; the module at `7e8e8bf` reads without end), a socket, a named pipe put there after the look, a file over the bound (the bound set small by the test), an input/output error at the read (its number in the chain); the three tests of V6 pass with their watch on `os.open`; every other test of K5 passes as it is |
 | B8 | **The reference is unchanged through both readers.** No leg is added: K4's leg and K5's leg read their copies through the two readers | G1 |
+
+### Behaviours made exact in v2
+
+| Row | What it says now |
+|---|---|
+| B6, B7 (section 7, M7 and M8) | **Each reader is held to the one place by a test.** `open_regular` and `read_regular` are looked up on the module when they are called. A test of each reader stands a recording function in their place, which calls the real one, and asserts: `_header` calls `open_regular` once, with the path and "the file"; `_bytes_of` calls `read_regular` once, with the path, the module's `FILE_BOUND` and "the direct-beam file", through each of `read_direct_beam`, `tell` by a path and `tell` by a name |
+| B2 (the look at what was opened) | **Once the descriptor is seen to be a regular file it is set back to blocking,** before anything is read. v1's "the descriptor stays non-blocking" and its D-3 are taken back: the open is made without blocking so that a pipe cannot hold it; the reads of a regular file are ordinary reads |
+| B2 (the end), B4 | **The close is inside the handling.** An error of the system when the descriptor is closed is K2's error with it as the cause, like an error at the look, at the open, at the look at the descriptor and at the read |
+| B3 | **The whole content is read in pieces of at most 1 MiB,** and the reading stops as soon as more than the bound is held: the file is then refused. v1's "one more byte than the bound is asked for" is taken back. What a read costs in memory follows the file's size and not the bound |
+| B5 | **Said, and not claimed otherwise:** a regular file that another process holds under a write lease is refused at once, with the system's error as the cause, where a plain open would wait for the lease to be given up (seen by the review). v1's sentence on a read that gives "would block" is taken out |
+
+The standing sentences these act with, and what holds for each:
+
+- B2, "The open: `os.open` for reading, without blocking and without taking a terminal": holds.
+- B2, "a named pipe or a device is refused, and nothing is read from it or written to it": holds; the
+  descriptor is set to blocking only after it is seen to be a regular file.
+- B3, "A file whose size is over the bound is refused, and nothing of it is read": holds.
+- B3's value "no more than the bound and one byte were asked for": becomes "no piece asked for is larger than
+  1 MiB, and no piece is asked for once more than the bound is held".
+- B6, "K4's tests pass as they are", and acceptance 3: hold. The new tests are added.
+- B7, the three tests whose watch moved in v1: not changed again.
+
+### Left as it is in v2 (the review's advisories that are not taken)
+
+They go into the pull request's text.
+
+- A device or a pipe put at the path after the look is opened, and then refused unread; opening some devices
+  has effects. Opening by another way that never opens one is a larger change.
+- `open_regular` gives an error of the system that is raised inside the caller's block as "could not be read".
+  Both readers read inside that block, so for them the sentence is true; a third reader should know it.
+- Two wordings of the descriptions, which v2 corrects as it goes: what "asked for" means (of the handle), and
+  that a socket put at the path after the look is never opened while a regular file put there is read.
+
+### Values added in v2 (each belongs to the row named, and is taken by the test named)
+
+| Row | Value | Test | The wrong build it tells apart |
+|---|---|---|---|
+| B6 | the recording function in the place of `files.open_regular`: after `open_reduced_file` on a good file it holds one call, with the file's path and "the file" | T7 | the reader with its own copy of the opener (the review's build: K4's tests and T7 passed) |
+| B7 | the recording function in the place of `files.read_regular`: after `read_direct_beam`, after `tell` with a record that holds a path, and after `tell` with a record that holds a name, it holds one call each, with the file's path, `FILE_BOUND` and "the direct-beam file" | T8 | the module with its own copies of the two functions (the review's build: the module's tests passed) |
+| B6, B7 | the bound of each reader is 64 MiB: the number the recording function is handed by K5's module; and for K4's reader, with its bound as it is, a file with a good header that is made 64 MiB long is opened and one made a byte longer is refused (files with a hole, so that nothing of that size is written) | T7, T8 | another number as the bound |
+| B6 | with the bound set small by the test: a header that gives exactly the bound in bytes is read; one byte more is refused | T7 | the running count held against the bound one byte early |
+| B6 | T7's value for a file over the bound asserts first that its counting handle was made at all (the count would be zero for a handle that was never asked) | T7 | — (the test's own footing) |
+| B2 | a status that says "block device" given for the path by a function stood in the place of `os.stat`: refused at the look, `os.open` not called | T2 | the block device left out of the look |
+| B2 | after the look at the descriptor has seen a regular file, the descriptor is blocking (`os.get_blocking` inside the `with`); for a pipe put there after the look it is never set so | T3 | the descriptor left non-blocking for the read |
+| B2, B4 | an input/output error put into the closing of the descriptor: K2's error with it as the cause, through `open_regular`, `read_regular`, `open_reduced_file` and `read_direct_beam` | T5 | the close outside the handling (this branch at `034c76f`: the system's error as it is) |
+| B3 | a file of ten bytes read in a child process whose memory the test limits to less than the bound: its content, and no error | T4 | the whole bound asked for in one read (this branch at `034c76f`: `MemoryError`) |
+| B3 | the sizes of the pieces asked for are counted: none is larger than 1 MiB; for a file that grew past the bound, none is asked for once more than the bound is held | T4 | one read of the bound and a byte |
+
+Two points for the tests' own footing, with no value of their own: the tests that bind a socket bind it by a
+short relative name from inside the directory, so that a long temporary path does not fail them; and T3's pipe
+with a writer fails its assertion, and does not raise, when the bytes are gone.
 
 ## 4. Files to change
 
@@ -157,6 +232,14 @@ Each mutation is tried once; the suite is red each time. A mutation that leaves 
    is checked by the command that would falsify it, with the observation, or marked as inferred.
 9. The pull request names what is not on the one place (D-6), and the limits of K5's module that stay.
 10. No `todo.md` is in the tree at the tag.
+11. **(v2)** The builds named in the last column of "Values added in v2" each leave the suite red; the commit
+    body says which test. The review's build for M7 and M8, each reader with its own copy of the opener, is one
+    of them, and its result is in the commit body.
+12. **(v2)** What v2 changes is in `quicknxs/liqref/files.py`, in the three test files, and in the two readers'
+    descriptions where they say what v2 changes: `git diff --stat 034c76f..HEAD`. In
+    `tests/liqref_reduced_file_test.py` lines are added and none taken away, against `034c76f` too.
+13. **(v2)** The pull request names what is left as it is, and that a file under another holder's write lease
+    is refused at once.
 
 ## 9. Learnings relied on
 
@@ -211,3 +294,33 @@ ways into K5's module.
   K4's reader at `7521053` (its fourth build, passed) and K5's module at `7e8e8bf` (passed, with the merged base
   in it). Sealed against K4's branch at `7ba3fe9`, which holds the merged base: the reader and its tests are
   the same blobs there, and K5's branch merges into it without a conflict.
+
+### v2 — 2026-12-09, dispatched, attempt 2 of 3: rejected at the review gate on one item in the tests
+
+**The rejection** (`todo.md` at `64ca252`; the gated commit `034c76f`; the gate passed, the four ground-truth
+legs 45 identical each; the security review and the design review passed; 66 mutations of the test review, each
+named value red):
+
+1. Section 7, M7 and M8: "the reader opening by itself again" stays green when the reader opens by itself the
+   safe way, with its own copy of the opener. No test holds a reader to the one place.
+
+Asked beside it, of the module: the whole bound asked for in one read; the close outside the handling; the
+descriptor left non-blocking for the read of a regular file.
+
+**What changes in this text.** "What v2 asks"; "Behaviours made exact in v2", five rows, and the standing
+sentences they act with; "Left as it is in v2"; "Values added in v2", ten rows; acceptance 11 to 13. D-3 is
+taken back. The declared scope names the same six files.
+
+**Where v1's text fell short.** M7 and M8 named a wrong build in words that fit two builds, and the tests took
+the plainer one. D-3 kept the descriptor non-blocking on an inference that was not shown, against the way K4's
+review had first given (open without blocking, then set it back).
+
+**Type domains** (what each changed path acts on):
+
+- who opens: the one place; a reader's own copy of it;
+- the descriptor of a regular file: non-blocking at the open, blocking for the read;
+- the close: ending, raising an error of the system;
+- a whole read: a file far below the bound under a limit of memory below the bound; a file at the bound, a
+  byte over it, grown past it while read; the size of each piece asked for;
+- the bound of each reader: its number; a header of exactly the bound and of a byte more;
+- what the look is told the path is: a block device.
