@@ -42,7 +42,8 @@ NOT_AVAILABLE = {
                               "for each angle.",
     "total reflection": "Normalizing to total reflection is not available for LIQREF: the library scales the angles "
                         "itself.",
-    "reduction table": "The reduction table is not available for LIQREF: its recipe is the old engine's options.",
+    "reduction table": "A LIQREF run is kept in the reduction table as an angle of an open sequence: open the "
+                       "sequence's reduced file with Load Extraction first.",
     "automatic sequence": "The automatic sequence is not available for LIQREF: it reads the old engine's angle.",
     "automatic extraction": "Automatic extraction is not available for LIQREF: it reads the old engine's angle.",
     "raw export": "Exporting the raw data is not available for LIQREF: it reads the old engine's inner arrays.",
@@ -225,6 +226,73 @@ class Model(object):
         if wrote:
             self._recipe.settings = settings
         return self.bands(run)
+
+    def _sequence(self):
+        if self._recipe is None:
+            raise LiqrefError("no sequence is open in the model")
+        return self._recipe
+
+    def _file_is_there(self, run):
+        """A run that comes into the sequence has its file in the recipe's raw directory, as K2 reads it (K7, B4)."""
+        from quicknxs.liqref import adapter
+
+        path = adapter.raw_file(self._recipe.raw_directory, run)
+        if not os.path.isfile(path):
+            raise LiqrefError("run %d's file is not there: %s" % (run, path))
+
+    def angles(self):
+        """The kept recipe's rows, one for each position (``sequence.rows``); () with no recipe (K7, B4)."""
+        from quicknxs.liqref import sequence
+
+        if self._recipe is None:
+            return ()
+        return sequence.rows(list(self._recipe.runs), self._recipe.settings)
+
+    def set_angle(self, position, member, value):
+        """One setting of the angle at ``position`` changed (``sequence.changed``), written into the kept recipe as
+        ``set_bands`` writes: refused or equal, the model is what it was; a run that comes in has its file. Nothing is
+        reduced. Gives the position's row as it then is (K7, B4)."""
+        from quicknxs.liqref import sequence
+
+        recipe = self._sequence()
+        runs, settings, wrote = sequence.changed(list(recipe.runs), recipe.settings, position, member, value)
+        if wrote:
+            if member == "run":
+                self._file_is_there(runs[position - 1])
+            recipe.runs, recipe.settings = runs, settings
+        return self.angles()[position - 1]
+
+    def add_run(self, run):
+        """``run`` added as the sequence's last angle (``sequence.added``), its file there; gives (position, own,
+        copied). Nothing is reduced (K7, B4)."""
+        from quicknxs.liqref import sequence
+
+        recipe = self._sequence()
+        runs, settings, own, copied = sequence.added(list(recipe.runs), recipe.settings, run)
+        self._file_is_there(runs[-1])
+        recipe.runs, recipe.settings = runs, settings
+        return len(runs), own, copied
+
+    def remove_position(self, position):
+        """The angle at ``position`` taken out (``sequence.removed``); gives its run. Nothing is reduced (K7, B4)."""
+        from quicknxs.liqref import sequence
+
+        recipe = self._sequence()
+        run = list(recipe.runs)[position - 1] if isinstance(position, int) and not isinstance(position, bool) and \
+            1 <= position <= len(recipe.runs) else None
+        recipe.runs, recipe.settings = sequence.removed(list(recipe.runs), recipe.settings, position)
+        return run
+
+    def move_position(self, position, to):
+        """The angle at ``position`` moved to ``to`` (``sequence.moved``); gives whether it wrote. Nothing is reduced
+        (K7, B4)."""
+        from quicknxs.liqref import sequence
+
+        recipe = self._sequence()
+        runs, settings, wrote = sequence.moved(list(recipe.runs), recipe.settings, position, to)
+        if wrote:
+            recipe.runs, recipe.settings = runs, settings
+        return wrote
 
     @property
     def recipe(self):

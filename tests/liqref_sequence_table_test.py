@@ -169,7 +169,8 @@ def test_the_sequences_shape():
     assert settings["BkgROI"] == [_s()["BkgROI"][i] for i in (0, 2, 3)] and settings["useBS"] == [1, 0]
     assert settings["ScaleFactor"] == [1, 2.0] and settings["tof_min"] == [12500, 12700]
     assert settings["tof_max"] == [22500, 22700] and settings["LambdaMax"] == [9.5, 9.7]
-    assert settings["ThetaShift"] == [] and settings["method_per_run"] == ["constantTOF"] and settings["LambdaMin"] is None
+    assert settings["ThetaShift"] == [] and settings["method_per_run"] == ["constantTOF"]
+    assert settings["LambdaMin"] is None
     assert settings["data_x_range"] == [50, 200] and settings["AutoScale"] is True
     runs, settings, wrote = call(sequence.moved, 3, 1)
     assert wrote and runs == [9, 7, 8] and settings["DBname"] == ["c.txt", "a.txt", "b.txt", "d.txt"]
@@ -188,7 +189,8 @@ def test_the_sequences_shape():
     assert settings["RB_Ymin"] == [140, 141, 142, 142] and settings["RB_Ymax"] == [150, 152, 152, 152]
     assert settings["useBS"] == [1, 1, 0, 0] and settings["ScaleFactor"] == [1, 0.5, 2.0, 2.0]
     assert settings["tof_min"] == [12500, 12600, 12700, 12700] and settings["LambdaMax"] == [9.5, 9.6, 9.7, 9.7]
-    assert settings["ThetaShift"] == [] and settings["method_per_run"] == ["constantTOF"] and settings["LambdaMin"] is None
+    assert settings["ThetaShift"] == [] and settings["method_per_run"] == ["constantTOF"]
+    assert settings["LambdaMin"] is None
     assert tuple(sequence.rows(runs, settings)[3]) == (4, 10, "d.txt", (142, 152), (136, 140, 156, 160), False,
                                                        (12700, 22700), "constanttof", 0, 2.0)
     three = _with(BkgROI=_s()["BkgROI"][:3])
