@@ -1,7 +1,7 @@
 # Plan: `liqref-window-seam` — the window makes a result at one place, and for LIQREF that place answers from a model that holds the sequence
 
 **Campaign:** `liqref` · **Leaf:** `liqref-window-seam` (K20; refs `triage/liqref-window-seam`, `feature/liqref-window-seam`, `qa/liqref-window-seam`) ·
-**Status:** dispatched 2026-12-09, attempt 1 of 3; **amended at step 0 on the same day** (the Developer had stopped there, as the step says; nothing was built; this is not an attempt): see "Amended at step 0" ·
+**Status:** dispatched 2026-12-09, attempt 1 of 3; **amended at step 0 on the same day** (the Developer had stopped there, as the step says; nothing was built; this is not an attempt): see "Amended at step 0"; **and amended at the gate** (the Developer had built it and stopped at the `magref` leg; not an attempt): see "Amended at the gate" ·
 **Base:** `feature/liqref-readers-open-safely` at `eedfc7d` (K25's passing tip; it holds K2's adapter, K4's reader and K5's module), and K24's passing tip `d7e3353` taken by one regular merge as the branch's first commit: it holds the `magref` leg, the guard of what K20 touches (V15). K20 changes no file of either ·
 **PR:** draft; stacked on K25's request, and it says that it also holds K24's branch; only the human merges ·
 **Requirement:** R6 and R10, their ground · **Review domains:** design (block), test (block), ui (advise) ·
@@ -11,7 +11,7 @@ Campaign: liqref
 
 ## Declared scope
 
-**In.** Six new files, and five existing ones in the places named.
+**In.** Six new files, and six existing ones in the places named.
 
 1. `quicknxs/results.py` (new, no Qt): the one function that makes a specular result (B1).
 2. `quicknxs/liqref/model.py` (new, no Qt): the model, the LIQREF result, the closed list of sentences (B2, B3).
@@ -27,6 +27,8 @@ Campaign: liqref
 7. `quicknxs/separate_plots.py` and `quicknxs/rawcompare_plots.py`: the one call in each calls the seam.
    Nothing else.
 8. `quicknxs/liqref/__init__.py`: one sentence of its description (the standing sentences below).
+9. `gate/legs/magref.py` **(added at the gate)**: the value of `BASELINE_TREE` and the comment beside it; no
+   other line (B7).
 
 **Out.**
 
@@ -73,7 +75,7 @@ The script of the step is kept in the ledger beside those notes.
 
 **Step 0 was run on 2026-12-09, and stopped the build as it says** (the Developer's logbook, D-101). The
 merge gates, the `magref` leg among its legs. The opens took 36 s in all and 0.9 GiB at the peak, and no dialog
-was asked for. But for four of the 113 runs the window raised in a slot while it opened the run: its
+was asked for. But for four of the 116 runs the window raised in a slot while it opened the run: its
 automatic search for the reflected peak (`calcReflParams`, `qcalc.get_xpos`) found no peak, and that function
 then slices with a position that is not an integer. What follows from it is in "Amended at step 0". The step
 is not run again as a gate: G1 opens each run.
@@ -103,12 +105,13 @@ window calls it.
 | V6 | **`qcalc`** checks `type(refl) is Reflectivity` in its two functions that read a result, and `isinstance(data, MRDataset)` in three that read a dataset; `LRDataset` is a subclass of `MRDataset` | `quicknxs/qcalc.py`; `quicknxs/qreduce.py` |
 | V7 | **A message at INFO** is shown in the status bar by the window's log handler; one at WARNING opens a modal `QMessageBox` | `quicknxs/gui_logging.py`, `QtHandler`; installed in `MainGUI.__init__` |
 | V8 | **The class refuses an option it does not know;** its defaults are 25 keys | `quicknxs/qreduce.py`, `Reflectivity` |
-| V9 | **The tests of the window** make `MainGUI([])` under the `offscreen` platform, switch its delayed trigger off, and open the repository's MAGREF files; one asserts `isinstance(gui.refl, Reflectivity)`. No LIQREF raw file is in the repository: the tests of the event reader name files of the facility and skip without them | `tests/main_gui_test.py`; `tests/conftest.py`; `tests/test_event_h5.py` |
+| V9 | **The tests of the window** make `MainGUI([])` under the `offscreen` platform, switch its delayed trigger off, and open the repository's MAGREF files; one asserts `isinstance(gui.refl, Reflectivity)`. One sample file of the repository's tests is LIQREF's (V17, found at the gate; this row said that there was none); the tests of the event reader name files of the facility and skip without them | `tests/main_gui_test.py`; `tests/conftest.py`; `tests/test_event_h5.py` |
 | V10 | **K2's adapter:** `reduce_recipe(recipe)` returns `Result(angles, combined, ...)`; an angle is `Angle(position, run, Q, R, dR, dQ)`; a `Recipe` is plain data; one error type | `quicknxs/liqref/adapter.py` |
 | V11 | **K4's reader:** `open_reduced_file(path, raw_directory, direct_beam_directory, experiment=None)` returns an `Opened` whose `recipe` is K2's | `quicknxs/liqref/reduced_file.py` |
 | V12 | **K1's rows machinery** runs a function of a module for each manifest row, in spawned workers, with a bound on a row | `gate/rows.py` |
 | V13 | **The LIQREF package's description** says that each of its modules "holds no state of its own" | `quicknxs/liqref/__init__.py` |
-| V14 | **Shown by step 0 (2026-12-09):** the window's reader opens the manifest rows' runs without a display and without a dialog, 36 s for the 113; for four of them the window's automatic search for the peak raises in a slot (V16) | section 0; the campaign's ledger |
+| V14 | **Shown by step 0 (2026-12-09):** the window's reader opens the manifest rows' runs without a display and without a dialog, 36 s for the 116; for four of them the window's automatic search for the peak raises in a slot (V16) | section 0; the campaign's ledger |
+| V17 | **The MAGREF baseline holds one LIQREF case.** The baseline's recorder lists three sample files under `tests/`; the third, `test_refl_histo.nxs`, opens as an `LRDataset`. Its case, `sample-test_refl_histo`, is exported through `qio`'s exporter, and the baseline holds what the old engine exported for it | `gate/magref_baseline.py`, `SAMPLE_FILES`; `tests/test_refl_histo.nxs` |
 | V16 | **The old engine's peak search raises where it finds no peak.** `qcalc.get_xpos`, with no peak found, takes a position that is not an integer (the expected pixel, or half the projection's length) and slices with it: `TypeError`. `calcReflParams` calls it for each opened file while the action "automatic X peak" is checked, from a signal. It is code of the base that MAGREF runs through too | `quicknxs/qcalc.py`, `get_xpos`; `mg`, `calcReflParams` |
 | V15 | **The guard of MAGREF is not on K25's tip.** K3's leg `magref` (ordered 30) holds what QuickNXS exports for MAGREF to the seat's baseline; it is on K24's passing tip `d7e3353` and not on `eedfc7d`. The two merge without a conflict (`git merge-tree --write-tree eedfc7d d7e3353` gives a tree; one file, `tests/gate_test.py`, is changed on both sides). The leg's description says who may move the baseline: a work item that changes the environment, or one that had to change MAGREF so that LIQREF works | `gate/legs/magref.py` at `d7e3353` |
 
@@ -130,12 +133,13 @@ test that builds a state shows first that it built it.
     on it. The options are not used.
 - The eight places of V1 call it. No file of the four names the class as a call after K20.
 
-**Values (T1).** The repository's MAGREF file: the result's type is `Reflectivity`, and its `Q`, `R`, `dR`,
-`dQ` and `options` equal those of the class called with the same dataset and options. A made-up `LRDataset`
-(made in the test without a file; the test shows first that `is_liqref` is true for it and false for the
-MAGREF dataset): the model's curve for its `number`, with the dataset's `origin` on it. No model given: the
-answer of an empty model (no points, and its sentence), the same object on a second call of `model()`. A
-model given: `model()` is that one.
+**Values (T1).** The repository's LIQREF sample (V17), read by the base's reader **(added at the gate)**:
+`is_liqref` is true for its dataset, and the seam's answer for it is the model's. The repository's MAGREF file:
+the result's type is `Reflectivity`, and its `Q`, `R`, `dR`, `dQ` and `options` equal those of the class called
+with the same dataset and options. A made-up `LRDataset` (made in the test without a file; the test shows first
+that `is_liqref` is true for it and false for the MAGREF dataset): the model's curve for its `number`, with the
+dataset's `origin` on it. No model given: the answer of an empty model (no points, and its sentence), the same
+object on a second call of `model()`. A model given: `model()` is that one.
 
 ### B2 — the model holds the sequence, reduces it, and keeps the result until the recipe changes
 
@@ -268,9 +272,21 @@ both lists are empty, and the sentence was said each time.
 
 For a dataset that is not LIQREF's the seam gives the class's own object (B1), the helper is false (B5), and
 `calc_refl` and `plot_refl` take their old way. The existing tests pass as they are, and the gate's other legs
-give what they gave. **The `magref` leg passes with the baseline as it is:** K20 does not change what
-QuickNXS exports for MAGREF, so a difference there is a defect of the build. K20 moves no baseline, and the
-charter's rule for MAGREF and LIQREF at odds is not used here.
+give what they gave.
+
+**The `magref` leg (amended at the gate).** Its baseline has five cases, and one of them is not MAGREF's:
+`sample-test_refl_histo` is the repository's LIQREF sample (V17).
+
+- **The four cases that are MAGREF's:** K20 does not change what QuickNXS exports for them. Against the
+  baseline as it was they show no difference, or the build is wrong.
+- **The fifth:** what the old engine exported for a LIQREF file gives way to D-5. The exporter gets the
+  model's answer, and its read of an inner array raises `NotAvailable` (B3).
+- **So K20 moves the baseline, by the leg's own rule** for a work item that had to change what the baseline
+  holds so that LIQREF works: it records a new baseline at its tip with the leg's two commands; it shows the
+  comparison of the old baseline with the new one in the campaign's ledger (the four cases: no difference;
+  the fifth: exported before, raised now); and it changes `BASELINE_TREE` in the same commit.
+- The charter's rule for MAGREF and LIQREF at odds is used for that one case; the campaign's ledger has its
+  todo, and the pull request names it.
 
 ### B8 — the gate gets a leg
 
@@ -307,7 +323,9 @@ so no number of K20 depends on which way the window shows the detector.
 - K4's, of the reader: holds; `Model.open` calls it and changes nothing of what it gives.
 - The window's test, `isinstance(gui.refl, Reflectivity)` for the repository's MAGREF file: holds (B1).
 - The `magref` leg's, "Only a work item that changes the environment, or one that had to change MAGREF so
-  that LIQREF works, records a new baseline": holds; K20 is neither, and records none.
+  that LIQREF works, records a new baseline": holds; K20 is of the second kind for one case of the five, the
+  repository's LIQREF sample, and for no case of MAGREF's (amended at the gate; before, this line said that
+  K20 records none).
 - `qcalc`'s checks of the result's type (V6): hold; no LIQREF result reaches them (B5: `normalizeTotalReflection`;
   B6: the lists).
 
@@ -346,7 +364,7 @@ so no number of K20 depends on which way the window shows the detector.
 | 6 | the recipe changes in one value | common, from the settings' panel on | reduced again, once | B2; T2 |
 | 7 | the reduction fails | edge | no points and the error's sentence; not reduced again until the recipe changes or `forget()` | B2; T2 |
 | 8 | code of the window that K20 did not guard reads an inner array of a LIQREF result | pathological | `NotAvailable`, with the sentence: it fails loudly, and no wrong number is shown | B3; T3 |
-| 9 | the window opens a LIQREF run in which the old engine's search finds no peak | edge: four of the 113 runs at step 0 | the search is not run for a LIQREF dataset; a sentence; the run opens | B5 (`calcReflParams`); T5; G1 |
+| 9 | the window opens a LIQREF run in which the old engine's search finds no peak | edge: four of the 116 runs at step 0 | the search is not run for a LIQREF dataset; a sentence; the run opens | B5 (`calcReflParams`); T5; G1 |
 | 10 | a dataset that is a sum of LIQREF runs | edge | no points, a sentence | B2; T2 |
 
 ## 6. Red-Green seed
@@ -412,7 +430,7 @@ Each mutation is tried once; the suite is red each time, at the assertion named.
    root on the facility, with the charter's exports: `pixi run gate` returns zero, with each leg of the base
    and the new one, each with its wall time; G1, G2 and what G3 reported are written with the verdict.
 2. With `M` the branch's first commit, the merge of `d7e3353` into `eedfc7d`: `git diff --stat M..HEAD` names
-   the six new files and the five changed ones, and no other.
+   the six new files and the six changed ones, and no other.
 3. `git diff M..HEAD -- quicknxs/qio.py quicknxs/separate_plots.py quicknxs/rawcompare_plots.py` shows,
    in each, the import of the seam, the calls, and what an import no longer used asks; no other line.
 4. `git grep -n -E '\bReflectivity\(' -- quicknxs/main_gui.py quicknxs/qio.py quicknxs/separate_plots.py
@@ -421,8 +439,10 @@ Each mutation is tried once; the suite is red each time, at the assertion named.
    are.
 6. The suite passes with warnings as errors and lists no fewer tests than its base plus the two files'; ruff
    is clean on the new and changed files with the repository's configuration.
-7. The `magref` leg passes on this branch with the baseline as it is, and the gate's other legs give what they
-   gave at `M`.
+7. The `magref` leg passes on this branch with the baseline K20 recorded, and the gate's other legs give what
+   they gave at `M`. Against the baseline as it was, the four cases of MAGREF show no difference and the fifth
+   shows what B7 says: that comparison is in the campaign's ledger, and the review can repeat it from its own
+   old baseline before it records the new one.
 8. Each row of section 7 has its observed result in a commit body; the mutation ledger lists where each value
    of section 3 is taken.
 9. Each sentence of the kind "doing X causes Y" or "cannot" in comments, commit bodies and the pull request is
@@ -430,7 +450,8 @@ Each mutation is tried once; the suite is red each time, at the assertion named.
 10. The branch holds `eedfc7d` and `d7e3353`.
 11. The pull request says: what a LIQREF run gets in the window after this work item (the library's curve for
     a run of the model's sequence, and nothing of the old engine's numbers); B5's table, with who takes each
-    row later; D-1, for the maintainer to see; the list of "does not claim".
+    row later; D-1, for the maintainer to see; the list of "does not claim"; and that the MAGREF baseline
+    moved for one case, which is a LIQREF file, with the campaign's todo for it named.
 
 ## 9. Learnings relied on
 
@@ -473,6 +494,12 @@ review of the window: it keeps recipes and makes results again, so who owns the 
   rows differ in the number of their angles and in their settings, and a failure of the window's own reader
   on one of them is better met here than by a scientist.
 - **D-10 — a sentence at INFO, not a warning.** A warning opens a dialog that stops the window (V7).
+- **D-13 — the repository's LIQREF sample in the MAGREF baseline gives way to D-5, and the baseline moves by
+  the leg's rule** (added at the gate). The other way, leaving `qio`'s three places on the old engine for a
+  LIQREF dataset, keeps the leg green without a move. It also keeps the old engine's numbers for LIQREF
+  coming out of the exporter, and lets them into the two lists when one of QuickNXS's own reduced files is
+  loaded, so B6 would not hold. The leg's rule was written for this case: the move is shown case by case,
+  and the four cases of MAGREF must not differ.
 - **D-12 — the old engine's search is not run for a LIQREF dataset** (added at step 0). It searches along the
   axis LIQREF does not resolve along, its result goes to band widgets that feed no LIQREF recipe yet, and at
   step 0 it raised for four runs. Not running it is B5's rule applied once more; mending `qcalc.get_xpos`
@@ -510,7 +537,7 @@ review of the window: it keeps recipes and makes results again, so who owns the 
 ## Amended at step 0 (2026-12-09; the Developer had stopped; nothing was built; not an attempt)
 
 **What step 0 showed** (V14, V16): the window's reader opens the rows' runs fast and without a dialog; for four
-of the 113, the window's automatic search for the peak raises while the run is opened.
+of the 116, the window's automatic search for the peak raises while the run is opened.
 
 **What changes in this text, and no more:**
 
@@ -535,6 +562,34 @@ of the 113, the window's automatic search for the peak raises while the run is o
 - The Declared scope: `quicknxs/qcalc.py` stays out. The fault in `get_xpos` is in code MAGREF runs through;
   it is filed in the campaign's ledger and is not mended here.
 
+## Amended at the gate (2026-12-09; the Developer had built it and stopped at the `magref` leg; not an attempt)
+
+**What the gate showed** (the campaign's ledger, D-104, D-105): B1 to B8 are built; the new leg passes, 45
+rows identical, each reduced once; 51 of section 7's 51 wrong builds are red; G2 holds; G3 raised nothing in
+116 opens with the drawing on. The gate fails in one leg: `magref`, in one of its five cases, the repository's
+LIQREF sample (V17), which the old engine exported and which now raises `NotAvailable`.
+
+**What changes in this text, and no more:**
+
+- B7 says what holds for the four cases of MAGREF and what holds for the fifth, and K20 moves the baseline
+  by the leg's rule. D-13 says why. The Declared scope gains the one constant of `gate/legs/magref.py`.
+- V9 was wrong and is corrected; V17 is new; T1 takes the repository's LIQREF sample.
+- Acceptance 2, 7 and 11 follow.
+- The count of step 0's opens is 116, not 113 (the Developer's correction of its own count).
+
+**The standing sentences this acts with, and what holds for each:**
+
+- B7 as dispatched, "The `magref` leg passes with the baseline as it is ... K20 moves no baseline, and the
+  charter's rule for MAGREF and LIQREF at odds is not used here": holds for the four cases of MAGREF, word
+  for word. The input on which it and D-5 meet is the fifth case, `sample-test_refl_histo`: there D-5 holds
+  and the baseline moves.
+- D-5, "a LIQREF dataset never gets the old engine's numbers", and B1, the three calls in `qio.py`: hold as
+  built.
+- B6, "no LIQREF result enters the reduction table or the direct beams": holds; it is one reason for D-13.
+- The leg's own rule for moving the baseline: holds; K20 follows it.
+- The charter's, "Where LIQREF cannot be made to work without breaking MAGREF, LIQREF is made to work and the
+  issue is written to a `todo-*.md`": followed for the one case. No case of MAGREF's changes.
+
 ## Revision history
 
 - **Dispatched — 2026-12-09 (A-98), attempt 1 of 3.** The Analyst's notes of the same day (in the campaign's
@@ -544,6 +599,10 @@ of the 113, the window's automatic search for the peak raises while the run is o
 - **Amended at step 0 — 2026-12-09 (A-101); not an attempt.** Step 0 stopped the build: four runs raise in
   the old engine's search for the peak while the window opens them. One row is added to B5's table
   (`calcReflParams`); the rest is as dispatched. The section above says what changed and what holds.
+- **Amended at the gate — 2026-12-09 (A-105); not an attempt.** The build stopped at the `magref` leg: one
+  of its five cases is a LIQREF file of the repository's tests, which this text had not seen (its V9 was
+  wrong). B7 is amended: the four cases of MAGREF must not differ; the fifth gives way to D-5, and the
+  baseline moves by the leg's rule.
 - **A count corrected at the build — 2026-12-09 (A-102).** `Reflectivity.DEFAULT_OPTIONS` has 25 keys, not
   26: the Analyst's miscount, flagged by the Developer at its first cycle. Three places of this text say 25
   now. No clause is added or changed: the clause is the keys of `DEFAULT_OPTIONS`.
