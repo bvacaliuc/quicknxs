@@ -72,7 +72,18 @@ def _stand_in_the_dialogs(asked):
 
 
 def window_row(row):
-    """One manifest row (a ``rows.Row``) through the window; return (outcome, detail)."""
+    """One manifest row (a ``rows.Row``) through the window, its recipe given to the model; (outcome, detail)."""
+    return _window_row(row, from_file=False)
+
+
+def window_row_from_file(row):
+    """One manifest row through the window, its stored file opened by the window's own "Load Extraction" with a
+    model given the row's raw directory and the cache's direct-beam copies (K11, B10); (outcome, detail)."""
+    return _window_row(row, from_file=True)
+
+
+def _window_row(row, from_file):
+    """The row function, the way the sequence reaches the window taken by ``from_file``."""
     with open(row.recipe, encoding="utf-8") as handle:
         reference = json.load(handle)
     beams = os.path.join(row.cache, "direct-beam", reference["ipts"])
@@ -81,6 +92,13 @@ def window_row(row):
         if not os.path.isfile(copy) or truth._sha1(copy) != beam["sha1"]:
             return "cannot", "manifest row %d: a direct-beam copy in the cache is missing or not the recorded one" % (
                 row.number)
+    stored = None
+    if from_file:
+        from gate import file_truth
+
+        stored = file_truth.stored_file(reference.get("source_header") or "", row.mount)
+        if stored is None:
+            return "cannot", "manifest row %d: the recipe names no stored file" % row.number
     cannot = _window_process(row.scratch)
     if cannot:
         return "cannot", "manifest row %d: %s" % (row.number, cannot)
@@ -99,14 +117,18 @@ def window_row(row):
         gui.trigger = lambda action, *args: gui.processDelayedTrigger(action, args)
         from quicknxs.liqref.model import LiqrefReflectivity
 
-        recipe = program_truth.recipe_of(reference, row.mount, beams)
-        gui.liqref.set_recipe(recipe)
         problems, files = [], []
         if asked:
             problems.append("manifest row %d: the window asked for a dialog when it was made" % row.number)
+        if from_file:
+            raw_directory = _loaded(gui, row, reference, beams, stored, asked, raised, problems)
+        else:
+            recipe = program_truth.recipe_of(reference, row.mount, beams)
+            gui.liqref.set_recipe(recipe)
+            raw_directory = recipe.raw_directory
         for part in sorted(reference["expected"]["per_angle"], key=lambda part: part["position"]):
             position, before = part["position"], (len(asked), len(raised))
-            gui.fileOpen(raw_path(recipe.raw_directory, part["run"]), do_plot=False)
+            gui.fileOpen(raw_path(raw_directory, part["run"]), do_plot=False)
             gui.calc_refl()
             if len(raised) > before[1]:
                 problems.append(failing(row.number, position, "the window raised %s in a slot" %
@@ -134,9 +156,37 @@ def window_row(row):
     return outcome, detail
 
 
-def run_leg(ctx):
+def _loaded(gui, row, reference, beams, stored, asked, raised, problems):
+    """The row's stored file opened by the window's "Load Extraction", the window given a model whose directories
+    are the row's raw directory and the cache's direct-beam copies; what went wrong added to ``problems``; the raw
+    directory returned (K11, B10)."""
+    from quicknxs import results
+    from quicknxs.liqref.model import Model
+    from quicknxs.qreduce import LRDataset
+
+    raw = os.path.join(row.mount, reference["ipts"], "nexus")
+    model = Model(directories=lambda experiment: (raw, beams))
+    gui.liqref = model
+    results.use(model)
+    before = (len(asked), len(raised))
+    gui.loadExtraction(stored)
+    if len(asked) > before[0]:
+        problems.append("manifest row %d: the window asked for a dialog when it opened the stored file" % row.number)
+    if len(raised) > before[1]:
+        problems.append("manifest row %d: the window raised %s in a slot when it opened the stored file" % (
+            row.number, ", ".join(raised[before[1]:])))
+    runs = [int(run) for run in reference["runs"]]
+    if model.recipe is None or list(model.recipe.runs) != runs:
+        problems.append("manifest row %d: the model's runs are not the row's" % row.number)
+    data = None if gui.active_data is None else gui.active_data[0]
+    if not (isinstance(data, LRDataset) and data.number == runs[0]):
+        problems.append("manifest row %d: the active data is not the first run's" % row.number)
+    return raw
+
+
+def run_leg(ctx, function=None):
     reference, _cache, _mount = rows.preconditions(ctx)
     problem = truth.self_check(truth.reference_hashes(reference))
     if problem:
         return LegResult(False, problem)
-    return rows.leg(ctx, window_row)
+    return rows.leg(ctx, function or window_row)
