@@ -3,6 +3,7 @@
 the test without a file, and what reduces is stood in. The window is made as tests/main_gui_test.py makes it. Every
 number and every name here is made up and was checked against the exported reference before use.
 """
+import ast
 import contextlib
 import logging
 import os
@@ -54,6 +55,56 @@ def _recipe(runs=RUNS):
 
     return Recipe(runs=list(runs), settings={"DBname": ["DB_made_up_%d.txt" % (i + 1) for i in range(len(runs))]},
                   experiment=EXPERIMENT, raw_directory="/made/up/raw", direct_beam_directory="/made/up/beams")
+
+
+def _dotted(node):
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        inner = _dotted(node.value)
+        return None if inner is None else inner + "." + node.attr
+    return None
+
+
+def class_calls(source):
+    """The lines of the calls in ``source`` whose function is qreduce's class ``Reflectivity``, under whatever name it
+    is imported or bound: the class imported from the module (``as`` too); the module imported (``as`` too) and the
+    class reached through it; a name assigned the class, through any of those."""
+    tree = ast.parse(source)
+    classes, modules = set(), set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            if (node.module or "").split(".")[-1] == "qreduce":
+                classes.update(alias.asname or alias.name for alias in node.names if alias.name == "Reflectivity")
+            else:
+                modules.update(alias.asname or alias.name for alias in node.names if alias.name == "qreduce")
+        elif isinstance(node, ast.Import):
+            modules.update(alias.asname or alias.name for alias in node.names
+                           if alias.name.split(".")[-1] == "qreduce")
+
+    def is_class(node):
+        if isinstance(node, ast.Name):
+            return node.id in classes
+        return isinstance(node, ast.Attribute) and node.attr == "Reflectivity" and _dotted(node.value) in modules
+
+    grown = True
+    while grown:  # names bound to the class by assignment, through names already known
+        grown = False
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign) and is_class(node.value):
+                for target in node.targets:
+                    if isinstance(target, ast.Name) and target.id not in classes:
+                        classes.add(target.id)
+                        grown = True
+    return [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Call) and is_class(node.func)]
+
+
+MADE_UP_CALLS = (
+    "from .qreduce import NXSData, Reflectivity\nmade = Reflectivity(data, **options)\n",
+    "from . import qreduce\nmade = qreduce.Reflectivity(data, **options)\n",
+    "from .qreduce import Reflectivity as Made\nmade = Made(data, **options)\n",
+    "import quicknxs.qreduce as q\nMade = q.Reflectivity\nmade = Made(data)\n",
+)
 
 
 @pytest.fixture
@@ -108,10 +159,12 @@ def test_the_seam(seam):
     seam.use(asked)
     answer = seam.reflectivity(sample, x_pos=1.0)
     assert answer is asked.made and asked.runs == [sample.number] and answer.origin == sample.origin
+    for source in MADE_UP_CALLS:  # (v2) the reading finds each form first
+        assert len(class_calls(source)) == 1, source
     for path in CALLERS:
         with open(os.path.join(REPO, path), encoding="utf-8") as handle:
             text = handle.read()
-        assert not re.search(r"(?<![.\w])Reflectivity\(", text), path
+        assert class_calls(text) == [], path
 
 
 # ------------------------------------------------------------------------------------------------ the window
