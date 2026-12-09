@@ -4,6 +4,7 @@ lines, direct_beam_maker.py), on made-up arrays. Every number and every name her
 the exported reference before use.
 """
 import builtins
+import errno
 import hashlib
 import os
 import subprocess
@@ -823,3 +824,124 @@ def test_v4_each_value_with_its_words(tmp_path, beam):
             assert words in answer.said, (case, words, answer.said)
         assert (answer.details["file_sha1"], answer.details["recorded_sha1"], answer.details["file_mtime"],
                 answer.details["recorded_mtime"]) == (digest, recorded, 946684800.0, recorded_time), answer.details
+
+
+# ------------------------------------------------------------------------------------------------ K25
+ONE_PLACE = r"""
+import builtins, errno, os, resource, shutil, socket, sys
+resource.setrlimit(resource.RLIMIT_AS, (1 << 30, 1 << 30))
+from quicknxs.liqref import direct_beam
+from quicknxs.liqref.adapter import LiqrefError
+case, directory, source = sys.argv[1], sys.argv[2], sys.argv[3]
+name = "DB_made_up_1.txt"
+path = os.path.join(directory, name)
+held = []
+
+
+def numbers(error):
+    seen, found, waiting = set(), [], [error]
+    while waiting:
+        current = waiting.pop(0)
+        if current is None or id(current) in seen:
+            continue
+        seen.add(id(current))
+        if isinstance(current, OSError) and isinstance(current.errno, int):
+            found.append(current.errno)
+        waiting.extend([current.__cause__, current.__context__])
+    return found
+
+
+def place():
+    if os.path.lexists(path):
+        os.unlink(path)
+    if case == "pipe":
+        os.mkfifo(path)
+    elif case == "device":
+        os.symlink("/dev/zero", path)
+    elif case == "socket":
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        server.bind(path)
+        held.append(server)
+    else:
+        shutil.copyfile(source, path)
+    if case == "pipe-after":
+        real, done = os.stat, []
+
+        def looked(target, *args, **named):
+            answer = real(target, *args, **named)
+            if not done and isinstance(target, (str, bytes, os.PathLike)) and os.fspath(target) == path:
+                done.append(True)
+                os.unlink(path)
+                os.mkfifo(path)
+            return answer
+
+        os.stat = looked
+
+
+if case == "over":
+    direct_beam.FILE_BOUND = 16
+if case == "eio":
+    real_open = builtins.open
+
+    class Failing:
+        def __init__(self, handle):
+            self.handle = handle
+
+        def read(self, *args):
+            raise OSError(errno.EIO, "made up")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return self.handle.__exit__(*exc)
+
+    def opened(file, *args, **named):
+        handle = real_open(file, *args, **named)
+        if isinstance(file, int):
+            same = os.path.samestat(os.fstat(file), os.stat(path))
+        else:
+            same = os.fspath(file) == path
+        return Failing(handle) if same else handle
+
+    builtins.open = opened
+ways = (("read_direct_beam", lambda: direct_beam.read_direct_beam(path)),
+        ("tell by path", lambda: direct_beam.tell(direct_beam.Record(name, path=path), os.path.join(directory, "x"))),
+        ("tell by name", lambda: direct_beam.tell(direct_beam.Record(name), directory)))
+for way, call in ways:
+    place()
+    try:
+        call()
+        print(way, "|", "returned", flush=True)
+    except LiqrefError as error:
+        print(way, "|", "refused", "|", str(error), "|", numbers(error), flush=True)
+    except BaseException as error:  # noqa: BLE001
+        print(way, "|", "raised", "|", type(error).__name__, flush=True)
+"""
+
+
+@pytest.mark.timeout(400)
+def test_v5_the_module_reads_through_the_one_place(tmp_path):
+    """T8 (K25, B7): through read_direct_beam, tell by a record with a path and tell by a record with a name, each in a
+    child process (1 GiB of memory, a bound of 60 s): a named pipe at the path (K2's error; the module at 7e8e8bf does
+    not return), a link to a device (refused; at 7e8e8bf read without end), a socket, a named pipe put there after the
+    look, a file over the bound (set small), an input/output error at the read (its number in the chain)."""
+    source = write_beam(tmp_path / "source" / "DB_made_up_1.txt")
+    expected = {"pipe": "not a regular file", "device": "not a regular file", "socket": "not a regular file",
+                "pipe-after": "not a regular file", "over": "larger than 16 bytes", "eio": "could not be read"}
+    env = dict(os.environ, OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1")
+    for case, says in expected.items():
+        directory = tmp_path / case
+        directory.mkdir()
+        try:
+            done = subprocess.run([sys.executable, "-c", ONE_PLACE, case, str(directory), source],
+                                  capture_output=True, text=True, timeout=60, env=env)
+        except subprocess.TimeoutExpired:
+            pytest.fail("%s: a way into the module did not return within 60 s" % case)
+        lines = [line.split(" | ") for line in done.stdout.splitlines()]
+        assert [line[0] for line in lines] == ["read_direct_beam", "tell by path", "tell by name"], \
+            (case, done.stdout, done.stderr[-1500:])
+        for line in lines:
+            assert line[1] == "refused" and says in line[2], (case, line)
+            if case == "eio":
+                assert str(errno.EIO) in line[3], (case, line)
