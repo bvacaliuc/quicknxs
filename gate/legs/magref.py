@@ -9,8 +9,13 @@ difference: it passes and says how many cases and files it compared.
 
 The baseline (B2) is the record in ``magref-baseline/`` under the seat's cache (``QUICKNXS_LIQREF_CACHE``). The leg
 takes it only if its ``record.json`` says that it was made from the tree of ``quicknxs/`` named by ``BASELINE_TREE``,
-that this tree was not modified, and that its lock file's hash is the hash of this tree's ``pixi.lock``. Otherwise
-the leg cannot run; it says which of the three failed and gives the two commands that make the baseline.
+that this tree was not modified, and that it was made under the packages this tree's ``pixi.lock`` holds (K24): the
+lock's hash without the project's own entry (``magref_baseline.lock_packages_sha256``), so that a change of the
+project's own metadata leaves the baseline valid. A record made before K24 has only the whole lock's hash: if that is
+this tree's lock's, its packages are this tree's; otherwise the lock of the commit the record names is read from the
+repository, held to that hash, and its packages hash taken; a record without a commit, a commit that is not in the
+repository or holds no ``pixi.lock``, and a commit whose lock is not the record's, each stop the leg. Otherwise the
+leg cannot run; it says which check failed and gives the two commands that make the baseline.
 
 Differences (B3) are listed file by file, each with its case and its file's name: a file in one record only, or how
 many of a file's lines differ or have no counterpart. Every number of four digits or more is left out of that list
@@ -87,14 +92,6 @@ def _cannot(ctx, why):
                                                                        MAKE[0], MAKE[1]))
 
 
-def _sha256(path):
-    digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for block in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
 def baseline(ctx):
     """The baseline's directory, if it is the named one (B2); else CannotRun saying which check failed."""
     path = os.path.join(ctx.cache, BASELINE)
@@ -114,9 +111,43 @@ def baseline(ctx):
     lock = os.path.join(ctx.repo, "pixi.lock")
     if not os.path.isfile(lock):
         raise _cannot(ctx, "this tree has no pixi.lock to hold the baseline's lock to")
-    if meta.get("lock_sha256") != _sha256(lock):
-        raise _cannot(ctx, "the baseline was made under another lock than this tree's pixi.lock")
+    with open(lock, "rb") as handle:
+        here = handle.read()
+    try:
+        packages = magref_baseline.lock_packages_sha256(here)
+    except ValueError as error:
+        raise _cannot(ctx, "this tree's pixi.lock cannot be read for its packages: %s" % error)
+    recorded = meta.get("lock_packages_sha256")
+    if recorded is None:
+        recorded = _packages_recorded_before(ctx, meta, hashlib.sha256(here).hexdigest(), packages)
+    if recorded != packages:
+        raise _cannot(ctx, "the baseline was made under other packages than this tree's pixi.lock holds")
     return path
+
+
+def _packages_recorded_before(ctx, meta, whole, packages):
+    """The packages hash of a record made before K24 (B4), which has only ``lock_sha256``. A record whose lock is this
+    tree's, byte for byte, has this tree's packages; another is read through the lock of the commit it names, which
+    must be the lock the record names."""
+    if meta.get("lock_sha256") == whole:
+        return packages
+    commit = meta.get("commit")
+    if not isinstance(commit, str) or not commit:
+        raise _cannot(ctx, "the baseline's record names no commit to read the lock it was made under from")
+    there = subprocess.run(["git", "-C", ctx.repo, "cat-file", "-e", commit + "^{commit}"], capture_output=True,
+                           timeout=60)
+    if there.returncode != 0:
+        raise _cannot(ctx, "the baseline's record names a commit that is not in this repository (%s)" % commit[:12])
+    shown = subprocess.run(["git", "-C", ctx.repo, "show", commit + ":pixi.lock"], capture_output=True, timeout=60)
+    if shown.returncode != 0:
+        raise _cannot(ctx, "the baseline's commit holds no pixi.lock (%s)" % commit[:12])
+    if hashlib.sha256(shown.stdout).hexdigest() != meta.get("lock_sha256"):
+        raise _cannot(ctx, "the baseline's record and its commit do not agree: the commit's pixi.lock is not the "
+                           "lock the record names")
+    try:
+        return magref_baseline.lock_packages_sha256(shown.stdout)
+    except ValueError as error:
+        raise _cannot(ctx, "the baseline's commit holds a pixi.lock that cannot be read for its packages: %s" % error)
 
 
 # ------------------------------------------------------------------------------------------------ the mount

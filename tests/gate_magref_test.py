@@ -268,8 +268,8 @@ def test_the_baseline_must_be_the_named_one(made_up):
     cannot("made from another tree of quicknxs/")
     made_up.write_meta(quicknxs_tree_modified=True)
     cannot("made from a modified tree")
-    made_up.write_meta(lock_sha256="1" * 64)
-    cannot("made under another lock")
+    made_up.write_meta(lock_sha256="1" * 64, commit=_head(made_up.repo))
+    cannot("the baseline's record and its commit do not agree")
     os.remove(os.path.join(made_up.baseline, "record.json"))
     cannot("no record.json")
     shutil.rmtree(made_up.baseline)
@@ -381,3 +381,149 @@ def test_the_leg_is_found_in_its_place(made_up, tmp_path, monkeypatch):
         status, text = made_up.run()
         assert status == runner.FAIL and "cannot run" in text and "scratch directory would be under" in text, text
     assert listing() == before and sorted(os.listdir(made_up.data_root)) == ["REF_M"]
+
+
+
+# ------------------------------------------------------------------------------------------------ K24
+LOCK = """version: 6
+environments:
+  default:
+    packages:
+      linux-64:
+      - conda: https://made.up/made-up-a-1.0.conda
+      - pypi: ./
+packages:
+- conda: https://made.up/made-up-a-1.0.conda
+  sha256: 1111111111111111111111111111111111111111111111111111111111111111
+  md5: 22222222222222222222222222222222
+- pypi: ./
+  name: made-up
+  version: 1.0.0.dev1
+  sha256: 3333333333333333333333333333333333333333333333333333333333333333
+  requires_python: '>=3.10,<3.13'
+  editable: true
+- conda: https://made.up/made-up-b-2.0.conda
+  sha256: 4444444444444444444444444444444444444444444444444444444444444444
+"""
+OWN = ("- pypi: ./\n  name: made-up\n  version: 1.0.0.dev1\n"
+       "  sha256: 3333333333333333333333333333333333333333333333333333333333333333\n"
+       "  requires_python: '>=3.10,<3.13'\n  editable: true\n")
+
+
+def _git_env():
+    return dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+
+
+def _head(repo):
+    return subprocess.run(["git", "-C", repo, "rev-parse", "HEAD"], check=True, capture_output=True, text=True,
+                          env=_git_env()).stdout.strip()
+
+
+def _commit_lock(repo, text):
+    """Commit ``text`` as the repository's pixi.lock (None: the lock taken out); return the commit."""
+    who = ("-c", "user.name=made up", "-c", "user.email=made-up@example.invalid")
+    path = os.path.join(repo, "pixi.lock")
+    if text is None:
+        subprocess.run(["git", "-C", repo, "rm", "-q", "pixi.lock"], check=True, capture_output=True, env=_git_env())
+    else:
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        subprocess.run(["git", "-C", repo, "add", "pixi.lock"], check=True, capture_output=True, env=_git_env())
+    subprocess.run(["git", "-C", repo] + list(who) + ["commit", "-q", "-m", "made up"], check=True,
+                   capture_output=True, env=_git_env())
+    return _head(repo)
+
+
+def _packages(text):
+    from gate import magref_baseline
+
+    return magref_baseline.lock_packages_sha256(text.encode())
+
+
+def _whole(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+@pytest.mark.timeout(60)
+def test_the_hash_of_the_locks_packages():
+    """T1 (K24, B1): the project's own entry left out, and nothing else; a lock without it hashed whole; two of it,
+    and another format, refused."""
+    from gate import magref_baseline
+
+    base = _packages(LOCK)
+    assert base != _whole(LOCK)
+    same = {"its sha256": LOCK.replace("sha256: 3333", "sha256: 5555"),
+            "its version": LOCK.replace("version: 1.0.0.dev1", "version: 1.0.0.dev9"),
+            "a line added inside it": LOCK.replace("  editable: true\n", "  editable: true\n  made_up: 1\n")}
+    for what, text in same.items():
+        assert text != LOCK and _packages(text) == base, what
+    other = {"another entry's sha256": LOCK.replace("sha256: 4444", "sha256: 6666"),
+             "another entry's first line": LOCK.replace("- conda: https://made.up/made-up-b-2.0.conda\n",
+                                                        "- conda: https://made.up/made-up-b-2.1.conda\n"),
+             "an entry added": LOCK + "- conda: https://made.up/made-up-c-3.0.conda\n  sha256: 7777\n",
+             "the indented line under environments taken out": LOCK.replace("      - pypi: ./\n", "", 1)}
+    for what, text in other.items():
+        assert text != LOCK and _packages(text) != base, what
+    last = LOCK.replace(OWN, "") + OWN
+    assert _packages(last) == _packages(last.replace("sha256: 3333", "sha256: 5555")) != _whole(last)
+    assert _packages(last) == base  # the entry left out to the end of the file, its last line too
+    without = LOCK.replace(OWN, "")
+    assert _packages(without) == _whole(without)
+    with pytest.raises(ValueError):
+        _packages(LOCK + OWN)
+    with pytest.raises(ValueError) as raised:
+        _packages(LOCK.replace("version: 6", "version: 7", 1))
+    assert "7" in str(raised.value), str(raised.value)
+    assert magref_baseline.lock_packages_sha256(LOCK.encode()) == base
+
+
+@pytest.mark.timeout(120)
+def test_the_record_and_the_leg_are_tied_by_the_packages(made_up, monkeypatch):
+    """T2 (K24, B2, B3): a record made by the recorder in a made-up repository holds both hashes, each the one it
+    names; the leg takes a record whose packages hash is this tree's, whatever its whole hash, and cannot run on
+    another, with its sentence."""
+    from gate import magref_baseline
+
+    _commit_lock(made_up.repo, LOCK)
+    monkeypatch.setattr(magref_baseline, "REPO", made_up.repo)
+    made = magref_baseline.provenance()
+    assert (made["lock_sha256"], made["lock_packages_sha256"]) == (_whole(LOCK), _packages(LOCK)), made
+    made_up.write_meta(lock_sha256="2" * 64, lock_packages_sha256=_packages(LOCK))
+    status, text = made_up.run()
+    assert status == runner.PASS, text
+    made_up.write_meta(lock_packages_sha256="8" * 64)
+    del made_up.calls[:]  # the run above recorded; this one must not
+    status, text = made_up.run()
+    assert status == runner.FAIL and "the baseline was made under other packages than this tree's pixi.lock holds" \
+        in text and made_up.calls == [], text
+
+
+@pytest.mark.timeout(120)
+def test_a_record_made_before_is_read_by_its_own_lock(made_up):
+    """T3 (K24, B4): a record without the packages hash, read through the lock of the commit it names: the project's
+    sha256 line the only difference (taken: K23's case); another entry differs (cannot run, B3's sentence); the
+    record's lock_sha256 not its commit's (cannot run: they do not agree); a commit not in the repository; a commit
+    without pixi.lock."""
+    older = _commit_lock(made_up.repo, LOCK.replace("sha256: 3333", "sha256: 5555"))
+    other = _commit_lock(made_up.repo, LOCK.replace("sha256: 4444", "sha256: 6666"))
+    none = _commit_lock(made_up.repo, None)
+    _commit_lock(made_up.repo, LOCK)  # this tree's lock
+    assert _whole(LOCK) != _whole(LOCK.replace("sha256: 3333", "sha256: 5555"))
+    cases = ((older, _whole(LOCK.replace("sha256: 3333", "sha256: 5555")), None),
+             (other, _whole(LOCK.replace("sha256: 4444", "sha256: 6666")),
+              "the baseline was made under other packages than this tree's pixi.lock holds"),
+             (older, "9" * 64, "the baseline's record and its commit do not agree"),
+             ("0123456789abcdef0123456789abcdef01234567", "9" * 64, "names a commit that is not in this repository"),
+             (none, "9" * 64, "the baseline's commit holds no pixi.lock"),
+             (None, "9" * 64, "the baseline's record names no commit"))
+    for commit, whole, says in cases:
+        made_up.meta = {key: value for key, value in made_up.meta.items() if key not in ("lock_packages_sha256",
+                                                                                         "commit")}
+        made_up.write_meta(lock_sha256=whole, **({} if commit is None else {"commit": commit}))
+        del made_up.calls[:]
+        status, text = made_up.run()
+        if says is None:
+            assert status == runner.PASS, (commit, text)
+        else:
+            assert status == runner.FAIL and "cannot run" in text and says in text and made_up.calls == [], \
+                (says, text)
