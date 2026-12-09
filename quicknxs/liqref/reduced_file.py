@@ -210,15 +210,16 @@ def _saved_line(text):
 
 def is_time(value):
     """A direct beam's ``mtime``, in QuickNXS's line and in a record that is saved (K6, B5 and B7, one rule): None, or
-    a number that is not a truth value and that ``float`` turns into a finite float. A whole number too large for a
-    float (``float`` raises ``OverflowError`` for it), NaN and the two infinities are not that."""
+    a number that is not a truth value and that ``float`` turns into a finite float. Where ``float`` raises for it
+    (``OverflowError`` for a whole number too large for a float; ``ValueError`` or ``TypeError`` from a subclass's own
+    conversion), it is not that, nor are NaN and the two infinities."""
     if value is None:
         return True
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return False
     try:
         return math.isfinite(float(value))
-    except OverflowError:
+    except (OverflowError, ValueError, TypeError):
         return False
 
 def _compared(directory, sequence, suffix, runs, notes):

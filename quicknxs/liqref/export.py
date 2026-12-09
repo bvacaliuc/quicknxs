@@ -17,6 +17,12 @@ file; a placing the system reports as failed is looked at, and the file counts a
 file written; the made-up names are removed at the end. Nothing is written anywhere but the directory given, and no
 directory is made. Every refusal is K2's ``LiqrefError``; an error of the system is its cause (B9).
 
+K2's error is the only ``Exception`` that leaves ``save`` and ``put_files`` (B9, the boundary): an exception of another
+type raised inside either one, by a check, by the building of a file's content or of a sentence, or by a call of the
+system, is raised as K2's error with it as its cause. Where it came before the writing, nothing is written; where it
+came in the writing or the placing, what was put stays and is named, each made-up name is removed, and a made-up file
+the system refuses to remove is named. An interrupt and an exit of the interpreter pass through.
+
 What this module does not claim:
 
 - That a saved file, reduced again, gives the same numbers to nine digits is shown on the 45 reference rows and is not
@@ -31,6 +37,7 @@ What this module does not claim:
 - The settings that name the library's other files under its binary folder are not checked here; they are K2's as
   it stands.
 """
+import functools
 import json
 import os
 import re
@@ -48,6 +55,25 @@ CONFIG = "# Config: "
 QUICKNXS = "# QuickNXS: "
 OVERRIDES = ("_Spath_override", "_BINpath_override", "_NEXUSpathRB_override", "_DBpath_override")
 _SEQUENCE = re.compile(r"REFL_[0-9]+\Z")
+
+
+def _crossing(function, error):
+    """K2's error for an exception of another type that reached the boundary of ``function`` (B9); no text is made from
+    what the exception carries but its type's name."""
+    return LiqrefError("%s failed: %s, an error of another type than K2's" % (function, type(error).__name__))
+
+
+def _one_error_type(function):
+    """B9's boundary: K2's error is the only Exception that leaves ``function``."""
+    @functools.wraps(function)
+    def bounded(*args, **named):
+        try:
+            return function(*args, **named)
+        except LiqrefError:
+            raise
+        except Exception as error:  # noqa: BLE001 -- the boundary: another type is raised as K2's, its cause kept
+            raise _crossing(function.__name__, error) from error
+    return bounded
 
 
 def _plain(name):
@@ -98,6 +124,7 @@ def _write(directory, name, content, made):
     return made_up, (status.st_dev, status.st_ino)
 
 
+@_one_error_type
 def put_files(directory, named, overwrite=False):
     """Put each ``(name, content)`` of ``named`` whole into ``directory`` (B6); return the paths, in the order given.
     Raises LiqrefError, an error of the system as its cause."""
@@ -140,6 +167,9 @@ def put_files(directory, named, overwrite=False):
     except LiqrefError as error:
         failing = error
         raise
+    except Exception as error:  # noqa: BLE001 -- B9's boundary, here so that the clean-up below names a leftover
+        failing = _crossing("put_files", error)
+        raise failing from error
     finally:
         left, refusal = [], None
         for made_up in made:
@@ -216,7 +246,9 @@ def _beams(result, records):
                 if getattr(record, field) is not None and not isinstance(getattr(record, field), str):
                     raise LiqrefError("a record's %s is neither text nor None" % field)
             if not is_time(record.mtime):
-                raise LiqrefError("a record's mtime is neither a finite number nor None: %.80r" % (record.mtime,))
+                mtime = record.mtime
+                raise LiqrefError("a record's mtime is neither a finite number nor None: a %s%s" % (
+                    type(mtime).__name__, " of %d bits" % mtime.bit_length() if isinstance(mtime, int) else ""))
         beams.append({"position": angle.position, "name": name,
                       "path": record.path if record else None, "sha1": record.sha1 if record else None,
                       "db_runs": record.db_runs if record else None, "mtime": record.mtime if record else None})
@@ -246,6 +278,7 @@ def _again(content, name, suffix, line):
     return b"\n".join(lines[:count] + [line.encode("utf-8")] + lines[count:])
 
 
+@_one_error_type
 def save(result, directory, records=(), suffix=None, overwrite=False):
     """Write ``result``'s kept files into ``directory`` (B2 to B5), through ``put_files``; return their paths, the
     angles' files in their order and then the combined file. Raises LiqrefError."""
