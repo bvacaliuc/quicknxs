@@ -17,7 +17,14 @@ output paths point into a scratch directory of the adapter's own, which is remov
 
 B3. The library's class is called with the runs as given, nothing saved and nothing plotted
 (``reduce(save=False, save_all=False, plot=False)``); ``reduce_from_file`` is not used, and the runs are not
-re-ordered, grouped or padded here.
+re-ordered, grouped or padded here. With ``keep_files=True`` (K6, B1) the library saves, into the adapter's scratch
+only: before ``reduce`` is called, the names it will write (each angle's ``<Sname>_<position>_<run><subname>.dat``
+and ``<Sname>_combined<subname>.dat``, as the library makes them once its constructor has settled ``subname``) are
+held to be a file's name and no more, else the call is refused and ``reduce`` is not called; ``reduce(save=True,
+save_all=True, plot=False)``; each of those files is read whole through ``files.read_regular`` (KEPT_BOUND) and kept
+in ``Result.files`` as a ``Kept(position, run, content)``, the angles in the order of ``Result.angles`` and then the
+combined one (position and run None); another file the library writes (the eight-column variants) is not kept. The
+scratch is removed as without the option.
 
 B4. A call does not change the caller's recipe: every setting is deep-copied onto a fresh configuration, so what the
 library changes in it (V6 of the plan: ScaleFactor multiplied inside its list, among others) is not the recipe's.
@@ -25,7 +32,8 @@ library changes in it (V6 of the plan: ScaleFactor multiplied inside its list, a
 B5. A ``Result`` is plain data: each angle's Q, R, dR, dQ with its position and run; the combined Q, R, dR, dQ exactly
 as the library returned them, in its row order (not sorted, de-duplicated or rebuilt: rows at equal Q come back in
 the order the library gave them); the settings as the library left them; the library's version and the copy's
-commit; and what the library printed. Arrays are copies; no part of a result is of a type the library defines.
+commit; what the library printed; and, with ``keep_files``, the files kept (bytes, integers and None, in a type of
+this module; ``()`` without it). Arrays are copies; no part of a result is of a type the library defines.
 
 B6. What the library prints through Python's standard output during a call is kept in the result and does not reach
 the caller's (while a call runs, what another thread of the process prints there is taken too, as the standard
@@ -56,6 +64,7 @@ OWNED = ("RBnum", "experiment_id", "plotON", "_NEXUSpathRB_override", "_DBpath_o
 # The configuration's properties that read or set a path: a recipe gives none of them.
 PATH_PROPERTIES = ("Spath", "BINpath", "NEXUSpathRB", "DBpath", "base_path")
 _LOCK = threading.Lock()
+KEPT_BOUND = 64 << 20  # bytes: a file the library wrote that is larger than this is not kept (K6, B1)
 
 
 class LiqrefError(Exception):
@@ -96,6 +105,16 @@ class Angle:
 
 
 @dataclasses.dataclass(frozen=True, eq=False)
+class Kept:
+    """A file the library wrote, kept as its bytes (K6, B1): an angle's (its position and run) or the combined one
+    (both None)."""
+
+    position: int
+    run: object
+    content: bytes
+
+
+@dataclasses.dataclass(frozen=True, eq=False)
 class Result:
     angles: tuple
     combined: Curve
@@ -103,6 +122,7 @@ class Result:
     version: str
     commit: str
     printed: str
+    files: tuple = ()
 
 
 def _library():
@@ -167,7 +187,33 @@ def _copy(array):
     return numpy.array(array, copy=True)
 
 
-def _result(returned, config, runs, version, commit, printed):
+def _plain(name):
+    return isinstance(name, str) and name not in ("", ".", "..") and "/" not in name and os.sep not in name and \
+        "\x00" not in name
+
+
+def _kept_names(config):
+    """[(position, run, name)] of the files the library will write under its save folder (K6, B1, V3), each angle's
+    and then the combined one's, as the library makes their names; K2's error for one that is not a file's name."""
+    names = [(position, run, "%s_%d_%s%s.dat" % (config.Sname, position, run, config.subname))
+             for position, run in enumerate(config.RBnum, 1) if run is not None]
+    names.append((None, None, "%s_combined%s.dat" % (config.Sname, config.subname)))
+    for _position, _run, name in names:
+        if not _plain(name):
+            raise LiqrefError("the library would write a file whose name is not a file's name: %r" % (name,))
+    return names
+
+
+def _kept(config, names):
+    """The kept files, read whole from the save folder through the package's one place that opens a file."""
+    from quicknxs.liqref import files  # imported here, as the library is: it imports this module
+
+    return tuple(Kept(position, run, files.read_regular(os.path.join(config._Spath_override, name), KEPT_BOUND,
+                                                        "a file the library wrote")[0])
+                 for position, run, name in names)
+
+
+def _result(returned, config, runs, version, commit, printed, kept=()):
     valid = [(position, run) for position, run in enumerate(runs, 1) if run is not None]
     per_run = [returned[name] for name in ("Q_per_run", "R_per_run", "dR_per_run", "dQ_per_run")]
     if any(len(arrays) != len(valid) for arrays in per_run):
@@ -177,11 +223,13 @@ def _result(returned, config, runs, version, commit, printed):
                    for index, (position, run) in enumerate(valid))
     combined = Curve(*(_copy(returned[name]) for name in ("Q", "R", "dR", "dQ")))
     settings = copy.deepcopy(dict(vars(returned.get("config", config))))
-    return Result(angles, combined, settings, version, commit, printed)
+    return Result(angles, combined, settings, version, commit, printed, kept)
 
 
-def reduce_recipe(recipe):
-    """Reduce ``recipe`` with the library's class; return a Result. Raises LiqrefError (B8)."""
+def reduce_recipe(recipe, keep_files=False):
+    """Reduce ``recipe`` with the library's class; return a Result. With ``keep_files`` the library saves into the
+    adapter's scratch and the files it wrote for the angles and the combined curve are kept (K6, B1). Raises
+    LiqrefError (B8)."""
     with _LOCK:
         library, configuration, version, commit = _library()
         import matplotlib.pyplot as plt
@@ -192,9 +240,12 @@ def reduce_recipe(recipe):
         try:
             config = _configure(recipe, configuration, scratch)
             runs = list(config.RBnum)
+            names = ()
             try:
                 with contextlib.redirect_stdout(printed):
                     reducer = library(config)
+                    if keep_files:  # the names checked before `reduce`, once the constructor settled `subname`
+                        names = _kept_names(config)
                     original = reducer._reduce_single_run
 
                     def one_run(i, rb_num, *more, **named):
@@ -204,10 +255,14 @@ def reduce_recipe(recipe):
                         return out
 
                     reducer._reduce_single_run = one_run
-                    returned = reducer.reduce(save=False, save_all=False, plot=False, save_pdf_summary=False)
+                    returned = reducer.reduce(save=bool(keep_files), save_all=bool(keep_files), plot=False,
+                                              save_pdf_summary=False)
+            except LiqrefError:
+                raise
             except Exception as error:  # noqa: BLE001 -- every library error is the adapter's one error type (B8)
                 raise LiqrefError("%s: %s" % (type(error).__name__, error), run=taken["run"]) from error
-            return _result(returned, config, runs, version, commit, printed.getvalue())
+            kept = _kept(config, names) if keep_files else ()
+            return _result(returned, config, runs, version, commit, printed.getvalue(), kept)
         finally:
             for number in set(plt.get_fignums()) - figures:
                 plt.close(number)
