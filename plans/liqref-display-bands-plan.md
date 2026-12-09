@@ -1,8 +1,12 @@
 # Plan: `liqref-display-bands` — the bands of a LIQREF run, drawn on the detector axis the library resolves along and set with the mouse
 
-**Campaign:** `liqref` · **Leaf:** `liqref-display-bands` (K9; refs `triage/liqref-display-bands`, `feature/liqref-display-bands`, `qa/liqref-display-bands`) ·
-**Status:** dispatched 2026-12-09, attempt 1 of 3; amended at the build on the Developer's flag (V2 run; one pin
-added to T12): not an attempt.
+**Campaign:** `liqref` · **Leaf:** `liqref-display-bands` (K9; refs `triage/liqref-display-bands-v2`, `feature/liqref-display-bands`, `qa/liqref-display-bands`) ·
+**Status:** v2 dispatched 2026-12-09, attempt 2 of 3. v1 was built at `dd61a4d`: the gate passed with the new
+leg (45 identical), the review held G1 on the facility, and the turn, the bands' arithmetic, the fields, the
+drags, the modes, the labels and the lines hold; the review gate rejected it on two small items of the
+window's mouse and mode code (`todo.md` at `c2f46f3`). v2 continues from `c2f46f3`. Before that: dispatched
+2026-12-09, attempt 1 of 3; amended at the build on the Developer's flag (V2 run; one pin added to T12): not
+an attempt.
 **Base:** `feature/liqref-open-reduced-file` at `5498d19` (K11's passing tip; it holds K10's line, K20's, K25's and K24's) ·
 **PR:** draft; stacked on K11's request; only the human merges ·
 **Requirement:** R8, R10 · **Review domains:** ui (block), numerical (advise) ·
@@ -75,6 +79,22 @@ and the lines show that position's bands from the sequence's settings; a band ch
 in a plot changes the setting, in whole pixels, and the sequence is reduced again at the next drawing (K10).
 With nothing changed, and with a band changed and put back, the reduction gives the reference's numbers
 (the leg of B11).
+
+### What v2 asks
+
+v1's build passes the gate; the review drove the window with matplotlib's own events and held G1 on the
+facility. Two items block, each a few lines of the window's mouse and mode code (`todo.md` at `c2f46f3`):
+
+1. **B8, the lost release.** B8 says that a motion with no button held ends a drag whose release did not
+   arrive. The build tells "no button held" by `event.button`. Matplotlib gives a motion the button of the
+   last press until a release has been processed (V14), so in the window that motion arrives with a button
+   and the drag goes on. T8's made-up event did not pass through matplotlib.
+2. **The scope's "MAGREF is not changed".** Leaving the bands' mode draws the four band plots at every call,
+   also where the window was in its own mode already: a MAGREF file's `calcReflParams` draws four plots
+   where the base draws none (V15).
+
+v2 asks for these two, each with its way and its values, and for nothing else. What the review advised and
+v2 does not take is under "Left as it is in v2".
 
 ## 2. Verified facts (read on 2026-12-09 at `5498d19`; "run" = run at the Analyst's seat, headless)
 
@@ -153,6 +173,27 @@ V2's run.
 - **V13 (read).** K20: `calcReflParams`, for a LIQREF dataset, says the sentence of "automatic regions",
   sets `y_bg` to 0 and returns; its test asserts that the search is not called and the six fields are what
   they were.
+- **V14 (run for v2; matplotlib 3.10.8, the locked one, on a Qt canvas, events sent through
+  `MouseEvent(...)._process()` as the canvas's own `mousePressEvent` and `mouseMoveEvent` send them).** What
+  a handler receives:
+
+  | Event | `event.button` | `event.buttons` |
+  |---|---|---|
+  | a press of the left button | 1 | `None` |
+  | a motion, the left button held (`buttons={MouseButton.LEFT}`, as the canvas gives it) | 1 | the set of the left button |
+  | a motion, no button held, no release before it (`buttons=set()`) | 1, the last press's | the empty set |
+  | a motion made without `buttons` | 1 | the empty set: matplotlib puts it there for every motion |
+  | a release of the left button | 1 | `None` |
+  | a motion after the release | `None` | the empty set |
+
+  The canvas gives a motion `buttons` from the toolkit's own state at that moment; it gives a press none.
+- **V15 (run for v2, at `5498d19` and at `dd61a4d`).** The repository's MAGREF file active: over five
+  `calcReflParams`, the calls of `draw` on `x_project`, `y_project`, `xy_overview` and `xtof_overview` are
+  none at `5498d19` and five of each at `dd61a4d`; over one more `fileOpen` of that file, one of each at
+  `5498d19` and two of each at `dd61a4d`. At `dd61a4d`, in sequence mode with the projections drawn, the
+  MAGREF file's data made active again: the `calcReflParams` that leaves the mode draws each of the four
+  once and the two lines more are then not visible; the next `calcReflParams` draws each once again; a
+  LIQREF dataset of no sequence made active after that, and five `calcReflParams` more: six of each.
 
 ## Step 0 — before building, on the facility
 
@@ -585,6 +626,62 @@ experiment, a sequence or a run. The leg reduces each row twice.
   drawn in the library's pixels over an image of other dimensions.
 - "Seen by a scientist": group B's session.
 
+### Behaviours made exact in v2
+
+| Row | What it says now |
+|---|---|
+| B8 (b), whether a button is held at an event | In sequence mode the four handlers ask one question of an event before anything else, in one place: **is a button held?** The first of these two that applies answers it, and nothing else does: (1) the event has `buttons` and it is not `None` (matplotlib's set of the buttons held, which it gives every motion): a button is held where that set is not empty; (2) otherwise (a press; a made-up event without `buttons`): a button is held where `event.button` is not `None` |
+| B8 (b), an event at which no button is held | It takes nothing and moves nothing. Where a band is held from a drag, the drag ends as the release ends it: one `Model.set_bands` with the members that differ from the model's, the sentence of B9 and the drawing asked for; where nothing differs, neither |
+| B8 (b), an event at which a button is held | As dispatched: the first one takes (by `event.button`: the left button the nearest, the right one the width), and each later one moves what is held |
+| B6, left | **Leaving acts only where the mode was the sequence's.** Where the window is in its own mode already, deciding the mode changes no field, no tooltip, no enabled state and no line, and asks for no drawing. For a dataset that is no run of the sequence the four band plots are then drawn exactly as often as at the base |
+
+The standing sentences these act with, and what holds for each:
+
+- B8 (b) as dispatched, "A motion with no button held, after a drag whose release did not arrive, ends the
+  drag as the release does": holds; the first two rows say how it is told. The input on which the build at
+  `dd61a4d` and these words meet: after a press of the left button, a motion that matplotlib has processed
+  with no button held: `event.button` is 1 and `event.buttons` is the empty set (V14, third row). By
+  `event.button` a button is held; by the rule none is.
+- B8 (a), "What is taken is held until the release": holds; the drag ends at the release event, or at the
+  first event at which no button is held.
+- B8's table as dispatched, its seven rows sent as made-up events that have no `buttons`: each holds by (2),
+  as it is.
+- B7, "unless a band is being dragged": holds; a drag that a motion ended is over before B7's next change.
+- B6 as dispatched, "Left (the dataset looked at is no run of the sequence; or the model refused a change,
+  B7). Before anything else `calcReflParams` does: [...] the lines that only sequence mode draws are not
+  visible (B10)": holds where the mode was the sequence's; the last row says that elsewhere nothing is done.
+  The input on which they meet: the repository's MAGREF file, active, the window in its own mode, and
+  `calcReflParams`: four drawings at `dd61a4d`, none now (V15).
+- B10, "In window mode the lines are the base's, at the fields' values, and the two lines more [...] are not
+  visible": holds; they were made not visible when the mode was left, and in window mode nothing shows them.
+- The Declared scope, "MAGREF is not changed": holds; B6's row is what makes it hold for the drawings. In
+  window mode the base's four handlers read `event.button` as they do today, and a lost release there
+  behaves as at the base: not changed, by the same sentence.
+
+### Left as it is in v2 (advised by the review, and not taken)
+
+Each goes into the pull request's text.
+
+- D-2's consequence: a width's arrow up and then down moves the peak by one pixel (140 to 150; 140 to 151;
+  141 to 151). The tie goes upward both times.
+- The sentence after a change is said outside a busy scope; the reduction's scope, which opens at the
+  drawing a quarter of a second later, clears the status bar. The sentence stays in the log.
+- A MAGREF file opened first, then the repository's LIQREF sample of the old format: the X-Y image is drawn
+  in the extent of the first image that plot drew. The base has the fault for files of the new format; the
+  turn brings the old format to it.
+- Carried from K20: after a LIQREF gesture the indicator's "Complete" is not painted.
+
+### Values added in v2 (each belongs to the row named, and is taken by the test named)
+
+| Row | Value | Test | The wrong build it tells apart, and the assertion |
+|---|---|---|---|
+| B8 (b) | **Through matplotlib's own processing** (`MouseEvent(name, canvas, x, y, ...)._process()` on `x_project`'s canvas, `x` and `y` the pixels of the data place, the test's own conversion). Peak 140 to 150. A press of the left button at 146.0, sent without `buttons`. A motion to 147.2 sent with `buttons={MouseButton.LEFT}`: the centre is held, the fields hold 147.0 and 10.0, `set_bands` is not called. A motion to 150.0 sent with `buttons=set()` and no release before it: the test shows first that the event the handler received has `button == 1` and `buttons == frozenset()`; at it `set_bands(run, peak=(142, 152))` is called, once, and the drawing is asked for once. A second such motion, to 152.0, and a third, to 152.4: after each, `set_bands` has still been called once and `x_project`'s visible lines stand at 133, 137, 142, 147, 152, 153, 157 | T8 | the build at `dd61a4d`: after the first such motion `set_bands` has been called once (there: not at all, and `refXPos` holds 150.0). A build that ends the drag and takes again at the next event: after the second motion the lines are those seven (there the bound 153 is taken, nearest to 152.0, and its line stands at 152); after the third `set_bands` has been called once (there: twice) |
+| B8 (b) | a press of the left button at 145.0, the peak's centre, then a motion to 147.2 sent **without** `buttons`: the handler receives `buttons == frozenset()` (the test asserts it); the fields hold 145.0 and 10.0 and `set_bands` is not called: that motion held no button, so it moved nothing and ended a drag in which nothing had moved. A test that means a held motion sends its `buttons` | T8 | — (what the test's own event is, shown) |
+| B8 (b) | B8's table as dispatched, its seven rows sent as made-up events without `buttons`: each as it is | T8 | a build that reads `buttons` alone and takes an event without it as "none held": the first row's `set_bands` at the release |
+| B6 | the repository's MAGREF file active, the window in its own mode (the test shows first that it is): over five `calcReflParams` the calls of `draw` on `x_project`, `y_project`, `xy_overview` and `xtof_overview` are none; over one more `fileOpen` of that file, one of each (both are the base's counts, V15, with the delayed trigger answered as this test file's window answers it) | T6 | the build at `dd61a4d`: none (there: five of each); one of each (there: two) |
+| B6 | a made-up LIQREF dataset of no sequence, active after that file: over five `calcReflParams`, no `draw` of the four | T6 | a build that still draws for a LIQREF dataset in window mode: none |
+| B6, B10 | the MAGREF file opened, `plot_projections()`, a run of the sequence made active, `plot_projections()` (the test shows first that `x_project`'s two lines more are visible); the MAGREF file's data made active again: at the `calcReflParams` that leaves the mode, `draw` is called once on each of the four and the two lines more are not visible; at the next `calcReflParams`, on none | T6, T10 | a build that no longer draws at the leaving: once on each. The build at `dd61a4d`: none at the next call (there: one of each) |
+
 ## 4. Files to change
 
 | File | What |
@@ -682,6 +779,11 @@ Each mutation is made once, alone, and the test named goes red.
 | M10a | B10 | T10 | the background lines at the two fields' values | `x_project`'s lines |
 | M10b | B10 | T10 | sequence mode's two lines more left visible | the lines after the mode is left |
 | M11a | B11 | T11 | the leg does not ask that the moved curve differs | the stand-in that gives the same curve |
+| M8e | B8 (v2) | T8 | "no button held" told by `event.button` (the build at `dd61a4d`) | through matplotlib: `set_bands` called once after the motion sent with `buttons=set()` |
+| M8f | B8 (v2) | T8 | an event at which no button is held, with nothing held, takes a band | `x_project`'s lines after the second such motion (the bound 153 at 152), and the count of `set_bands` after the third |
+| M8g | B8 (v2) | T8 | `buttons` read alone, an event without it "none held" | the first row of B8's table, sent made-up |
+| M6e | B6 (v2) | T6 | leaving draws where the mode was the window's (the build at `dd61a4d`) | the MAGREF file's five `calcReflParams`: no `draw` |
+| M6f | B6 (v2) | T6 | no drawing at the leaving | the leaving call: `draw` once on each of the four |
 
 ## 8. Acceptance criteria
 
@@ -697,6 +799,12 @@ Each mutation is made once, alone, and the test named goes red.
 6. Nothing of the reference in the diff or in the request: the campaign's leak leg, and the request's text
    read once for a path, an experiment or a run.
 7. G1 in the request.
+8. (v2) T8 sends the values of "Values added in v2", first and second rows, through matplotlib's own
+   processing, and shows the event the handler received before it asserts what the handler did.
+9. (v2) T6 holds the three counts of drawings; the two that are the base's are written out as numbers.
+10. (v2) M8e, M8f, M8g, M6e and M6f red once each, recorded in the mutation ledger; the 31 of v1 are not
+    made again. `git diff dd61a4d -- quicknxs/` shows changes in `quicknxs/main_gui.py` alone, inside the
+    functions the Declared scope names and the private methods v1 added.
 
 ## 9. Decisions
 
@@ -731,9 +839,9 @@ Each is this seat's, made for this work order, and is named in the draft request
 | B3 | T3, T12 | M3a, M3b |
 | B4 | T4 | M4a, M4b, M4c, M4d |
 | B5 | T5 | M5a, M5b, M5c, M5d |
-| B6 | T6 | M6a, M6b, M6c, M6d |
+| B6 | T6 | M6a, M6b, M6c, M6d, M6e, M6f |
 | B7 | T7 | M7a, M7b, M7c |
-| B8 | T8 | M8a, M8b, M8c, M8d |
+| B8 | T8 | M8a, M8b, M8c, M8d, M8e, M8f, M8g |
 | B9 | T9 | M9a |
 | B10 | T10 | M10a, M10b |
 | B11 | T11 | M11a |
@@ -755,3 +863,36 @@ axis read backwards looks the same. And V2, the ground the direction then rests 
 holds the library's numbering to the reader's index and pins the two lines of the library that make it; a
 note under step 0 says what it could not tell. Nothing of B1 to B11 changes. **Type domain of the new
 check:** made-up events at one pixel off the middle of both axes; the library's binning and the reader's.
+
+### v2 — 2026-12-09, dispatched, attempt 2 of 3: rejected at the review gate on two small items
+
+**The rejection** (`todo.md` at `c2f46f3`; the gated commit `dd61a4d`; the gate passed, the new leg 45
+identical; G1 held by the review on the facility; the turn, the arithmetic, the fields, the drags, the modes,
+the labels and the lines hold):
+
+1. B8's seventh row: with matplotlib's own events a motion with no button held, after a press, arrives with
+   the last press's button; the drag whose release was lost goes on.
+2. The Declared scope's "MAGREF is not changed": leaving the bands' mode draws four plots at every call, so a
+   MAGREF file's `calcReflParams` draws where the base does not.
+
+**What changes in this text.** The header; "What v2 asks"; V14 and V15; "Behaviours made exact in v2", four
+rows, and the standing sentences they act with; "Left as it is in v2"; "Values added in v2", six rows; five
+wrong builds in section 7; acceptance 8 to 10. Nothing of B1 to B5, B7, B9 and B11 changes.
+
+**Where v1's text fell short.** B8 named a state of the world, "no button held", and not the field of the
+event that tells it; its value was a made-up event, and the test could send it without the toolkit that
+fills an event in the window. B6 said what leaving does and not that it is done at the leaving alone; the
+scope's sentence on MAGREF had no value of its own for the drawings. Both are this seat's: a clause that
+rests on what a toolkit fills in gets its value through the toolkit, and what a change of state does is
+written at the change, with a value for the path that never changes state.
+
+**Type domains** (what each changed path acts on):
+
+- "is a button held": every event the four handlers receive in sequence mode: matplotlib's press (`buttons`
+  `None`), its motion (`buttons` a set, empty or not), and a made-up object with `button` and no `buttons`.
+  A release goes to `plotRelese`, not to them.
+- an event at which no button is held: with a band held (ends the drag), and with none held (nothing).
+- deciding the mode: a dataset that is not LIQREF's; a LIQREF dataset of no sequence; a run of the sequence
+  after a run of it; a run of the sequence after another dataset; another dataset after a run of the
+  sequence (the one leaving).
+
