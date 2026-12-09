@@ -79,7 +79,7 @@ def _lr(run=RUNS[0], first=304, other=256, tofs=5):
     dataset.data = data
     dataset.xydata = data.sum(axis=2).transpose()
     dataset.xtofdata = data.sum(axis=1)
-    dataset.tof_edges = np.linspace(10000.0, 20000.0, tofs + 1)
+    dataset.tof_edges = np.linspace(12500.0, 22500.0, tofs + 1)
     dataset.proton_charge, dataset.total_counts = 1.0, float(data.sum())
     return dataset
 
@@ -240,11 +240,12 @@ def test_a_liqref_dataset_is_turned(monkeypatch):
         assert np.array_equal(dataset.xtofdata, bank["data_y_time_of_flight"][()])
         assert np.array_equal(dataset.xydata, bank["data_x_y"][()])
         assert np.array_equal(dataset.data, bank["data"][()].transpose(1, 0, 2))
-    assert (dataset.det_size_x, dataset.det_size_y) == pytest.approx((0.1792, 0.2128))
+    sizes = (MRDataset.det_size_x, MRDataset.det_size_y)  # the detector's own, as the base's class holds them
+    assert (dataset.det_size_x, dataset.det_size_y) == pytest.approx(sizes[::-1])
     assert int(np.argmax(dataset.xdata)) == 129
     magref = NXSData(MAGREF_FILE, use_caching=False)[0]
     assert (magref.data.shape, magref.xydata.shape, magref.xtofdata.shape) == ((304, 256, 114), (256, 304), (304, 114))
-    assert (magref.det_size_x, magref.det_size_y) == pytest.approx((0.2128, 0.1792))
+    assert (magref.det_size_x, magref.det_size_y) == pytest.approx(sizes)
 
     def stand_in(cls, *args, **named):
         made = LRDataset()
