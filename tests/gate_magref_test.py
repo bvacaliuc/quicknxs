@@ -491,6 +491,7 @@ def test_the_record_and_the_leg_are_tied_by_the_packages(made_up, monkeypatch):
     status, text = made_up.run()
     assert status == runner.PASS, text
     made_up.write_meta(lock_packages_sha256="8" * 64)
+    del made_up.calls[:]  # the run above recorded; this one must not
     status, text = made_up.run()
     assert status == runner.FAIL and "the baseline was made under other packages than this tree's pixi.lock holds" \
         in text and made_up.calls == [], text
