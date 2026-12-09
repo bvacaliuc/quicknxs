@@ -172,10 +172,14 @@ def test_the_liqref_result(model):
     assert (curve.options["number"], curve.options["P0"], curve.options["PN"], curve.options["scale"],
             curve.options["normalization"]) == (str(RUNS[1]), 0, 0, 1.0, "DB_made_up_2.txt")
     assert held.curve(86599).options["normalization"] == "none"
+    width = Reflectivity.DEFAULT_OPTIONS["x_width"]
     curve.options["P0"] = 5  # what the window's own code does to a result's options (V4)
+    curve.options["x_width"] = width + 3.5  # a key the result does not set: shared options would carry it
     curve.Q[0] = -1.0
     again = held.curve(RUNS[1])
-    assert again.options["P0"] == 0 and again.Q[0] == 0.02
+    assert again.options is not curve.options and curve.options["P0"] == 5
+    assert again.options["P0"] == 0 and again.options["x_width"] == width and again.Q[0] == 0.02
+    assert Reflectivity.DEFAULT_OPTIONS["x_width"] == width and Reflectivity.DEFAULT_OPTIONS["P0"] != 5
     assert held.result().angles[1].Q[0] == 0.02  # the kept Result is what it was
     keys = {"cut points", "direct beam from a run", "total reflection", "reduction table", "automatic sequence",
             "automatic extraction", "raw export", "advanced background", "raw comparison", "GISANS",
