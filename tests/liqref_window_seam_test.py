@@ -334,27 +334,23 @@ def test_what_is_not_available_says_so(window, monkeypatch):
         call()
         assert gui.ui.statusbar.currentMessage() == NOT_AVAILABLE[key], function
         assert gui.reduction_list == [] and gui.ref_norm == {}, function
-    # The first nine with the MAGREF file: the helper is false. The repository holds a LIQREF raw file too
-    # (tests/test_refl_histo.nxs; the plan's V9 says it holds none), and autoRef walks the folder from the active
-    # file on: where a call leaves a LIQREF dataset active, that file's own sentences are right; the function's own
-    # sentence is never said.
+    # The first nine with the MAGREF file: the helper is false, and no sentence of the list is said. autoRef's walk
+    # through the folder is stood in (it stays on the MAGREF file): the folder's order is the file system's, and the
+    # repository's LIQREF sample is in it (V17); the walk into a LIQREF file is test_the_auto_sequence_stops_at_liqref.
     # The raw comparison's dialog is stood in: on the base it raises with this file (rawcompare_plots.draw_plot,
     # numpy's max given a second array as its axis), which is not K20's to change; that it is made shows the
     # function went past the helper.
-    from quicknxs import results
-
     made = []
-    with patch("quicknxs.main_gui.RawCompare", lambda parent: made.append(parent) or MagicMock()):
-        for function, key, call in _rows(gui, lr)[:9]:
+    with patch("quicknxs.main_gui.RawCompare", lambda parent: made.append(parent) or MagicMock()), \
+            patch.object(gui, "nextFile", lambda: None), patch.object(gui, "prevFile", lambda: None):
+        for function, _key, call in _rows(gui, lr)[:9]:
             if function == "automaticExtraction":
                 call = lambda: gui.automaticExtraction([MAGREF_FILE])  # noqa: E731
             gui.fileOpen(MAGREF_FILE, do_plot=False)
             gui.calc_refl()
             del said[:]
             call()
-            assert NOT_AVAILABLE[key] not in said, function
-            if not results.is_liqref(gui.active_data[gui.active_channel]):
-                assert not set(said) & set(NOT_AVAILABLE.values()), function
+            assert not set(said) & set(NOT_AVAILABLE.values()), function
     assert made == [gui]
 
 
@@ -378,6 +374,35 @@ def test_a_magref_file_after_a_liqref_result(window):
             call()
             assert not set(said) & set(NOT_AVAILABLE.values()), said
     assert "get_xpos" in called
+
+
+@pytest.mark.timeout(300)
+def test_the_auto_sequence_stops_at_liqref(window, monkeypatch):
+    """Not in the plan's T5; the Developer's, found by CI: autoRef, started on a MAGREF file, walks the folder with
+    nextFile and reads each new result's angle. Where the walk reaches a LIQREF file, the sequence ends there, with
+    the sentence, and nothing of the old engine's is read of the LIQREF result; the walk goes back (prevFile) as it
+    does at its end."""
+    from quicknxs.liqref.model import NOT_AVAILABLE
+
+    gui, _asked, said = window
+    monkeypatch.setattr("quicknxs.liqref.adapter.reduce_recipe", Reducer())
+    gui.liqref.set_recipe(_recipe())
+    gui.fileOpen(MAGREF_FILE, do_plot=False)
+    gui.calc_refl()
+    gui.setNorm(do_plot=False, do_remove=False)  # a direct beam, so that autoRef starts
+    walked, back = [], []
+    lr = _made_up_lr(RUNS[1])
+
+    def next_file():  # what the file list's next row does with the plot on: the file opened, its result made
+        walked.append(1)
+        _activate(gui, lr)
+        gui.calc_refl()
+
+    with patch.object(gui, "nextFile", next_file), patch.object(gui, "prevFile", lambda: back.append(1)):
+        del said[:]
+        gui.autoRef()
+    assert walked == [1] and back == [1]
+    assert NOT_AVAILABLE["automatic sequence"] in said
 
 
 @pytest.mark.timeout(300)
