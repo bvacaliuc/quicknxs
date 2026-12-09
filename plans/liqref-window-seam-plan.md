@@ -1,7 +1,7 @@
 # Plan: `liqref-window-seam` — the window makes a result at one place, and for LIQREF that place answers from a model that holds the sequence
 
-**Campaign:** `liqref` · **Leaf:** `liqref-window-seam` (K20; refs `triage/liqref-window-seam`, `feature/liqref-window-seam`, `qa/liqref-window-seam`) ·
-**Status:** dispatched 2026-12-09, attempt 1 of 3; **amended at step 0 on the same day** (the Developer had stopped there, as the step says; nothing was built; this is not an attempt): see "Amended at step 0"; **and amended at the gate** (the Developer had built it and stopped at the `magref` leg; not an attempt): see "Amended at the gate" ·
+**Campaign:** `liqref` · **Leaf:** `liqref-window-seam` (K20; refs `triage/liqref-window-seam-v2`, `feature/liqref-window-seam`, `qa/liqref-window-seam`) ·
+**Status:** v2 dispatched 2026-12-09, attempt 2 of 3. v1 was built at `71217ec`: the gate passed, the seam, the model, the drawing, MAGREF's own way and the new leg hold, and the MAGREF baseline's move was checked by the review; the review gate rejected it on five small items (`todo.md` at `4cc31a1`). v2 continues from `4cc31a1`. Before that: dispatched 2026-12-09, attempt 1 of 3; **amended at step 0 on the same day** (the Developer had stopped there, as the step says; nothing was built; this is not an attempt): see "Amended at step 0"; **and amended at the gate** (the Developer had built it and stopped at the `magref` leg; not an attempt): see "Amended at the gate" ·
 **Base:** `feature/liqref-readers-open-safely` at `eedfc7d` (K25's passing tip; it holds K2's adapter, K4's reader and K5's module), and K24's passing tip `d7e3353` taken by one regular merge as the branch's first commit: it holds the `magref` leg, the guard of what K20 touches (V15). K20 changes no file of either ·
 **PR:** draft; stacked on K25's request, and it says that it also holds K24's branch; only the human merges ·
 **Requirement:** R6 and R10, their ground · **Review domains:** design (block), test (block), ui (advise) ·
@@ -92,6 +92,26 @@ it says so; the existing suite passes with warnings as errors."
 Today the window shows, for a LIQREF run, the numbers of its own engine, which the earlier review found wrong
 (the angle is taken along the other detector axis). K2's adapter gives the right ones, and nothing in the
 window calls it.
+
+### What v2 asks
+
+v1's build passes the gate; the review found the seam, the model, the drawing, MAGREF's own way and the new
+leg to hold. Five items block, each small (`todo.md` at `4cc31a1`):
+
+1. **B5: the sentence is not in the status bar** after `automaticExtraction` with the window's own `fileOpen`:
+   the function opens its last file again, and that open clears the status bar.
+2. **B7: GISANS is refused for a MAGREF file** opened after a LIQREF run: `plot_gisans` asks about the result
+   too, and it runs before a result is made for the new file.
+3. **The Declared scope** does not list the stop inside `autoRef`'s walk, which the build has and which is
+   right.
+4. **M5a: "the caller returns at once" stays green** for `cutPoints`, `plot_xtof` and `plot_gisans` when the
+   function goes on: the tests build no state in which going on does anything.
+5. **M1c: "no call of the class" stays green** for a call by the module's name.
+
+v2 asks for these five, each with its way. Beside them it takes four things the review advised, each with its
+way too: a sentence said inside a busy scope is said again when the scope ends; an error of another type than
+K2's is kept as well; the recipe's sameness gets a value for each of its fields; the normalized image is
+`plot_overview`'s too. The rest is under "Left as it is in v2".
 
 ## 2. Verified facts (read on 2026-12-09 at `eedfc7d`; `mg` is `quicknxs/main_gui.py`)
 
@@ -347,6 +367,81 @@ so no number of K20 depends on which way the window shows the detector.
 - A run of a LIQREF dataset that is a sum of runs is not served.
 - The band widgets do not change a LIQREF recipe yet, and the window shows the detector as it did.
 
+### Behaviours made exact in v2
+
+| Row | What it says now |
+|---|---|
+| B5, the helper: two kinds of callers | **(a) The dataset alone** (the file's first channel), at the functions that can run for a file that was just opened, before `calc_refl` has made its result: `calcReflParams`; `plot_overview` and `plot_xtof`, where the normalized image is asked for; `plot_gisans`; and inside the loops of `automaticExtraction` and `autoRef`. **(b) The result or the dataset,** at the functions the user starts on the result on screen: `cutPoints`, `setNorm`, `normalizeTotalReflection`, `addRefList`, `autoRef` at its start, `exportRawData`, `open_advanced_background`, `open_rawdata_dialog` |
+| B5 and B7, `plot_gisans` | It is a caller of kind (a). For a dataset that is not LIQREF's while the result on screen is a LIQREF result, `calc_refl()` is called first, so that the options GISANS is given are that file's own. A LIQREF result's options are handed to no GISANS calculation |
+| B5, `automaticExtraction` | Where its loop ended at a LIQREF file, the sentence is said at the function's end, after its own last open of a file: it is what the status bar holds when the function returns |
+| B5, the row "normalized image" | It is `plot_xtof`'s and `plot_overview`'s: each draws its image without the normalization for a LIQREF dataset, and says the sentence where the normalization is asked for |
+| B4 and B5, a sentence said inside a busy scope (new) | One function of the window says a LIQREF sentence, a sentence of the list or a result's own: at INFO, as before; and where a busy scope is open, the sentence is remembered. When the outermost scope ends, after its closing text is shown, the remembered sentence is said once more and forgotten; where more than one was said, the last. Outside a scope nothing is remembered. The indicator's own text is what it was ("Complete") |
+| B2, `result()` and `curve` | What is kept is a `Result`, or the error `reduce` raised: K2's, or another `Exception`. `curve` then gives no points and a sentence with the error's type and text; `result()` raises the kept error again, and nothing is reduced again for it. An interrupt and an exit of the interpreter pass through, and nothing is kept for them |
+
+**The Declared scope's `quicknxs/main_gui.py`, as it stands in v2** (it replaces item 5's list):
+
+- its three calls of the class call the seam; the window makes its model and gives it to the seam;
+- `calc_refl` and `plot_refl`, for a LIQREF dataset (B4);
+- the helper, and the one function that says a LIQREF sentence;
+- the helper's call at the top of `cutPoints`, `setNorm`, `normalizeTotalReflection`, `addRefList`, `autoRef`,
+  `exportRawData`, `open_advanced_background`, `open_rawdata_dialog`, `plot_gisans` and `calcReflParams`; in
+  `plot_xtof` and in `plot_overview`, where the normalized image is asked for;
+- inside the loops of `automaticExtraction` and `autoRef`: the stop at a LIQREF file; `automaticExtraction`'s
+  sentence at its end;
+- in `plot_gisans`: `calc_refl()` first, where the result on screen is LIQREF's and the dataset is not;
+- in `_activity_end`: the remembered sentence said once more.
+
+The standing sentences these act with, and what holds for each:
+
+- B5 as dispatched, "it is true where `self.refl` is a LIQREF result or the active dataset is LIQREF's": holds
+  for the callers of kind (b). For those of kind (a) it is the dataset alone. The input on which the two meet:
+  a MAGREF file opened after a LIQREF result. There `calcReflParams` runs its search and GISANS starts, and no
+  sentence is said.
+- B5, "the sentence is in the status bar": holds when the function has returned and the window is idle. For
+  `automaticExtraction` by its sentence at the end; for a sentence said inside a busy scope by its being said
+  again at the scope's end. It is not claimed for a sentence said while a continuous input settles.
+- B5, "and the caller returns at once": holds; T5 now builds the state in which going on does harm.
+- B7, "the helper is false" for a dataset that is not LIQREF's: holds for the callers of kind (a) whatever the
+  result on screen is; for those of kind (b) where the result is MAGREF's too. `setNorm` and `addRefList`
+  with a MAGREF dataset and a LIQREF result refuse, as dispatched and as the review found right.
+- B2, "keeps what came (a `Result`, or K2's error)": the error may be of another type. "A kept error is
+  raised again, and nothing is reduced again for it": holds for each kept error.
+- B1, "No file of the four names the class as a call": holds; T1 reads it from the syntax tree.
+- The subject's own tests of the busy scope and of the indicator: pass as they are; the indicator's closing
+  text is not changed, and the sentence goes to the status bar's message.
+- "Amended at the build", which named four callers of kind (a): `plot_gisans` and `plot_overview` are the
+  fifth and the sixth.
+
+### Left as it is in v2 (advised by the review, and not taken)
+
+Each goes into the pull request's text.
+
+- A sentence said while a continuous input settles (a spin box, a region dragged) can be cleared when the
+  input has settled.
+- `calcReflParams` says its sentence at each open of a LIQREF file, also where the automatic peak is off.
+- The seam keeps the model of a window that was closed; a second window would take the seam.
+- The range and band widgets stay editable for a LIQREF run and change nothing; nothing says so. It is the
+  band widgets' work item's.
+- The advanced-background dialog, left open while a LIQREF run is opened, raises in its own drawing. The
+  dialog's module is not in this scope; the campaign's ledger has it for the work item of the first reduction
+  seen.
+- The kept error's traceback grows each time it is raised again.
+- The description of the seam's module says "the one place"; five results of MAGREF's are made in
+  `polarization_gui.py`.
+- The points of the tests the review lists beside these.
+
+### Values added in v2 (each belongs to the row named, and is taken by the test named)
+
+| Row | Value | Test | The wrong build it tells apart, and the assertion |
+|---|---|---|---|
+| B5, `automaticExtraction` | the window's own `fileOpen`, a list that holds the repository's LIQREF sample, the reduction stood in: when the call has returned, the status bar's message is the sentence for automatic extraction, and the table is empty | T5 | the sentence said in the loop alone (the build at `71217ec`): the status bar's message is the sentence |
+| B5 and B7, `plot_gisans` | the repository's MAGREF file with a direct beam set for it (shown first: `getNorm()` is not None), opened after a LIQREF result, the GISANS tab active, the GISANS calculation stood in: it is started once, with options whose `normalization` is not a text; no sentence of the list is said | T5 | the helper asked about the result too (the build at `71217ec`): the stand-in was called once. A LIQREF result's options handed on: the options' `normalization` is not a text |
+| B5, "the caller returns at once" | a made-up LIQREF dataset and a MAGREF direct beam that matches it (shown first: `getNorm()` is not None for it). `cutPoints`: `rangeStart` and `rangeEnd` are what they were. `plot_xtof` and `plot_overview`, the normalization asked for: the image drawn is the dataset's own, not divided (the test reads the image's data). `plot_gisans`: the stood-in GISANS calculation is not started | T5 | the sentence said and the function going on, for each of the four: the assertion named for it |
+| B1 | T1 reads the four files through the syntax tree: no call whose function is `qreduce`'s class `Reflectivity`, under whatever name it is imported or bound. The test shows first, on three made-up sources, that it finds `Reflectivity(...)`, `qreduce.Reflectivity(...)` and a call through a name bound by `as` | T1 | a call by the module's name; a call through another name: the calls found in that file are none |
+| B4 and B5, a sentence inside a busy scope | the window's own `fileOpen` on the repository's LIQREF sample, no sequence in the model: when it has returned, the status bar's message is the result's sentence. Then the repository's MAGREF file opened: the status bar's message is neither that sentence nor one of the list | T4 | the sentence said inside the scope alone (the build at `71217ec`): the message is the sentence. The sentence not forgotten: after the MAGREF file the message is not it |
+| B2, an error of another type | `reduce` raises `RuntimeError`: `curve` has no points, and its sentence holds the type's name and the error's text; `result()` raises that same object; `reduce` was called once for the two. `reduce` raises `KeyboardInterrupt`: it passes through `curve`, and asked again `reduce` is called again | T2 | K2's error kept alone: `curve` returns, and `reductions == 1`. Each `BaseException` kept: the interrupt passes through, and the second ask reduces |
+| B2, the recipe's sameness | a recipe that differs from the kept one in its runs alone; in its experiment alone; in its raw directory alone; in its direct-beam directory alone: each is reduced again, `reductions` one more each time | T2 | the comparison without that field, each in turn: `reductions` grew |
+
 ## 4. Files to change
 
 | File | What |
@@ -460,6 +555,14 @@ Each mutation is tried once; the suite is red each time, at the assertion named.
     a run of the model's sequence, and nothing of the old engine's numbers); B5's table, with who takes each
     row later; D-1, for the maintainer to see; the list of "does not claim"; and that the MAGREF baseline
     moved for one case, which is a LIQREF file, with the campaign's todo for it named.
+12. **(v2)** Each wrong build named in the last column of "Values added in v2" leaves the suite red at the
+    assertion named with it; the commit body says which test.
+13. **(v2)** What v2 changes is in `quicknxs/main_gui.py`, `quicknxs/liqref/model.py` and the two test files
+    of this work item: `git diff --stat 71217ec..HEAD` names those four, and `gate/legs/magref.py` where the
+    baseline is recorded again at the new tip (the value of `BASELINE_TREE` and its comment alone), and no
+    other. Against the baseline as it was before K20, the four cases of MAGREF still show no difference.
+14. **(v2)** The subject's own tests of the busy scope and of the indicator pass as they are.
+15. **(v2)** The pull request names what is left as it is in v2.
 
 ## 9. Learnings relied on
 
@@ -635,3 +738,42 @@ B5 and T5 say so now. Nothing else of the text changes; no clause is asked of th
 - **A count corrected at the build — 2026-12-09 (A-102).** `Reflectivity.DEFAULT_OPTIONS` has 25 keys, not
   26: the Analyst's miscount, flagged by the Developer at its first cycle. Three places of this text say 25
   now. No clause is added or changed: the clause is the keys of `DEFAULT_OPTIONS`.
+
+### v2 — 2026-12-09, dispatched, attempt 2 of 3: rejected at the review gate on five small items
+
+**The rejection** (`todo.md` at `4cc31a1`; the gated commit `71217ec`; the gate passed, the new leg 45
+identical; the baseline's move repeated by the review from its own old baseline: the four cases of MAGREF no
+difference; G2 held; 124 wrong builds red):
+
+1. B5: with the window's own `fileOpen`, `automaticExtraction`'s sentence is cleared by the function's last
+   open of a file: the indicator clears the status bar when a busy scope begins and when it ends.
+2. B7: `plot_gisans` asks about the result too, and runs before a result is made for a file just opened: a
+   MAGREF file after a LIQREF run gets the LIQREF sentence and no GISANS.
+3. The Declared scope: the stop inside `autoRef`'s walk is not in its list.
+4. Section 7, M5a: with the `return` dropped, `cutPoints`, `plot_xtof` and `plot_gisans` stay green.
+5. Section 7, M1c: a call written `qreduce.Reflectivity(...)` passes T1's pattern.
+
+**What changes in this text.** "What v2 asks"; "Behaviours made exact in v2", six rows, the scope's list for
+`main_gui.py`, and the standing sentences they act with; "Left as it is in v2"; "Values added in v2", seven
+rows; acceptance 12 to 15.
+
+**Where v1's text fell short.**
+
+- "The sentence is in the status bar" was given no moment. The indicator clears the status bar at each
+  scope's begin and end; a sentence said before either is gone when the window is idle.
+- One rule for the helper, where its callers are of two kinds. This seat's amendment at the build named four
+  callers that run before a result is made; `plot_gisans` is on the same path, and was not looked for.
+- That amendment changed B5 and T5 and left the scope's list as it was.
+- Section 7 named one assertion for a wrong build: for M5a no state in which going on does anything, for M1c
+  one spelling of a call.
+
+**Type domains** (what each changed path acts on):
+
+- the helper's caller: of kind (a); of kind (b). For each: the dataset MAGREF's or LIQREF's; the result on
+  screen MAGREF's, LIQREF's, or none.
+- a LIQREF sentence: said outside a busy scope; inside one; inside one, and another after it; followed by a
+  MAGREF file.
+- what `reduce` raises: nothing; K2's error; another `Exception`; an interrupt.
+- two recipes: the same; another in a setting's value; in a type alone; in the runs; in the experiment; in
+  one of the two directories.
+- a call of the class in a source: by its name; by the module's name; through a name bound by `as`; none.
