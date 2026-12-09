@@ -618,9 +618,11 @@ def test_the_mouse_in_sequence_mode(window):
     del calls[:]
     gui.calc_refl()
     _active(gui, _lr(RUNS[0]))  # the model changed from outside the window: the mode decided again (B6)
+    drawn, reductions = len(window.drawings), model.reductions
     gui.plotPickX(_event(1, 146.0))
     gui.plotPickX(_event(1, 147.2))
     assert _fields(gui)[:2] == (147.0, 10.0) and calls == []
+    assert len(window.drawings) == drawn and model.reductions == reductions  # no drawing asked for during the drag
     at_release({"peak": (142, 152)})
     model.set_bands(RUNS[0], peak=(140, 150))
     del calls[:]
