@@ -294,6 +294,15 @@ def test_a_liqref_run_in_the_window(window, monkeypatch):
     assert len(gui.refl.Q) == 0 and gui.refl.said
     assert any("No points to show" in text.get_text() for text in gui.ui.refl.canvas.ax.texts)
     assert gui.ui.statusbar.currentMessage() == gui.refl.said
+    # (v2) the window's own fileOpen (its busy scope clears the status bar when it ends): the result's sentence is
+    # what the status bar holds when the open has returned; after the MAGREF file, it is not
+    from quicknxs.liqref.model import NOT_AVAILABLE
+
+    gui.fileOpen(LIQREF_SAMPLE)
+    sentence = gui.refl.said
+    assert sentence and gui.ui.statusbar.currentMessage() == sentence
+    gui.fileOpen(MAGREF_FILE)
+    assert gui.ui.statusbar.currentMessage() not in {sentence} | set(NOT_AVAILABLE.values())
     assert asked == []
 
 
@@ -405,6 +414,62 @@ def test_what_is_not_available_says_so(window, monkeypatch):
             call()
             assert not set(said) & set(NOT_AVAILABLE.values()), function
     assert made == [gui]
+
+
+@pytest.mark.timeout(600)
+def test_what_is_not_available_says_so_v2(window, monkeypatch):
+    """T5's values added in v2: automaticExtraction with the window's own fileOpen and the repository's LIQREF sample
+    (the sentence is what the status bar holds when it returns; the table empty); plot_gisans for the MAGREF file
+    with a direct beam, opened after a LIQREF result with the GISANS tab active (started once, with the MAGREF file's
+    own options; no sentence); "the caller returns at once" where going on would do harm: a made-up LIQREF dataset and
+    a MAGREF direct beam that matches it (cutPoints keeps the range; plot_xtof and plot_overview draw the dataset's own
+    image; plot_gisans starts nothing)."""
+    from quicknxs.liqref.model import NOT_AVAILABLE
+
+    gui, _asked, said = window
+    monkeypatch.setattr("quicknxs.liqref.adapter.reduce_recipe", Reducer())
+    gui.liqref.set_recipe(_recipe())
+    started = []
+    monkeypatch.setattr("quicknxs.main_gui.gisansCalcThread",
+                        lambda data, options: started.append(dict(options)) or MagicMock())
+    gui.automaticExtraction([LIQREF_SAMPLE])
+    assert gui.ui.statusbar.currentMessage() == NOT_AVAILABLE["automatic extraction"]
+    assert gui.reduction_list == [] and gui.ui.reductionTable.rowCount() == 0
+    gui.fileOpen(MAGREF_FILE, do_plot=False)
+    gui.calc_refl()
+    gui.setNorm(do_plot=False, do_remove=False)
+    norm = gui.getNorm()
+    assert norm is not None  # a direct beam is set for the MAGREF file
+    gui.ui.plotTab.setCurrentIndex(4)  # the GISANS tab
+    gui.refl = gui.liqref.curve(RUNS[0])  # a LIQREF result on screen
+    del started[:], said[:]
+    gui.fileOpen(MAGREF_FILE, do_plot=False)
+    assert len(started) == 1 and not isinstance(started[0]["normalization"], str), started
+    assert not set(said) & set(NOT_AVAILABLE.values()), said
+    gui.ui.plotTab.setCurrentIndex(0)
+    bins = len(norm.Rraw)
+    lr = _made_up_lr(RUNS[1])
+    lr.tof_edges = np.linspace(10000.0, 20000.0, bins + 1)
+    lr.lambda_center = norm.lambda_center
+    lr.xtofdata = np.arange(1.0, 1.0 + 8 * bins).reshape(8, bins)
+    lr.xydata = np.arange(1.0, 49.0).reshape(6, 8)
+    _activate(gui, lr)
+    gui.calc_refl()
+    assert gui.getNorm() is norm  # the MAGREF direct beam matches the LIQREF dataset
+    gui.ui.rangeStart.setValue(3)
+    gui.ui.rangeEnd.setValue(4)
+    gui.cutPoints()
+    assert (gui.ui.rangeStart.value(), gui.ui.rangeEnd.value()) == (3, 4)
+    gui.ui.normalizeXTof.setChecked(True)
+    gui.plot_xtof()
+    drawn = np.sort(np.asarray(gui.ui.xtof_pp.cplot.get_array(), dtype=float).ravel())
+    assert np.allclose(drawn, np.sort((lr.xtofdata / lr.proton_charge).ravel())), "plot_xtof divided the image"
+    gui.plot_overview()
+    drawn = np.sort(np.asarray(gui.ui.xtof_overview.cplot.get_array(), dtype=float).ravel())
+    assert np.allclose(drawn, np.sort(lr.xtofdata.ravel())), "plot_overview divided the image"
+    del started[:]
+    gui.plot_gisans()
+    assert started == []
 
 
 @pytest.mark.timeout(300)
