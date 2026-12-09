@@ -1,6 +1,6 @@
 # Plan: `liqref-leak-leg-unreadable-content` — the leak leg stops on added content it cannot read, whichever way that comes about, and two of its pins take the values they name
 
-**Campaign:** `liqref` · **Leaf:** `liqref-leak-leg-unreadable-content` (K21, split from K1 by the maintainer; refs `triage/liqref-leak-leg-unreadable-content-v3`, `feature/liqref-leak-leg-unreadable-content`, `qa/liqref-leak-leg-unreadable-content`) ·
+**Campaign:** `liqref` · **Leaf:** `liqref-leak-leg-unreadable-content` (K21, split from K1 by the maintainer; refs `triage/liqref-leak-leg-unreadable-content-v4` for the merge of K1's branch, which is not an attempt; `triage/liqref-leak-leg-unreadable-content-v3`, `feature/liqref-leak-leg-unreadable-content`, `qa/liqref-leak-leg-unreadable-content`) ·
 **Seed:** `liqref-engine-environment` (K1) at `3a14159`: the three items of its fourth rejection (`todo.md` at `79e556a` on K1's branch), taken out of K1's scope by the maintainer on 2026-12-06 ·
 **Status:** v3 dispatched 2026-12-07, attempt 3 of 3, the last before the cap. v1 was built at `2e323a6`: the gate passed, and the review gate rejected it on two items of B1 (`todo.md` at `5c931c0`). v2 was built at `24f3cd2`: the gate passed, the leg does what B1, B1.1 and B1.2 ask, and the review gate rejected it on two values that no test takes (`todo.md` at `6a97bce`). **This text is the work order.** The first text of all, at `e88dcb9`, asked four advisories beside the three items and is superseded: what it asked beyond the three is out of scope (the declared scope, D-2) ·
 **Base:** K1's branch at `3a14159`: the feature branch is cut from that commit and holds K1's passing tip `c4b04b3`. v3 continues it from `6a97bce`, the second review's commit. The base is `feature/liqref` once K1 is merged ·
@@ -275,8 +275,41 @@ state it is in before it says what the leg did (section 6).
 | the two pins take the values they name | B2 | T39, T27 | M47 |
 | the document and the descriptions say this and no more | B3 | read | — |
 
+## The branch takes K1's branch as merged (2026-12-09; work order `triage/liqref-leak-leg-unreadable-content-v4`)
+
+**This is not an attempt at K21.** K21 has passed at `6e75f5e`, and nothing of its scope is built, changed or
+reviewed again. The work order is on the bus only because the bus is how the Developer takes work.
+
+**Why.** K22 and K23 are in the base, and K1's branch holds the base since 2026-12-08 (`f7ad3c6`, gated by the
+Integrator). This branch is cut from K1's, and takes that line by one regular merge before its own request is
+merged.
+
+**What is done.**
+
+1. On `feature/liqref-leak-leg-unreadable-content` at `6e75f5e`: one regular merge of K1's branch at `f7ad3c6`. No rebase, no squash.
+2. **No conflict is expected.** This branch changed none of the files the base brought, and neither
+   `pyproject.toml`, `setup.py`, `setup.cfg` nor `pixi.lock`; a merge of the two commits made without a working
+   tree (`git merge-tree`) is clean (2026-12-09). **A conflict stops the work:** it is written to the campaign's
+   ledger, and nothing is merged by hand.
+3. The gate on the merge commit, and the clean-worktree locked install.
+4. `qa/liqref-leak-leg-unreadable-content` at the merge commit.
+
+**Declared scope.** In: the merge commit. Out: every other content of every file; any change to what
+K21 built.
+
+**Acceptance.**
+
+1. The commit at the tag has two parents: `6e75f5e` and `f7ad3c6`.
+2. `git diff f7ad3c6..<the tag> --stat` names what this branch added to K1's and no other file; `git diff
+   6e75f5e..<the merge commit> --stat` names what K1's branch brought: K22's and K23's files, and `pixi.lock`.
+3. `pixi.lock` at the tag is byte for byte K1's at `f7ad3c6`.
+4. `pixi run gate` returns zero at the tag, each leg with its wall time; the locked install from a clean
+   worktree returns zero.
+5. No `todo.md` is in the tree at the tag.
+
 ## Revision history
 
+- **2026-12-09 (A-76): the branch takes K1's branch as merged.** A work order on the bus (`triage/liqref-leak-leg-unreadable-content-v4`) that is not an attempt: the section above.
 - **v1 — 2026-12-06 (A-33), dispatched, attempt 1 of 3.** Split from K1 by the maintainer's decision of the
   same day. Read at K1's `3a14159`.
 - **v1 narrowed before it was taken up — 2026-12-07 (A-34).** The first text also asked four advisories of
