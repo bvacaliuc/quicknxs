@@ -19,6 +19,9 @@ directory is made. Every refusal is K2's ``LiqrefError``; an error of the system
 
 What this module does not claim:
 
+- That a saved file, reduced again, gives the same numbers to nine digits is shown on the 45 reference rows and is not
+  claimed beyond them: with automatic scaling on, the library can find a second factor that is not 1 on data it has
+  already scaled (the review saw it on made-up curves).
 - A filesystem that makes no hard links refuses a save that writes over nothing; with ``overwrite`` the save works
   there. Inferred, not shown.
 - The directory's own entry is not forced to the disk.
@@ -29,13 +32,13 @@ What this module does not claim:
   it stands.
 """
 import json
-import math
 import os
 import re
 import secrets
 import stat
 
 from quicknxs.liqref.adapter import LiqrefError
+from quicknxs.liqref.reduced_file import is_time
 
 MADE_UP = ".quicknxs-saving-"  # the start of a made-up name, in the directory given (B6)
 STARTS = ("# NR_runs = ", "# Run Title: ", "# DB = ", "# Method = ", "# Normalize = ", "# Autoscale = ",
@@ -212,10 +215,8 @@ def _beams(result, records):
             for field in ("path", "sha1", "db_runs"):
                 if getattr(record, field) is not None and not isinstance(getattr(record, field), str):
                     raise LiqrefError("a record's %s is neither text nor None" % field)
-            mtime = record.mtime
-            if mtime is not None and (isinstance(mtime, bool) or not isinstance(mtime, (int, float)) or
-                                      not math.isfinite(mtime)):
-                raise LiqrefError("a record's mtime is neither a finite number nor None: %r" % (mtime,))
+            if not is_time(record.mtime):
+                raise LiqrefError("a record's mtime is neither a finite number nor None: %.80r" % (record.mtime,))
         beams.append({"position": angle.position, "name": name,
                       "path": record.path if record else None, "sha1": record.sha1 if record else None,
                       "db_runs": record.db_runs if record else None, "mtime": record.mtime if record else None})

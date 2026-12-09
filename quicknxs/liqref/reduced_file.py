@@ -199,15 +199,27 @@ def _saved_line(text):
             return None, "a direct beam's name is not a file's name"
         if any(beam[key] is not None and not isinstance(beam[key], str) for key in ("path", "sha1", "db_runs")):
             return None, "a direct beam's path, hash or source runs are a value of another kind"
-        mtime = beam["mtime"]
-        if mtime is not None and (isinstance(mtime, bool) or not isinstance(mtime, (int, float)) or
-                                  not math.isfinite(mtime)):
+        if not is_time(beam["mtime"]):
             return None, "a direct beam's time is a value of another kind"
     if not isinstance(line["quicknxs"], str) or not isinstance(library, dict) or \
             set(library) != {"version", "commit"} or not all(isinstance(value, str) for value in library.values()):
         return None, "its versions are a value of another kind"
     return line, None
 
+
+
+def is_time(value):
+    """A direct beam's ``mtime``, in QuickNXS's line and in a record that is saved (K6, B5 and B7, one rule): None, or
+    a number that is not a truth value and that ``float`` turns into a finite float. A whole number too large for a
+    float (``float`` raises ``OverflowError`` for it), NaN and the two infinities are not that."""
+    if value is None:
+        return True
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except OverflowError:
+        return False
 
 def _compared(directory, sequence, suffix, runs, notes):
     """The per-angle files beside the file, listed once and held to the line's runs: a note where they differ."""
