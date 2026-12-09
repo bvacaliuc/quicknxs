@@ -1223,27 +1223,29 @@ class MainGUI(QtWidgets.QMainWindow):
 
   def _leave_band_mode(self):
     '''
-    Window mode (K9, B6): where the mode was the sequence's, the four fields track the keyboard again, the six fields
-    and the checkbox are enabled, the two tooltips are the form's own and the window's own values are put back; the
-    lines that only sequence mode draws are not visible.
+    Window mode (K9, B6), acting only where the mode was the sequence's: the four fields track the keyboard again, the
+    six fields and the checkbox are enabled, the two tooltips are the form's own and the window's own values are put
+    back; the lines that only sequence mode draws are not visible.
     '''
-    if self._band_run is not None:
-      ui=self.ui
-      for field in (ui.refXPos, ui.refXWidth, ui.refYPos, ui.refYWidth):
-        field.setKeyboardTracking(True)
-      for field in (ui.refXPos, ui.refXWidth, ui.refYPos, ui.refYWidth, ui.bgCenter, ui.bgWidth, ui.bgActive):
-        field.setEnabled(True)
-      ui.bgCenter.setToolTip(self._form_tips[0])
-      ui.bgWidth.setToolTip(self._form_tips[1])
-      old=self.auto_change_active
-      self.auto_change_active=True
-      try:
-        for field, value in zip((ui.refXPos, ui.refXWidth, ui.refYPos, ui.refYWidth, ui.bgCenter, ui.bgWidth),
-                                self._own_band_values):
-          field.setValue(value)
-        ui.bgActive.setChecked(self._own_band_values[6])
-      finally:
-        self.auto_change_active=old
+    if self._band_run is None:
+      # the window's own mode already: nothing to leave, nothing changed and nothing drawn (K9 v2, B6)
+      return
+    ui=self.ui
+    for field in (ui.refXPos, ui.refXWidth, ui.refYPos, ui.refYWidth):
+      field.setKeyboardTracking(True)
+    for field in (ui.refXPos, ui.refXWidth, ui.refYPos, ui.refYWidth, ui.bgCenter, ui.bgWidth, ui.bgActive):
+      field.setEnabled(True)
+    ui.bgCenter.setToolTip(self._form_tips[0])
+    ui.bgWidth.setToolTip(self._form_tips[1])
+    old=self.auto_change_active
+    self.auto_change_active=True
+    try:
+      for field, value in zip((ui.refXPos, ui.refXWidth, ui.refYPos, ui.refYWidth, ui.bgCenter, ui.bgWidth),
+                              self._own_band_values):
+        field.setValue(value)
+      ui.bgActive.setChecked(self._own_band_values[6])
+    finally:
+      self.auto_change_active=old
     self._band_run, self._shown_bands, self._band_drag=None, None, None
     self._draw_band_lines(draw=True)
 
@@ -2999,9 +3001,16 @@ class MainGUI(QtWidgets.QMainWindow):
         self.trigger('initiateReflectivityPlot', False)
 
   def _band_motion_ends(self, event):
-    '''In sequence mode, a motion with no button held after a drag whose release did not arrive ends the drag as the
-    release does (K9, B8). True where the event has no button.'''
-    if event.button is not None:
+    '''
+    In sequence mode the one question the four handlers ask of an event before anything else: is a button held? (K9,
+    B8). Where the event has ``buttons`` and it is not None (matplotlib's set of the buttons held, which it gives every
+    motion), a button is held where that set is not empty; otherwise (a press, or an event without it) where
+    ``button`` is not None: matplotlib gives a motion the last press's ``button`` until a release is processed. At an
+    event at which no button is held nothing is taken or moved, and a drag whose release did not arrive ends as the
+    release ends it. True where no button is held.
+    '''
+    buttons=getattr(event, 'buttons', None)
+    if (bool(buttons) if buttons is not None else event.button is not None):
       return False
     if self._band_drag is not None:
       self.plotRelese(event)
