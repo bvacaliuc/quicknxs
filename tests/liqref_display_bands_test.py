@@ -812,3 +812,31 @@ def test_the_bands_against_the_library():
     assert int(((ypix >= 140) & (ypix <= 150)).sum()) == 11
     source = inspect.getsource(NR_Reduction)
     assert "n_y=%d" % bands.RESOLVED in source.replace(" ", "") and "n_x=%d" % bands.ACROSS in source.replace(" ", "")
+    # V2, run (the plan amended at the build): the library's pixel number is the reader's index, turned as B1 turns it.
+    # Made-up events at one pixel, x 100 and y 40, far from the middle of both axes, numbered as a file of the new
+    # format numbers them (x * 304 + y)
+    from lr_reduction import binary_processing
+
+    from quicknxs.qreduce import LRDataset, MRDataset
+
+    x, y, count = 100, 40, 500
+    ids = np.full(count, x * bands.RESOLVED + y, dtype=int)
+    tofs = np.linspace(12500.0, 22500.0, count)
+    _tof, y_tof, _errors = binary_processing.get_y_tof(np.arange(0, 31000, 50), ids, tofs, [50, 200], np.array([1.0]),
+                                                       bands.RESOLVED, bands.ACROSS)
+    rows = np.flipud(y_tof)  # the library's rows turned over and numbered as its reduction numbers them
+    numbers = np.linspace(bands.RESOLVED - 1, 0, bands.RESOLVED)
+    assert sorted(int(v) for v in numbers[rows.sum(axis=1) > 0]) == [y]
+    assert rows[(numbers >= 38) & (numbers <= 42)].sum() == pytest.approx(count)
+    assert rows[(numbers >= 261) & (numbers <= 265)].sum() == 0  # the band mirrored about the middle
+    binned = MRDataset.bin_events(ids, tofs, np.linspace(11500.0, 23500.0, 13), (bands.ACROSS, bands.RESOLVED))
+    assert np.flatnonzero(binned.sum(axis=(0, 2))).tolist() == [y]
+    assert np.flatnonzero(binned.sum(axis=(1, 2))).tolist() == [x]
+    dataset = LRDataset()
+    dataset.data = binned.astype(float)
+    dataset.xydata, dataset.xtofdata = binned.sum(axis=2).transpose(), binned.sum(axis=1)
+    turned = LRDataset._turned(dataset)
+    assert np.flatnonzero(turned.data.sum(axis=(1, 2))).tolist() == [y]  # the first axis: the library's number
+    lines = inspect.getsource(NR_Reduction._load_and_extract_lambda)
+    assert "RB = np.flipud(nRB)" in lines
+    assert "ypix = np.linspace(self.settings['num_y_pixels'] - 1, 0, self.settings['num_y_pixels'])" in lines
