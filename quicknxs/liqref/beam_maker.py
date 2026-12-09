@@ -50,10 +50,11 @@ B9. ``make_direct_beam`` creates, changes and removes no file in the raw directo
 cadmium file's directory. ``save_direct_beam`` writes the direct beam's content under its name, or under the name
 given, the name used being one K5's rule takes, into a directory that exists, and returns the file's path. It puts the
 whole file under the name or nothing (v2): the content goes to a file of a made-up name in that directory, which is
-linked to the name and then removed; the made-up name is removed too when the save fails, so no part of a file is
-left under the name and a second try succeeds once the cause is gone. It makes no directory and writes over nothing:
-a file, a directory or a link of that name already there, or one that appears while the save runs, is refused. If
-the process is ended during a save, the made-up file can stay (inferred, not shown).
+linked to the name; the made-up name is removed when the save ends and when it raises, so no part of a file is left
+under the name and a second try succeeds once the cause is gone. It makes no directory and writes over nothing: a
+file, a directory or a link of that name already there, or one that appears while the save runs, is refused. The
+made-up file can stay if the process is ended during a save (inferred, not shown), or if the system refuses to remove
+it; K2's error then names it (v3).
 """
 import collections
 import contextlib
@@ -266,8 +267,10 @@ def save_direct_beam(made, directory, name=None):
     """Write ``made``'s direct beam into ``directory``, which must exist, under its name or ``name``; return the file's
     path (B9, v2). The whole file is put under the name, or nothing: the content is written to a file of a made-up
     name in the directory, created exclusively, then linked to the name (``os.link`` refuses a file, a directory or a
-    link of that name, also one that points at nothing), and the made-up name is removed whichever way the save ends.
-    Writes over nothing; makes no directory. Raises LiqrefError, an error of the system as its cause."""
+    link of that name, also one that points at nothing), and the made-up name is removed when the save ends and when it
+    raises; it can stay if the process is ended during a save, or if the system refuses to remove it, and then K2's
+    error names it (v3). Writes over nothing; makes no directory. Raises LiqrefError, an error of the system as its
+    cause."""
     used = made.beam.origin.name if name is None else name
     beams._plain_name(used)  # K5's rule, also for the beam's own name (D-6)
     directory = os.fspath(directory)
@@ -277,7 +280,7 @@ def save_direct_beam(made, directory, name=None):
     if os.path.lexists(target):
         raise LiqrefError("a file named %s is already in the directory: nothing is written over" % used)
     made_up = os.path.join(directory, ".quicknxs-saving-%s" % secrets.token_hex(8))
-    created = False
+    created, linked, failing = False, False, None
     try:
         try:
             with open(made_up, "xb") as handle:
@@ -293,8 +296,26 @@ def save_direct_beam(made, directory, name=None):
         except OSError as error:
             raise LiqrefError("the direct beam could not be put under its name %s (%s)" % (
                 used, type(error).__name__)) from error
+        linked = True
+    except LiqrefError as error:
+        failing = error
+        raise
     finally:
+        # the made-up file removed (B9 step 5, D-9, v3): one gone already is no error; where the system refuses, a
+        # failing save raises its own K2 error naming the made-up file that stays, a made save raises K2's error that
+        # says so and names it, and after any other error in flight (an interrupt) that error stands
         if created:
-            with contextlib.suppress(FileNotFoundError):
+            try:
                 os.unlink(made_up)
+            except FileNotFoundError:
+                pass
+            except OSError as error:
+                left = os.path.basename(made_up)
+                if linked:
+                    raise LiqrefError("the direct beam is saved under its name %s; the made-up file %s beside it "
+                                      "stays (it could not be removed: %s)" % (used, left, type(error).__name__)) \
+                        from error
+                if failing is not None:
+                    raise LiqrefError("%s; the made-up file %s stays (it could not be removed: %s)" % (
+                        failing, left, type(error).__name__)) from failing.__cause__
     return target
