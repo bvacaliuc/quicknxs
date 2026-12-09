@@ -225,6 +225,11 @@ One helper of the window says whether a feature is not for LIQREF: it is true wh
 result or the active dataset is LIQREF's; it then logs the feature's sentence at INFO (V7: the status bar, no
 dialog) and the caller returns at once. For a MAGREF result and dataset it is false and says nothing.
 
+**At four places the helper looks at the dataset alone (amended at the build):** `calcReflParams`,
+`plot_xtof`, and inside the loops of `automaticExtraction` and `autoRef`. Each runs for a file that was just
+opened, before a result is made for it, and `self.refl` is still the last file's there. The dataset looked at
+is the file's first channel.
+
 | Function of the window | Key in `NOT_AVAILABLE` | Why | Who takes it later |
 |---|---|---|---|
 | `cutPoints` | cut points | it reads the direct beam's raw spectrum; the library trims the curve by its own settings | no one, until it is asked for |
@@ -248,7 +253,10 @@ and the values of `rangeStart` and `rangeEnd` are what they were.
 with `fileOpen` stood in, so that a file of its list becomes the made-up LIQREF dataset). For `calcReflParams`:
 the three functions of `qcalc` it calls are stood in to raise, and none is called (the test shows first that
 with the repository's MAGREF file the first of them is called); the values of the six band widgets are what
-they were; the sentence is said. `setNorm` and
+they were; the sentence is said. **(Added at the build)** A MAGREF file made the active data while `self.refl`
+is still a LIQREF result: `calcReflParams` runs the search and says no sentence. `autoRef` started on a
+MAGREF file, in a folder whose next file is LIQREF's: the walk ends there with the sentence, and raises
+nothing. `setNorm` and
 `addRefList` also with a MAGREF active dataset and `self.refl` a LIQREF result (what loading a reduced file of
 LIQREF runs sets up: V5). Each of the first nine also with the repository's MAGREF file as the active data:
 the helper is false, and no sentence of the list is said (the functions that would then open a dialog are
@@ -590,6 +598,24 @@ LIQREF sample (V17), which the old engine exported and which now raises `NotAvai
 - The charter's, "Where LIQREF cannot be made to work without breaking MAGREF, LIQREF is made to work and the
   issue is written to a `todo-*.md`": followed for the one case. No case of MAGREF's changes.
 
+## Amended at the build (2026-12-09, after the tag; the Analyst's reading of the build's departures)
+
+The build is at `qa/liqref-window-seam`. It departs from B5's sentence on the helper in four calls, and says so
+in its commit bodies. **The departures are right, and the sentence was wrong there.**
+
+- **B5 as dispatched:** the helper "is true where `self.refl` is a LIQREF result or the active dataset is
+  LIQREF's". At `calcReflParams`, at `plot_xtof`, and inside the loops of `automaticExtraction` and `autoRef`,
+  a file has just been opened and no result is made for it yet: `self.refl` is the last file's. The input on
+  which the sentence and the build meet: a MAGREF file opened after a LIQREF result. By the sentence, the
+  window would say that the automatic regions are not available and skip the MAGREF file's search: MAGREF
+  would not be what it was (B7). The build looks at the dataset alone there, and a test of its own holds it.
+- **`autoRef`'s walk** (found by the subject's CI): started on a MAGREF file, it steps through the folder and
+  can reach a LIQREF file; it ends there with the sentence, as `automaticExtraction` does.
+- **The first channel:** where one of QuickNXS's own reduced files is loaded, the window's data has no active
+  channel for a moment; the helper reads the file's first channel.
+
+B5 and T5 say so now. Nothing else of the text changes; no clause is asked of the build that it does not have.
+
 ## Revision history
 
 - **Dispatched — 2026-12-09 (A-98), attempt 1 of 3.** The Analyst's notes of the same day (in the campaign's
@@ -603,6 +629,9 @@ LIQREF sample (V17), which the old engine exported and which now raises `NotAvai
   of its five cases is a LIQREF file of the repository's tests, which this text had not seen (its V9 was
   wrong). B7 is amended: the four cases of MAGREF must not differ; the fifth gives way to D-5, and the
   baseline moves by the leg's rule.
+- **Amended at the build — 2026-12-09 (A-106), after the tag; not an attempt.** The helper's rule at four
+  calls: the build's way is taken into B5 and T5 (the sentence as dispatched would have changed MAGREF's own
+  path after a LIQREF run).
 - **A count corrected at the build — 2026-12-09 (A-102).** `Reflectivity.DEFAULT_OPTIONS` has 25 keys, not
   26: the Analyst's miscount, flagged by the Developer at its first cycle. Three places of this text say 25
   now. No clause is added or changed: the clause is the keys of `DEFAULT_OPTIONS`.
