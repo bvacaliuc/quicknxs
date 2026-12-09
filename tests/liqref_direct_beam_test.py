@@ -3,7 +3,6 @@ facility. The fixtures are written as the library's direct-beam maker writes the
 lines, direct_beam_maker.py), on made-up arrays. Every number and every name here is made up and was checked against
 the exported reference before use.
 """
-import builtins
 import errno
 import hashlib
 import os
@@ -95,16 +94,16 @@ def test_the_object_is_what_the_library_reads(tmp_path, beam, monkeypatch):
 
     path = write_beam(tmp_path / "a" / "DB_made_up_1.txt", extra=["a line without an equals sign"])
     opened = []
-    real_open = builtins.open
+    real_open = os.open
 
     def counting(file, *args, **named):
         if not isinstance(file, int) and os.fspath(file) == path:
             opened.append(file)
         return real_open(file, *args, **named)
 
-    monkeypatch.setattr(builtins, "open", counting)
+    monkeypatch.setattr(os, "open", counting)
     read = beam.read_direct_beam(path)
-    monkeypatch.setattr(builtins, "open", real_open)
+    monkeypatch.setattr(os, "open", real_open)
     assert len(opened) == 1, opened
     wavelength, intensity, error, meta = load_db_file(os.path.dirname(path), "DB_made_up_1.txt")
     for mine, theirs in ((read.wavelength, wavelength), (read.intensity, intensity), (read.error, error)):
@@ -153,17 +152,17 @@ def test_the_two_common_cases_go_on(tmp_path, beam, monkeypatch):
     write_beam(tmp_path / "elsewhere" / "DB_made_up_1.txt", header=dict(HEADER, db_pixel="150.0"))
     digest = _sha1(path)
     listed, opened = [], []
-    real_listdir, real_scandir, real_open = os.listdir, os.scandir, builtins.open
+    real_listdir, real_scandir, real_open = os.listdir, os.scandir, os.open
     monkeypatch.setattr(os, "listdir", lambda p=".": (listed.append(os.fspath(p)), real_listdir(p))[1])
     monkeypatch.setattr(os, "scandir", lambda p=".": (listed.append(os.fspath(p)), real_scandir(p))[1])
-    monkeypatch.setattr(builtins, "open", lambda f, *a, **k: (opened.append(f), real_open(f, *a, **k))[1])
+    monkeypatch.setattr(os, "open", lambda f, *a, **k: (opened.append(f), real_open(f, *a, **k))[1])
     answers = [beam.tell(beam.Record("DB_made_up_1.txt", sha1=digest), str(directory)),
                beam.tell(beam.Record("DB_made_up_1.txt", path=path, sha1=digest), str(tmp_path / "elsewhere")),
                beam.tell(beam.Record("DB_made_up_1.txt"), str(directory)),
                beam.tell(beam.Record("DB_made_up_1.txt", path=path, db_runs=RUNS_TEXT), str(tmp_path / "elsewhere"))]
     monkeypatch.setattr(os, "listdir", real_listdir)
     monkeypatch.setattr(os, "scandir", real_scandir)
-    monkeypatch.setattr(builtins, "open", real_open)
+    monkeypatch.setattr(os, "open", real_open)
     assert [(a.case, a.goes_on) for a in answers] == [("verified", True), ("verified", True),
                                                       ("not verified", True), ("not verified", True)], answers
     assert answers[0].said == "" and "direct beam not verified" in answers[2].said
@@ -682,12 +681,14 @@ def test_v4_a_hosts_fault_is_the_machinerys(tmp_path, monkeypatch, beam):
     from gate import beam_truth, rows
     from quicknxs.liqref.adapter import LiqrefError
 
+    real_os_open = os.open
+
     def put(error_of):
         def opened(path, *args, **kwargs):
             if os.path.basename(str(path)) == "DB_made_up_1.txt":
                 seen.append(str(path))
                 raise error_of()
-            return builtins.open(path, *args, **kwargs)
+            return real_os_open(path, *args, **kwargs)
         return opened
 
     def eio():
@@ -706,12 +707,12 @@ def test_v4_a_hosts_fault_is_the_machinerys(tmp_path, monkeypatch, beam):
         seen = []
         row, beams = _made_up_row(tmp_path / case)
         copy = write_beam(beams / "DB_made_up_1.txt")
-        monkeypatch.setattr(beam, "open", put(error_of), raising=False)
+        monkeypatch.setattr(os, "open", put(error_of))
         try:
             with pytest.raises(LiqrefError) as raised:
                 beam_truth.reduce_row(row)
         finally:
-            monkeypatch.delattr(beam, "open", raising=False)
+            monkeypatch.setattr(os, "open", real_os_open)
         assert seen == [copy], (case, seen)  # the copy's read is what raised
         described = rows.describe(raised.value)
         numbers = [link["errno"] for link in described["chain"]]
@@ -898,6 +899,8 @@ if case == "eio":
 
     def opened(file, *args, **named):
         handle = real_open(file, *args, **named)
+        if "r" not in (args[0] if args else named.get("mode", "r")):
+            return handle  # the child's own writing of the file is not the read under test
         if isinstance(file, int):
             same = os.path.samestat(os.fstat(file), os.stat(path))
         else:

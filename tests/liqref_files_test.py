@@ -422,6 +422,8 @@ def test_no_descriptor_is_left_open(tmp_path, files, monkeypatch):
                 _swap_at_the_look(patch, one, lambda one=one, put=put: put(one))
                 with pytest.raises(LiqrefError):
                     _read_all(files, one)
+            while servers:  # the test's own socket is not a descriptor the module left
+                servers.pop().close()
             assert _descriptors() == before, what + " put there after the look"
     finally:
         for server in servers:

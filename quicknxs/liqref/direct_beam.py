@@ -39,6 +39,7 @@ import io
 import math
 import os
 
+from quicknxs.liqref import files
 from quicknxs.liqref.adapter import LiqrefError
 
 FACTOR = 3
@@ -46,6 +47,7 @@ FLOOR = 1.0
 TOLERANCE = 1e-9  # pixels: two numbers closer than this are the same number (B7, v2)
 RULE_STATUS = ("FACTOR, FLOOR and TOLERANCE are proposed, not confirmed by the scientists (the reference's 02, "
                "section 5; 03, S15)")
+FILE_BOUND = 64 << 20  # bytes: a direct-beam file larger than this is refused (K25, B7)
 NUMBERS = ("db_pixel", "db_pixel_err", "tthd", "tthd_err")
 CASES = ("verified", "not verified", "changed", "gone", "lacks the direct pixel or the detector angle",
          "used though changed")
@@ -113,12 +115,9 @@ class SequenceAnswer:
 
 
 def _bytes_of(path):
-    """(the file's bytes, its status), read once. Raises LiqrefError, the system's error as its cause."""
-    try:
-        with open(path, "rb") as handle:
-            return handle.read(), os.fstat(handle.fileno())
-    except (OSError, ValueError) as error:
-        raise LiqrefError("the direct-beam file could not be read (%s)" % type(error).__name__) from error
+    """(the file's bytes, its status), read once through the package's one place that opens a file (K25,
+    ``files.read_regular``), to FILE_BOUND bytes. Raises LiqrefError, the system's error as its cause."""
+    return files.read_regular(path, FILE_BOUND, "the direct-beam file")
 
 
 def _parse(path, content, status):
