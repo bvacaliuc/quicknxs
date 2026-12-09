@@ -45,6 +45,8 @@ jobs:
       - name: Set up pixi environment
         uses: prefix-dev/setup-pixi@a0af7a228712d6121d37aba47adf55c1332c9c2e  # v0.9.4
         with:
+          # Held at the pixi that writes pixi.lock in format 6 (the maintainer's choice for the lock).
+          pixi-version: v0.60.0
           cache: true
 
       - name: Run ruff
@@ -69,6 +71,8 @@ jobs:
       - name: Set up pixi environment
         uses: prefix-dev/setup-pixi@a0af7a228712d6121d37aba47adf55c1332c9c2e  # v0.9.4
         with:
+          # Held at the pixi that writes pixi.lock in format 6 (the maintainer's choice for the lock).
+          pixi-version: v0.60.0
           cache: true
 
       - name: Run pytest with coverage

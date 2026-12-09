@@ -3179,5 +3179,11 @@ Library Versions:
   PyQt5 %s
   H5py %s
   HDF5 %s
+
+Copyright 2012-2015 Artur Glavic. Modified in this fork since 2026-02-08 (see README.md).
+This program comes with ABSOLUTELY NO WARRANTY.
+This is free software: you may redistribute it and/or modify it under the terms of
+the GNU General Public License, version 3. The license text is in the file LICENSE
+that comes with this program, and at https://www.gnu.org/licenses/gpl-3.0.html
 '''%(str_version, sys.version, npversion, mplversion,
      qtpy.QT_VERSION, pyqtversion, h5pyversion, hdf5version))
