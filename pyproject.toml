@@ -1,6 +1,8 @@
 [project]
 name = "quicknxs-v1"
 description = "QuickNXS v1 - Magnetism Reflectometer data reduction"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
 dynamic = ["version"]
 requires-python = ">=3.10,<3.13"
 
@@ -23,7 +25,7 @@ file = "quicknxs/_version.py"
 
 [build-system]
 build-backend = "setuptools.build_meta"
-requires = ["setuptools>=68.0", "versioningit"]
+requires = ["setuptools>=77.0.3", "versioningit"]
 
 [tool.setuptools.packages.find]
 where = ["."]
