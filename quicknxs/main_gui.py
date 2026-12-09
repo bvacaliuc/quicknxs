@@ -1111,7 +1111,12 @@ class MainGUI(QtWidgets.QMainWindow):
     data=self.active_data[self.active_channel]
     if results.is_liqref(data):
       # the model's curve for the run; nothing of the old engine's numbers (no angle, no counts in the region)
-      self.refl=results.reflectivity(data)
+      if results.model().pending:
+        # the sequence will be reduced now: a heavy action, acknowledged at once (K10, B2); a kept result is not
+        with self.busy(u'Reducing LIQREF sequence...'):
+          self.refl=results.reflectivity(data)
+      else:
+        self.refl=results.reflectivity(data)
       self.ui.datasetAi.setText(u'-')
       self.ui.datasetROI.setText(u'-')
       return True
