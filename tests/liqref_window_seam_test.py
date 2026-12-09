@@ -3,8 +3,11 @@
 the test without a file, and what reduces is stood in. The window is made as tests/main_gui_test.py makes it. Every
 number and every name here is made up and was checked against the exported reference before use.
 """
+import contextlib
+import logging
 import os
 import re
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -92,3 +95,284 @@ def test_the_seam(seam):
         with open(os.path.join(REPO, path), encoding="utf-8") as handle:
             text = handle.read()
         assert not re.search(r"(?<![.\w])Reflectivity\(", text), path
+
+
+# ------------------------------------------------------------------------------------------------ the window
+CHANNEL = "x"
+DASH = "-"
+STATE = os.path.join(os.path.expanduser("~/.quicknxs"), "run_state.dat")
+
+
+class Container(object):
+    """A made-up container of one made-up dataset, indexed as the window indexes NXSData."""
+
+    def __init__(self, dataset):
+        self.dataset, self.number = dataset, dataset.number
+        self.lambda_center, self.origin = dataset.lambda_center, dataset.origin
+
+    def __getitem__(self, key):
+        if isinstance(key, (int, slice)):
+            return [self.dataset][key]
+        if key == CHANNEL:
+            return self.dataset
+        raise KeyError(key)
+
+    def __len__(self):
+        return 1
+
+    def keys(self):
+        return [CHANNEL]
+
+
+def _activate(gui, dataset):
+    gui.channels = [CHANNEL]
+    gui.active_channel = CHANNEL
+    gui.active_data = Container(dataset)
+
+
+def _imaged_lr(run=RUNS[1]):
+    """A made-up LRDataset with a made-up X-ToF image, for the functions that draw it."""
+    dataset = _made_up_lr(run)
+    dataset.xtofdata = np.arange(1.0, 81.0).reshape(8, 10)
+    dataset.xydata = np.arange(1.0, 49.0).reshape(6, 8)
+    dataset.tof_edges = np.linspace(10000.0, 20000.0, 11)
+    return dataset
+
+
+class Said(logging.Handler):
+    def __init__(self):
+        logging.Handler.__init__(self, level=logging.INFO)
+        self.messages = []
+
+    def emit(self, record):
+        self.messages.append(record.getMessage())
+
+
+@pytest.fixture
+def window(monkeypatch):
+    """The window without a display, as tests/main_gui_test.py makes it; every dialog and file dialog stood in by a
+    recorder; what the root logger is told, recorded."""
+    from qtpy.QtWidgets import QApplication, QFileDialog, QMessageBox
+
+    from quicknxs import results
+    from quicknxs.main_gui import MainGUI
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(results, "_held", {})
+    if os.path.exists(STATE):
+        os.remove(STATE)
+    with patch.object(QMessageBox, "warning", return_value=QMessageBox.No):
+        gui = MainGUI([])
+    gui.trigger.stay_alive = False
+    gui.trigger.wait()
+    gui.trigger = lambda action, *args: gui.processDelayedTrigger(action, args)
+    asked = []
+    for name, answer in (("warning", QMessageBox.Ok), ("critical", QMessageBox.Ok), ("question", QMessageBox.No),
+                         ("information", QMessageBox.Ok), ("exec_", 0)):
+        monkeypatch.setattr(QMessageBox, name, lambda *a, _n=name, _r=answer, **k: asked.append(_n) or _r)
+    for name in ("getSaveFileName", "getOpenFileName", "getOpenFileNames", "getExistingDirectory"):
+        monkeypatch.setattr(QFileDialog, name, lambda *a, _n=name, **k: asked.append(_n) or ("", ""))
+    said = Said()
+    logging.getLogger().addHandler(said)
+    try:
+        yield gui, asked, said.messages
+    finally:
+        logging.getLogger().removeHandler(said)
+        gui.close()
+        app.processEvents()
+        if os.path.exists(STATE):
+            os.remove(STATE)
+
+
+@pytest.mark.timeout(300)
+def test_a_liqref_run_in_the_window(window, monkeypatch):
+    """T4 (B4): the model's curve through the seam, the two labels a dash; reduced once for three calc_refl and two
+    plot_refl, and for a second run of the sequence; the drawn line holds each point with rangeStart set; no sequence:
+    no points, "No points to show", the sentence in the status bar; no dialog in any."""
+    from quicknxs import results
+    from quicknxs.liqref.model import LiqrefReflectivity
+
+    gui, asked, _said = window
+    reducer = Reducer()
+    monkeypatch.setattr("quicknxs.liqref.adapter.reduce_recipe", reducer)
+    assert results.model() is gui.liqref
+    gui.liqref.set_recipe(_recipe())
+    _activate(gui, _made_up_lr(RUNS[1]))
+    assert gui.calc_refl() is True
+    expected = _result(RUNS).angles
+    assert isinstance(gui.refl, LiqrefReflectivity)
+    for name in ("Q", "R", "dR", "dQ"):
+        assert np.array_equal(getattr(gui.refl, name), getattr(expected[1], name)), name
+    assert gui.ui.datasetAi.text() == DASH and gui.ui.datasetROI.text() == DASH
+    gui.calc_refl(), gui.calc_refl(), gui.plot_refl(), gui.plot_refl()
+    assert gui.liqref.reductions == 1 and reducer.calls == 1
+    _activate(gui, _made_up_lr(RUNS[2]))
+    gui.calc_refl()
+    assert np.array_equal(gui.refl.Q, expected[2].Q) and gui.liqref.reductions == 1
+    gui.ui.rangeStart.setValue(2)
+    gui.ui.rangeEnd.setValue(1)
+    gui.plot_refl()
+    drawn = [box for box in gui.ui.refl.canvas.ax.containers if box.get_label() == "Active"]
+    assert len(drawn) == 1 and np.array_equal(drawn[0].lines[0].get_xdata(), expected[2].Q)
+    assert np.array_equal(drawn[0].lines[0].get_ydata(), expected[2].R)
+    gui.liqref.set_recipe(None)
+    gui.plot_refl()
+    assert len(gui.refl.Q) == 0 and gui.refl.said
+    assert any("No points to show" in text.get_text() for text in gui.ui.refl.canvas.ax.texts)
+    assert gui.ui.statusbar.currentMessage() == gui.refl.said
+    assert asked == []
+
+
+def _rows(gui, lr):
+    """B5's table: (function, key, call)."""
+    return [
+        ("cutPoints", "cut points", gui.cutPoints),
+        ("setNorm", "direct beam from a run", lambda: gui.setNorm(do_plot=False, do_remove=False)),
+        ("normalizeTotalReflection", "total reflection", gui.normalizeTotalReflection),
+        ("addRefList", "reduction table", lambda: gui.addRefList(do_plot=False)),
+        ("autoRef", "automatic sequence", gui.autoRef),
+        ("automaticExtraction", "automatic extraction",
+         lambda: gui.automaticExtraction(["/made/up/REF_L_%d.nxs" % RUNS[1]])),
+        ("exportRawData", "raw export", gui.exportRawData),
+        ("open_advanced_background", "advanced background", gui.open_advanced_background),
+        ("open_rawdata_dialog", "raw comparison", gui.open_rawdata_dialog),
+        ("plot_gisans", "GISANS", gui.plot_gisans),
+        ("plot_xtof", "normalized image", gui.plot_xtof),
+        ("calcReflParams", "automatic regions", gui.calcReflParams),
+    ]
+
+
+BAND = ("refXPos", "refXWidth", "refYPos", "refYWidth", "bgCenter", "bgWidth")
+
+
+def _search_stood_in(called, raises):
+    """The three functions of qcalc that calcReflParams calls, stood in: each call recorded; raising, or passed on."""
+    import quicknxs.main_gui as mg
+
+    stack = contextlib.ExitStack()
+    for name in ("get_xpos", "get_xregion", "get_yregion"):
+        real = getattr(mg, name)
+
+        def stood_in(*args, _name=name, _real=real, **kwargs):
+            called.append(_name)
+            if raises:
+                raise AssertionError("the old engine's search was called: %s" % _name)
+            return _real(*args, **kwargs)
+
+        stack.enter_context(patch.object(mg, name, stood_in))
+    return stack
+
+
+def _each_row_with_liqref(gui, lr, called, asked):
+    from quicknxs.liqref.model import NOT_AVAILABLE
+
+    for function, key, call in _rows(gui, lr):
+        _activate(gui, lr)
+        gui.calc_refl()
+        gui.ui.normalizeXTof.setChecked(True)
+        gui.ui.rangeStart.setValue(3)
+        gui.ui.rangeEnd.setValue(4)
+        band = [getattr(gui.ui, name).value() for name in BAND]
+        del called[:]
+        gui.ui.statusbar.clearMessage()
+        call()
+        assert gui.ui.statusbar.currentMessage() == NOT_AVAILABLE[key], function
+        assert asked == [] and gui.reduction_list == [] and gui.ref_norm == {}, (function, asked)
+        if function != "automaticExtraction":
+            assert (gui.ui.rangeStart.value(), gui.ui.rangeEnd.value()) == (3, 4), function
+        if function == "calcReflParams":
+            assert called == [] and [getattr(gui.ui, name).value() for name in BAND] == band and gui.y_bg == 0
+
+
+@pytest.mark.timeout(600)
+def test_what_is_not_available_says_so(window, monkeypatch):
+    """T5 (B5): each row of the table with a LIQREF active dataset and its result: the sentence in the status bar, no
+    dialog, the lists and the range what they were (automaticExtraction: its row); calcReflParams calls none of the
+    search (shown called first with the MAGREF file), the six band widgets what they were; setNorm and addRefList with
+    a MAGREF dataset and a LIQREF result; the first nine with the MAGREF file: no sentence of the list."""
+    from quicknxs.liqref.model import NOT_AVAILABLE
+
+    gui, asked, said = window
+    monkeypatch.setattr("quicknxs.liqref.adapter.reduce_recipe", Reducer())
+    gui.liqref.set_recipe(_recipe())
+    gui.ui.actionAutomaticXPeak.setChecked(True)
+    gui.ui.actionAutoYLimits.setChecked(True)
+    called = []
+    with _search_stood_in(called, raises=False):
+        gui.fileOpen(MAGREF_FILE, do_plot=False)
+    assert "get_xpos" in called  # with the MAGREF file the first of the three is called
+    magref, magref_channel, magref_channels = gui.active_data, gui.active_channel, list(gui.channels)
+    lr = _imaged_lr()
+    with patch.object(gui, "fileOpen", lambda filename, do_plot=True: _activate(gui, lr)), \
+            _search_stood_in(called, raises=True):
+        _each_row_with_liqref(gui, lr, called, asked)
+    gui.active_data, gui.active_channel, gui.channels = magref, magref_channel, magref_channels
+    for function, key, call in _rows(gui, lr)[1:4:2]:  # setNorm and addRefList: a MAGREF dataset, a LIQREF result
+        gui.refl = gui.liqref.curve(RUNS[0])
+        gui.ui.statusbar.clearMessage()
+        call()
+        assert gui.ui.statusbar.currentMessage() == NOT_AVAILABLE[key], function
+        assert gui.reduction_list == [] and gui.ref_norm == {}, function
+    for function, _key, call in _rows(gui, lr)[:9]:  # the first nine with the MAGREF file: no sentence of the list
+        if function == "automaticExtraction":
+            call = lambda: gui.automaticExtraction([MAGREF_FILE])  # noqa: E731
+        gui.fileOpen(MAGREF_FILE, do_plot=False)
+        gui.calc_refl()
+        del said[:]
+        call()
+        assert not set(said) & set(NOT_AVAILABLE.values()), function
+
+
+@pytest.mark.timeout(300)
+def test_a_magref_file_after_a_liqref_result(window):
+    """Not in the plan's T5; the Developer's, for the three calls that take the dataset alone: the window's fileLoaded
+    signal runs calcReflParams and plot_xtof (through plotActiveTab) before plot_refl makes the new file's result, and
+    automaticExtraction looks at a file before calc_refl, so `refl` is still the last file's there. With the MAGREF
+    file active and a LIQREF result left in `refl`, none of the three says a sentence, and the search runs."""
+    from quicknxs.liqref.model import NOT_AVAILABLE
+
+    gui, _asked, said = window
+    gui.ui.actionAutomaticXPeak.setChecked(True)
+    gui.ui.normalizeXTof.setChecked(True)
+    gui.fileOpen(MAGREF_FILE, do_plot=False)
+    called = []
+    with _search_stood_in(called, raises=False):
+        for call in (gui.calcReflParams, gui.plot_xtof, lambda: gui.automaticExtraction([MAGREF_FILE])):
+            gui.refl = gui.liqref.curve(RUNS[0])
+            del said[:]
+            call()
+            assert not set(said) & set(NOT_AVAILABLE.values()), said
+    assert "get_xpos" in called
+
+
+@pytest.mark.timeout(300)
+def test_no_liqref_result_enters_the_lists(window, monkeypatch):
+    """T6 (B6): setNorm(do_plot=False, do_remove=False) and addRefList(do_plot=False) for three LIQREF results in turn,
+    as loadExtraction calls them: both lists empty, the sentence said each time."""
+    from quicknxs.liqref.model import NOT_AVAILABLE
+
+    gui, asked, said = window
+    monkeypatch.setattr("quicknxs.liqref.adapter.reduce_recipe", Reducer())
+    gui.liqref.set_recipe(_recipe())
+    del said[:]
+    for run in RUNS:
+        gui.refl = gui.liqref.curve(run)
+        gui.setNorm(do_plot=False, do_remove=False)
+        gui.addRefList(do_plot=False)
+    assert gui.reduction_list == [] and gui.ref_norm == {} and asked == []
+    assert said.count(NOT_AVAILABLE["direct beam from a run"]) == 3
+    assert said.count(NOT_AVAILABLE["reduction table"]) == 3
+
+
+@pytest.mark.timeout(300)
+def test_magref_is_what_it_was(window):
+    """T7 (B7): the MAGREF file opened with its plot: the class's own result, equal to the class called with the same
+    dataset and the result's own options."""
+    from quicknxs.qreduce import Reflectivity
+
+    gui, asked, _said = window
+    gui.fileOpen(MAGREF_FILE, do_plot=True)
+    assert type(gui.refl) is Reflectivity
+    direct = Reflectivity(gui.active_data[gui.active_channel], **gui.refl.options)
+    for name in ("Q", "R", "dR"):
+        assert np.array_equal(getattr(gui.refl, name), getattr(direct, name), equal_nan=True), name
