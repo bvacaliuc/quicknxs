@@ -20,6 +20,8 @@ except ImportError:
 
 #from logging import info, debug
 from . import results
+from .liqref import bands as liqref_bands
+from .liqref.adapter import LiqrefError
 from .liqref.model import NOT_AVAILABLE, LiqrefReflectivity, Model as LiqrefModel
 from .activity_status import ActivityIndicator
 from .advanced_background import BackgroundDialog
@@ -201,6 +203,18 @@ class MainGUI(QtWidgets.QMainWindow):
     self.liqref=LiqrefModel()
     results.use(self.liqref)
     self._liqref_sentence=None # the last LIQREF sentence said inside a busy scope (_say_liqref)
+    # K9: the form's own texts (B2), and what the window keeps for a LIQREF sequence's bands (B6 to B8): the run shown
+    # in sequence mode (None: window mode), the window's own values kept on entering it, the bands shown (the model's,
+    # or during a drag what the mouse holds), what a drag holds, and the two lines more that sequence mode draws
+    ui=self.ui
+    self._form_own=((ui.label_4.text(), ui.label_4.toolTip()), (ui.label_3.text(), ui.label_3.toolTip()),
+                    ui.bgActive.text())
+    self._form_tips=(ui.bgCenter.toolTip(), ui.bgWidth.toolTip())
+    self._band_run=None
+    self._own_band_values=None
+    self._shown_bands=None
+    self._band_drag=None
+    self._band_extra={}
     self.setWindowTitle(u'QuickNXS   %s'%str_version)
     self._updateInstrumentLabels()
 
@@ -824,8 +838,9 @@ class MainGUI(QtWidgets.QMainWindow):
     else:
       self.ui.xy_overview.imshow(xy, log=self.ui.logarithmic_colorscale.isChecked(),
                                aspect='auto', cmap=self.color, origin='lower')
-      self.ui.xy_overview.set_xlabel(u'x [pix]')
-      self.ui.xy_overview.set_ylabel(u'y [pix]')
+      first, second=self._pixel_labels(data)
+      self.ui.xy_overview.set_xlabel(first)
+      self.ui.xy_overview.set_ylabel(second)
       self.ui.xy_overview.cplot.set_clim([xy_imin, xy_imax])
 
       if self.overview_lines is None or len(self.overview_lines)==2:
@@ -853,7 +868,7 @@ class MainGUI(QtWidgets.QMainWindow):
                                    aspect='auto', cmap=self.color,
                                    extent=[data.tof[0]*1e-3, data.tof[-1]*1e-3, 0, data.x.shape[0]-1])
       self.ui.xtof_overview.set_xlabel(u'ToF [ms]')
-    self.ui.xtof_overview.set_ylabel(u'x [pix]')
+    self.ui.xtof_overview.set_ylabel(self._pixel_labels(data)[0])
     if len(self.overview_lines) in [0, 4]:
       x3=self.ui.xtof_overview.canvas.ax.axhline(x_peak-x_width/2., color='#aa0000')
       x4=self.ui.xtof_overview.canvas.ax.axhline(x_peak+x_width/2., color='#aa0000')
@@ -866,6 +881,7 @@ class MainGUI(QtWidgets.QMainWindow):
       self.overview_lines[-2].set_ydata([bg_pos-bg_width/2., bg_pos-bg_width/2.])
       self.overview_lines[-1].set_ydata([bg_pos+bg_width/2., bg_pos+bg_width/2.])
     self.ui.xtof_overview.cplot.set_clim([tof_imin, tof_imax])
+    self._draw_band_lines()
 
     if self.ui.show_colorbars.isChecked() and self.ui.xy_overview.cbar is None:
       self.ui.xy_overview.cbar=self.ui.xy_overview.canvas.fig.colorbar(self.ui.xy_overview.cplot)
@@ -923,8 +939,9 @@ class MainGUI(QtWidgets.QMainWindow):
       else:
         plots[i].imshow(datai, log=self.ui.logarithmic_colorscale.isChecked(), imin=imin, imax=imax,
                              aspect='auto', cmap=self.color, origin='lower')
-        plots[i].set_xlabel(u'x [pix]')
-        plots[i].set_ylabel(u'y [pix]')
+        first, second=self._pixel_labels(self.active_data[i])
+        plots[i].set_xlabel(first)
+        plots[i].set_ylabel(second)
       plots[i].set_title(self.channels[i])
       if plots[i].cplot is not None:
         plots[i].cplot.set_clim([imin, imax])
@@ -987,7 +1004,7 @@ class MainGUI(QtWidgets.QMainWindow):
                              aspect='auto', cmap=self.color, extent=[tof[0]*1e-3, tof[-1]*1e-3, 0, datai.shape[0]-1])
         plots[i].set_xlabel(u'ToF [ms]')
       plots[i].set_title(self.channels[i])
-      plots[i].set_ylabel(u'x [pix]')
+      plots[i].set_ylabel(self._pixel_labels(self.active_data[i])[0])
       if plots[i].cplot is not None:
         plots[i].cplot.set_clim([imin, imax])
       if plots[i].cplot is not None and self.ui.show_colorbars.isChecked() and plots[i].cbar is None:
@@ -1035,7 +1052,6 @@ class MainGUI(QtWidgets.QMainWindow):
       self.ui.x_project.clear_fig()
       self.ui.y_project.clear_fig()
       self._x_projection=self.ui.x_project.plot(xproj, color='blue')[0]
-      self.ui.x_project.set_xlabel(u'x [pix]')
       self.ui.x_project.set_ylabel(u'I$_{max}$')
       xpos=self.ui.x_project.canvas.ax.axvline(x_peak, color='black')
       xleft=self.ui.x_project.canvas.ax.axvline(x_peak-x_width/2., color='red')
@@ -1044,7 +1060,6 @@ class MainGUI(QtWidgets.QMainWindow):
       xright_bg=self.ui.x_project.canvas.ax.axvline(bg_pos+bg_width/2., color='black')
 
       self._y_projection=self.ui.y_project.plot(yproj, color='blue')[0]
-      self.ui.y_project.set_xlabel(u'y [pix]')
       self.ui.y_project.set_ylabel(u'I$_{max}$')
       yreg_left=self.ui.y_project.canvas.ax.axvline(y_pos-y_width/2., color='green')
       yreg_right=self.ui.y_project.canvas.ax.axvline(y_pos+y_width/2., color='green')
@@ -1062,6 +1077,11 @@ class MainGUI(QtWidgets.QMainWindow):
       lines[5].set_xdata([y_pos-y_width/2., y_pos-y_width/2.])
       lines[6].set_xdata([y_pos+y_width/2., y_pos+y_width/2.])
       lines[7].set_ydata([self.y_bg, self.y_bg])
+    # the axes' names at each drawing, not only where the figures are made (K9, B2)
+    first, second=self._pixel_labels(data)
+    self.ui.x_project.set_xlabel(first)
+    self.ui.y_project.set_xlabel(second)
+    self._draw_band_lines()
     if preserve_lim:
       self.ui.x_project.canvas.ax.axis(xview)
       self.ui.y_project.canvas.ax.axis(yview)
@@ -1103,6 +1123,301 @@ class MainGUI(QtWidgets.QMainWindow):
     info(sentence)
     if self._busy_depth>0:
       self._liqref_sentence=sentence
+
+  def _pixel_labels(self, dataset):
+    '''
+    The labels of the two axes in pixels, the first's and the second's: for a LIQREF dataset, turned in the reader, the
+    detector's y and x (K9, B2).
+    '''
+    if results.is_liqref(dataset):
+      return u'detector y [pix]', u'detector x [pix]'
+    return u'x [pix]', u'y [pix]'
+
+  def _form_texts(self, liqref):
+    '''
+    The texts of the form's two band rows (text and tooltip) and of the background's checkbox, each time a file becomes
+    active (K9, B2): the detector's names for a LIQREF dataset, the form's own otherwise.
+    '''
+    if liqref:
+      texts=((u'Det Y', u'Detector Y pixel window: the axis LIQREF resolves along'),
+             (u'Det X', u"Detector X pixel window: LIQREF's low-resolution range"), u'BG Det Y')
+    else:
+      texts=self._form_own
+    (x_text, x_tip), (y_text, y_tip), bg_text=texts
+    self.ui.label_4.setText(x_text)
+    self.ui.label_4.setToolTip(x_tip)
+    self.ui.label_3.setText(y_text)
+    self.ui.label_3.setToolTip(y_tip)
+    self.ui.bgActive.setText(bg_text)
+
+  def _band_mode(self):
+    '''
+    Sequence mode or window mode, decided for the dataset looked at (K9, B6). ``calcReflParams`` asks it first, for
+    every dataset; it is the one place that puts the model's bands into the fields, and a work item that changes the
+    model's recipe asks it again. True in sequence mode (the dataset looked at is a LIQREF dataset, and its run a run
+    of the window's model's sequence): the run's bands are shown and said, and nothing is written to the model.
+    Otherwise the mode is left, where it was the sequence's.
+    '''
+    data=self.active_data[0] if self.active_data is not None and len(self.active_data)>0 else None
+    liqref=results.is_liqref(data)
+    self._form_texts(liqref)
+    run=data.number if liqref else None
+    shown=self.liqref.bands(run) if liqref else None
+    if shown is None:
+      self._leave_band_mode()
+      return False
+    if self._band_run is None:
+      self._own_band_values=self._band_values()
+    self._band_run=run
+    self._band_drag=None
+    self._show_bands(shown)
+    self._say_bands(run)
+    return True
+
+  def _band_values(self):
+    ui=self.ui
+    return tuple(field.value() for field in (ui.refXPos, ui.refXWidth, ui.refYPos, ui.refYWidth, ui.bgCenter,
+                                            ui.bgWidth))+(ui.bgActive.isChecked(),)
+
+  def _show_bands(self, shown):
+    '''
+    A run's bands in sequence mode (K9, B6): the fields hold the peak's and the low-resolution range's centre and width,
+    the checkbox the subtraction, each under ``auto_change_active``; the four fields take a typed value when it is
+    entered; a member that is not taken has its fields disabled, holding what they held; the background's two fields
+    are disabled, their tooltip giving its bounds; and the lines (B10).
+    '''
+    ui=self.ui
+    peak, low=shown.peak, shown.low_resolution
+    four=liqref_bands.bounds(shown.background, peak)
+    old=self.auto_change_active
+    self.auto_change_active=True
+    try:
+      for field in (ui.refXPos, ui.refXWidth, ui.refYPos, ui.refYWidth):
+        field.setKeyboardTracking(False)
+      if peak is not None:
+        center, width=liqref_bands.fields(*peak)
+        ui.refXPos.setValue(center)
+        ui.refXWidth.setValue(width)
+      if low is not None:
+        center, width=liqref_bands.fields(*low)
+        ui.refYPos.setValue(center)
+        ui.refYWidth.setValue(width)
+      if shown.subtract is not None:
+        ui.bgActive.setChecked(shown.subtract)
+      for field in (ui.refXPos, ui.refXWidth):
+        field.setEnabled(peak is not None)
+      for field in (ui.refYPos, ui.refYWidth):
+        field.setEnabled(low is not None)
+      ui.bgActive.setEnabled(shown.subtract is not None)
+      if four is not None:
+        tip=u"LIQREF's background is two bands: %d to %d and %d to %d. Drag a bound on the projection."%four
+      else:
+        tip=u"LIQREF's background is not shown for this run."
+      for field in (ui.bgCenter, ui.bgWidth):
+        field.setEnabled(False)
+        field.setToolTip(tip)
+    finally:
+      self.auto_change_active=old
+    self._shown_bands=shown
+    self._draw_band_lines(draw=True)
+
+  def _leave_band_mode(self):
+    '''
+    Window mode (K9, B6), acting only where the mode was the sequence's: the four fields track the keyboard again, the
+    six fields and the checkbox are enabled, the two tooltips are the form's own and the window's own values are put
+    back; the lines that only sequence mode draws are not visible.
+    '''
+    if self._band_run is None:
+      # the window's own mode already: nothing to leave, nothing changed and nothing drawn (K9 v2, B6)
+      return
+    ui=self.ui
+    for field in (ui.refXPos, ui.refXWidth, ui.refYPos, ui.refYWidth):
+      field.setKeyboardTracking(True)
+    for field in (ui.refXPos, ui.refXWidth, ui.refYPos, ui.refYWidth, ui.bgCenter, ui.bgWidth, ui.bgActive):
+      field.setEnabled(True)
+    ui.bgCenter.setToolTip(self._form_tips[0])
+    ui.bgWidth.setToolTip(self._form_tips[1])
+    old=self.auto_change_active
+    self.auto_change_active=True
+    try:
+      for field, value in zip((ui.refXPos, ui.refXWidth, ui.refYPos, ui.refYWidth, ui.bgCenter, ui.bgWidth),
+                              self._own_band_values):
+        field.setValue(value)
+      ui.bgActive.setChecked(self._own_band_values[6])
+    finally:
+      self.auto_change_active=old
+    self._band_run, self._shown_bands, self._band_drag=None, None, None
+    self._draw_band_lines(draw=True)
+
+  def _say_bands(self, run):
+    '''The sentence of a run's bands, at INFO (K9, B9).'''
+    self._say_liqref(liqref_bands.said(run, self.liqref.position(run), len(self.liqref.recipe.runs),
+                                       self.liqref.bands(run)))
+
+  def _band_field_changed(self):
+    '''
+    A field changed in sequence mode (K9, B7): the peak's and the low-resolution range's ends taken from the fields in
+    whole pixels, the subtraction from the checkbox (a member not taken is not read); the fields written again with
+    what is taken; the lines moved; then, unless a band is being dragged (B8), the model changed with the members that
+    differ and the drawing asked for.
+    '''
+    ui=self.ui
+    shown=self._shown_bands
+    if shown.peak is not None:
+      shown=shown._replace(peak=liqref_bands.ends(ui.refXPos.value(), ui.refXWidth.value(),
+                                                  liqref_bands.RESOLVED-1))
+    if shown.low_resolution is not None:
+      shown=shown._replace(low_resolution=liqref_bands.ends(ui.refYPos.value(), ui.refYWidth.value(),
+                                                            liqref_bands.ACROSS-1))
+    if shown.subtract is not None:
+      shown=shown._replace(subtract=ui.bgActive.isChecked())
+    old=self.auto_change_active
+    self.auto_change_active=True
+    try:
+      if shown.peak is not None:
+        center, width=liqref_bands.fields(*shown.peak)
+        ui.refXPos.setValue(center)
+        ui.refXWidth.setValue(width)
+      if shown.low_resolution is not None:
+        center, width=liqref_bands.fields(*shown.low_resolution)
+        ui.refYPos.setValue(center)
+        ui.refYWidth.setValue(width)
+    finally:
+      self.auto_change_active=old
+    self._shown_bands=shown
+    self._draw_band_lines(draw=True)
+    if self._band_drag is None and self._commit_bands() is not None:
+      self.trigger('initiateReflectivityPlot', False)
+
+  def _commit_bands(self):
+    '''
+    One ``Model.set_bands`` with the shown members that differ from the model's, and the sentence of B9 where it wrote
+    (K9, B7, B8). Returns whether it wrote; None where the model refused: its error is said at INFO, no dialog, and the
+    mode is decided again.
+    '''
+    run, shown=self._band_run, self._shown_bands
+    now=self.liqref.bands(run)
+    changes={}
+    for name in ('peak', 'background', 'subtract', 'low_resolution'):
+      value=getattr(shown, name)
+      if value is not None and (now is None or value!=getattr(now, name)):
+        changes[name]=value
+    if not changes:
+      return False
+    try:
+      self.liqref.set_bands(run, **changes)
+    except LiqrefError as error:
+      self._say_liqref(u'LIQREF: the bands are not changed: %s'%error)
+      self._band_mode()
+      return None
+    self._say_bands(run)
+    return True
+
+  def _band_pick(self, event, place):
+    '''
+    A press, or a motion with a button held, on x_project or xtof_overview in sequence mode (K9, B8): a press takes, by
+    the left button, the nearest of the peak's centre and the background's bounds that are not 0 (at equal distance the
+    centre, then the bounds in the entry's order), by the right one the peak's width; what is taken is held until the
+    release. The centre and the width move through the fields (B7 takes them); a held bound follows the mouse in whole
+    pixels, never 0. A member that is not taken is not moved.
+    '''
+    shown=self._shown_bands
+    if self._band_drag is None:
+      held=None
+      if event.button==1:
+        candidates=[]
+        if shown.peak is not None:
+          candidates.append(('centre', (shown.peak[0]+shown.peak[1])/2.))
+        if shown.background is not None:
+          candidates+=[(('bound', index), value) for index, value in enumerate(shown.background) if value!=0]
+        if candidates:
+          held=min(candidates, key=lambda candidate: abs(place-candidate[1]))[0]
+      elif event.button==3 and shown.peak is not None:
+        held='width'
+      if held is None:
+        return
+      self._band_drag=held
+    held=self._band_drag
+    if held=='centre':
+      self.ui.refXPos.setValue(place)
+    elif held=='width':
+      self.ui.refXWidth.setValue(abs(self.ui.refXPos.value()-place)*2.)
+    elif isinstance(held, tuple):
+      background=list(shown.background)
+      background[held[1]]=liqref_bands.bound(place, liqref_bands.RESOLVED-1)
+      self._shown_bands=shown._replace(background=tuple(background))
+      self._draw_band_lines(draw=True)
+
+  def _band_extra_lines(self, make):
+    '''
+    The two lines more that sequence mode draws for the background's bounds on x_project and on xtof_overview, of the
+    colour of the base's background lines there (K9, B10); made, where ``make``, on the plots as they now are.
+    '''
+    for name, plot, vertical, base in (('x_project', self.ui.x_project, True, self.proj_lines),
+                                       ('xtof_overview', self.ui.xtof_overview, False, self.overview_lines)):
+      ax=plot.canvas.ax
+      lines=[line for line in self._band_extra.get(name, []) if line.axes is ax and line in ax.get_lines()]
+      if len(lines)!=2:
+        lines=[]
+        if make and base:
+          draw=ax.axvline if vertical else ax.axhline
+          lines=[draw(0., color='black', visible=False) for _ in range(2)]
+      self._band_extra[name]=lines
+    return self._band_extra
+
+  @staticmethod
+  def _place(line, value, vertical):
+    '''A band line at ``value`` (vertical: on x), or not visible where ``value`` is None (K9, B10).'''
+    if value is None:
+      line.set_visible(False)
+      return
+    if vertical:
+      line.set_xdata([value, value])
+    else:
+      line.set_ydata([value, value])
+    line.set_visible(True)
+
+  def _draw_band_lines(self, draw=False):
+    '''
+    The band lines (K9, B10). In sequence mode every band line stands at a number of the shown bands and none at a value
+    of bgCenter or bgWidth, and a member that is not taken has no visible line: on x_project the peak's centre and ends
+    and the background's four bounds (its two lines and two more), on y_project the low-resolution range's ends, on
+    xy_overview the peak's ends and the range's, on xtof_overview the peak's ends and the four bounds. In window mode
+    the base's lines stand as the base puts them, visible, and the two lines more are not visible.
+    '''
+    shown=self._shown_bands if self._band_run is not None else None
+    extra=self._band_extra_lines(make=shown is not None)
+    projections=list(self.proj_lines) if self.proj_lines is not None else []
+    overview=list(self.overview_lines) if self.overview_lines else []
+    if shown is None:
+      for line in projections+overview:
+        line.set_visible(True)
+      for line in extra['x_project']+extra['xtof_overview']:
+        line.set_visible(False)
+    else:
+      peak, low=shown.peak, shown.low_resolution
+      four=liqref_bands.bounds(shown.background, peak) or (None, None, None, None)
+      lo, hi=peak if peak is not None else (None, None)
+      centre=None if peak is None else (lo+hi)/2.
+      x0, x1=low if low is not None else (None, None)
+      if projections:
+        for line, value in zip(projections[:5]+extra['x_project'], (lo, centre, hi)+tuple(four)):
+          self._place(line, value, True)
+        self._place(projections[5], x0, True)
+        self._place(projections[6], x1, True)
+      if len(overview)==8:
+        for line, value, vertical in zip(overview[:4], (lo, hi, x0, x1), (True, True, False, False)):
+          self._place(line, value, vertical)
+      if len(overview)>=4:
+        for line, value in zip(overview[-4:]+extra['xtof_overview'], (lo, hi)+tuple(four)):
+          self._place(line, value, False)
+    if draw:
+      if projections:
+        self.ui.x_project.draw()
+        self.ui.y_project.draw()
+      if overview:
+        self.ui.xy_overview.draw()
+        self.ui.xtof_overview.draw()
 
   @log_call
   def calc_refl(self):
@@ -2136,7 +2451,13 @@ class MainGUI(QtWidgets.QMainWindow):
     Sets up a trigger to replot the reflectivity with a delay so
     a subsequent change can occur without several replots.
     '''
-    if self.auto_change_active or self.proj_lines is None:
+    if self.auto_change_active:
+      return
+    if self._band_run is not None:
+      # a LIQREF run of the window's sequence: its bands, in whole pixels, into the model (K9, B7)
+      self._band_field_changed()
+      return
+    if self.proj_lines is None:
       return
     # Coalesced status: dragging a region spinbox or toggling BG-X shows
     # "Adjusting..." and settles to "Complete" once changes stop (no per-tick flash).
@@ -2673,11 +2994,36 @@ class MainGUI(QtWidgets.QMainWindow):
 
   def plotRelese(self, event):
     self._picked_line=None
+    if self._band_drag is not None:
+      # the end of a drag in sequence mode: the model changed once, and the drawing asked for (K9, B8)
+      self._band_drag=None
+      if self._band_run is not None and self._commit_bands():
+        self.trigger('initiateReflectivityPlot', False)
+
+  def _band_motion_ends(self, event):
+    '''
+    In sequence mode the one question the four handlers ask of an event before anything else: is a button held? (K9,
+    B8). Where the event has ``buttons`` and it is not None (matplotlib's set of the buttons held, which it gives every
+    motion), a button is held where that set is not empty; otherwise (a press, or an event without it) where
+    ``button`` is not None: matplotlib gives a motion the last press's ``button`` until a release is processed. At an
+    event at which no button is held nothing is taken or moved, and a drag whose release did not arrive ends as the
+    release ends it. True where no button is held.
+    '''
+    buttons=getattr(event, 'buttons', None)
+    if (bool(buttons) if buttons is not None else event.button is not None):
+      return False
+    if self._band_drag is not None:
+      self.plotRelese(event)
+    return True
 
   def plotPickX(self, event):
     '''
     Plot for x-projection has been clicked.
     '''
+    if self._band_run is not None:
+      if not self._band_motion_ends(event) and not self.ui.x_project.toolbar.mode and event.xdata is not None:
+        self._band_pick(event, event.xdata)
+      return
     if event.button is not None and not self.ui.x_project.toolbar.mode and \
         event.xdata is not None:
       if event.button==1:
@@ -2719,6 +3065,11 @@ class MainGUI(QtWidgets.QMainWindow):
     '''
     Plot for y-projection has been clicked.
     '''
+    if self._band_run is not None:
+      if self._band_motion_ends(event) or self._shown_bands.low_resolution is None:
+        return
+      if event.button==1 and not self.ui.y_project.toolbar.mode and event.xdata is not None:
+        self._band_drag=self._band_drag or 'low'
     if event.button==1 and not self.ui.y_project.toolbar.mode and \
         event.xdata is not None:
       ypos=self.ui.refYPos.value()
@@ -2743,6 +3094,14 @@ class MainGUI(QtWidgets.QMainWindow):
     '''
     Plot for xy-map has been clicked.
     '''
+    if self._band_run is not None:
+      if self._band_motion_ends(event):
+        return
+      shown=self._shown_bands
+      if (event.button==1 and shown.peak is None) or (event.button==3 and shown.low_resolution is None) or \
+          event.button not in (1, 3) or self.ui.xy_overview.toolbar.mode:
+        return
+      self._band_drag=self._band_drag or ('centre' if event.button==1 else 'low')
     if event.button==1 and not self.ui.xy_overview.toolbar.mode and \
         event.xdata is not None:
       self.ui.refXPos.setValue(event.xdata)
@@ -2767,6 +3126,10 @@ class MainGUI(QtWidgets.QMainWindow):
       self.ui.refYWidth.setValue(yw)
 
   def plotPickXToF(self, event):
+    if self._band_run is not None:
+      if not self._band_motion_ends(event) and not self.ui.xtof_overview.toolbar.mode and event.ydata is not None:
+        self._band_pick(event, event.ydata)
+      return
     if event.button==1 and not self.ui.xtof_overview.toolbar.mode and \
         event.ydata is not None:
         xcen=self.ui.refXPos.value()
@@ -2924,6 +3287,10 @@ class MainGUI(QtWidgets.QMainWindow):
   def _active_file_role(self):
     '''Return ``'db'`` if the active file is a saved direct beam, ``'refl'``
     if a saved reflectivity, else ``None`` (unclassified / fresh).'''
+    data=self.active_data[0] if self.active_data is not None and len(self.active_data)>0 else None
+    if results.is_liqref(data):
+      # a LIQREF dataset's bands are its sequence's: the two role regions are neither read nor written (K9, B6)
+      return None
     number=self._active_file_number()
     if number is None:
       return None
@@ -2983,6 +3350,10 @@ class MainGUI(QtWidgets.QMainWindow):
     classified keep their stored region (refl-stitching workflow
     unchanged).
     '''
+    if self._band_mode():
+      # a run of the window's LIQREF sequence: its bands are the sequence's, shown and said (K9, B6)
+      self.y_bg=0.
+      return
     if self._not_for_liqref('automatic regions', dataset_only=True):
       # the band widgets and the kept peak finder are left as they are
       self.y_bg=0.

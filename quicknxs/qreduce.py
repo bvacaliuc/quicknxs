@@ -2056,6 +2056,33 @@ class LRDataset(MRDataset):
   '''
   dpix=151 #: default direct beam pixel for REF_L
 
+  @classmethod
+  def _turned(cls, output):
+    '''
+    A LIQREF dataset turned, once, after everything else its constructor does (K9, B1): the first two axes of
+    ``data`` exchanged, so that the window's first axis is the detector's y, the one the library resolves along
+    (counted as the file counts it, not reversed); ``xydata`` and ``xtofdata`` made from it again; the detector's two
+    sizes and the two active areas exchanged. ``None`` stays ``None``.
+    '''
+    if output is None:
+      return None
+    output.data=output.data.transpose(1, 0, 2).copy()
+    output.xydata=output.data.sum(axis=2).transpose().astype(float)
+    output.xtofdata=output.data.sum(axis=1).astype(float)
+    output.det_size_x, output.det_size_y=output.det_size_y, output.det_size_x
+    output._active_area_x, output._active_area_y=output._active_area_y, output._active_area_x
+    return output
+
+  @classmethod
+  def from_histogram(cls, data, read_options):
+    '''The parent's ``from_histogram``, turned (K9, B1).'''
+    return cls._turned(MRDataset.from_histogram.__func__(cls, data, read_options))
+
+  @classmethod
+  def from_event(cls, data, read_options, *args, **named):
+    '''The parent's ``from_event``, turned (K9, B1).'''
+    return cls._turned(MRDataset.from_event.__func__(cls, data, read_options, *args, **named))
+
   def _collect_info(self, data):
     '''
     Extract header information from a REF_L HDF5 file.
@@ -2392,7 +2419,7 @@ class LRDataset(MRDataset):
     # Recompute projections
     output.xydata=output.data.sum(axis=2).transpose().astype(float)
     output.xtofdata=output.data.sum(axis=1).astype(float)
-    return output
+    return cls._turned(output)
 
 
 def _filter_events_by_polarization(data):

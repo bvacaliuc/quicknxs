@@ -232,9 +232,9 @@ class TestFromEventH5:
         assert data is not None
         assert len(data) >= 1
         ds = data[0]
-        assert ds.data.shape[0] == 256  # n_x for REF_L
-        assert ds.data.shape[1] == 304  # n_y for REF_L
-        assert ds.xydata.shape == (304, 256)  # transposed
+        assert ds.data.shape[0] == 304  # n_y for REF_L: turned, the axis LIQREF resolves along first (K9, B1)
+        assert ds.data.shape[1] == 256  # n_x for REF_L
+        assert ds.xydata.shape == (256, 304)  # transposed
         # Not all events fall within the ±1.6 Å TOF window — check reasonable fraction
         assert ds.data.sum() > 0
         assert ds.data.sum() <= ds.total_counts
@@ -437,7 +437,7 @@ class TestBackwardCompatibility:
         data = NXSData('/SNS/REF_L/IPTS-7053/0/80836/NeXus/REF_L_80836_histo.nxs',
                        use_caching=False)
         assert data is not None
-        assert data[0].data.shape == (304, 256, 2001)
+        assert data[0].data.shape == (256, 304, 2001)  # turned (K9, B1)
 
 
 # ── Phase 8: Dead-time correction ─────────────────────────────────────
