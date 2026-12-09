@@ -942,3 +942,150 @@ def test_v2_the_angles_flip_the_lock_and_one_open(maker, standin, place, monkeyp
     monkeypatch.setattr(builtins, "open", real_open)
     assert taken == [False, False] and len(state["calls"]) == 1, taken
     assert len(opens) == 1, opens
+
+
+# ------------------------------------------------------------------------------------------------ v3
+def _made_up_names(directory):
+    return [name for name in os.listdir(directory) if name.startswith(".quicknxs-saving-")]
+
+
+@pytest.mark.timeout(60)
+def test_v3_the_clean_up_of_the_made_up_name(tmp_path, maker, standin, place, monkeypatch):
+    """T10 (v3; B9 step 5, D-9): the file put under the name, then the removal of the made-up name refused: K2's
+    error saying the beam is saved, naming the made-up file, the system's error its cause, the whole content under the
+    name, the made-up file still there; the link refused (a file of the name appeared), then the removal refused: K2's
+    error that nothing is written over, its own text and after it the made-up file's name, the other file unchanged;
+    the made-up name gone before the removal: the save returns the path."""
+    _state(standin, place)
+    made = maker.make_direct_beam([7], place["raw"])
+    content = made.beam.content
+    real_unlink, real_link = os.unlink, os.link
+
+    def unlink_refused(path, *args, **named):
+        if os.path.basename(os.fspath(path)).startswith(".quicknxs-saving-"):
+            raise OSError(errno.EIO, "made up: input/output error at the removal")
+        return real_unlink(path, *args, **named)
+
+    saved = tmp_path / "saved"
+    saved.mkdir()
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "unlink", unlink_refused)
+        error = _refused(lambda: maker.save_direct_beam(made, str(saved)), "saved under its name")
+    left = _made_up_names(str(saved))
+    assert len(left) == 1 and left[0] in str(error), (left, str(error))
+    assert isinstance(error.__cause__, OSError) and error.__cause__.errno == errno.EIO, error.__cause__
+    assert _bytes(str(saved / "DB_7.txt")) == content
+    raced = tmp_path / "raced"
+    raced.mkdir()
+
+    def link_after_another(source, target, *args, **named):
+        with open(target, "wb") as handle:
+            handle.write(b"made up: another file of the name")
+        return real_link(source, target, *args, **named)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "unlink", unlink_refused)
+        patch.setattr(os, "link", link_after_another)
+        error = _refused(lambda: maker.save_direct_beam(made, str(raced)),
+                         "a file named DB_7.txt is already in the directory: nothing is written over")
+    left = _made_up_names(str(raced))
+    assert len(left) == 1 and left[0] in str(error), (left, str(error))
+    assert str(error).index("nothing is written over") < str(error).index(left[0]), str(error)
+    assert _bytes(str(raced / "DB_7.txt")) == b"made up: another file of the name"
+    gone = tmp_path / "gone"
+    gone.mkdir()
+
+    def link_then_remove(source, target, *args, **named):
+        real_link(source, target, *args, **named)
+        real_unlink(source)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "link", link_then_remove)
+        path = maker.save_direct_beam(made, str(gone))
+    assert path == str(gone / "DB_7.txt") and _bytes(path) == content and os.listdir(str(gone)) == ["DB_7.txt"]
+
+
+class _RecordingLock:
+    """A lock that records, in order, when it is taken and let go."""
+
+    def __init__(self, record):
+        self.lock, self.record = threading.Lock(), record
+
+    def acquire(self, *args, **named):
+        taken = self.lock.acquire(*args, **named)
+        if taken:
+            self.record.append("acquire")
+        return taken
+
+    def release(self):
+        self.record.append("release")
+        self.lock.release()
+
+    def __enter__(self):
+        self.acquire()
+        return self
+
+    def __exit__(self, *exc):
+        self.release()
+        return False
+
+
+@pytest.mark.timeout(60)
+def test_v3_one_hold_of_the_lock_around_the_reading_and_the_making(maker, standin, place, monkeypatch):
+    """T4 (v3; B4): a recording object in the place of K2's lock, for one making of two runs with a recording stand-in:
+    the lock is taken once and let go once, and every reading of a run's logs, every call of the settings, the maker's
+    construction and its call stand between the two. No thread."""
+    from quicknxs.liqref import adapter
+
+    record = []
+    monkeypatch.setattr(adapter, "_LOCK", _RecordingLock(record))
+    real_log, real_settings, real_init, real_create = (standin.log_values, standin.settings, standin.Maker.__init__,
+                                                       standin.Maker.create_db)
+    monkeypatch.setattr(standin, "log_values", lambda fname: (record.append("log"), real_log(fname))[1])
+    monkeypatch.setattr(standin, "settings", lambda time: (record.append("settings"), real_settings(time))[1])
+
+    def init(self, *args, **named):
+        record.append("construct")
+        real_init(self, *args, **named)
+
+    def create(self, *args, **named):
+        record.append("call")
+        return real_create(self, *args, **named)
+
+    monkeypatch.setattr(standin.Maker, "__init__", init)
+    monkeypatch.setattr(standin.Maker, "create_db", create)
+    _state(standin, place)
+    maker.make_direct_beam([7, 8], place["raw"])
+    assert record == ["acquire", "log", "log", "settings", "settings", "construct", "call", "release"], record
+
+
+_AUDIT = {"on": False, "path": None, "opens": [], "hooked": False}
+
+
+def _audited(event, args):
+    if _AUDIT["on"] and event == "open" and args and isinstance(args[0], (str, bytes, os.PathLike)):
+        if os.path.abspath(os.fsdecode(args[0])) == _AUDIT["path"]:
+            _AUDIT["opens"].append(args[0])
+
+
+@pytest.mark.timeout(60)
+def test_v3_the_cadmium_file_opened_once_whatever_the_way(maker, standin, place):
+    """T5 (v3; B5): the opens of the cadmium file's path during one making, counted by an audit hook on the `open`
+    event (Python's `open`, `io`, `os` and `pathlib` all raise it), only while the test's flag is set: one open."""
+    if not _AUDIT["hooked"]:
+        sys.addaudithook(_audited)  # stays for the process; it counts only while the flag is set
+        _AUDIT["hooked"] = True
+    with open(place["cd"], "rb"):
+        pass  # the hook is shown to see an open: none counted with the flag down
+    _AUDIT.update(on=True, path=os.path.abspath(place["cd"]), opens=[])
+    import pathlib
+
+    pathlib.Path(place["cd"]).read_bytes()
+    assert len(_AUDIT["opens"]) == 1  # ... and one with it up, through pathlib
+    _AUDIT["opens"] = []
+    _state(standin, place)
+    try:
+        maker.make_direct_beam([7, 8], place["raw"])
+    finally:
+        _AUDIT["on"] = False
+    assert len(_AUDIT["opens"]) == 1, _AUDIT["opens"]
