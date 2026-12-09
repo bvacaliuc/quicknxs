@@ -7,8 +7,9 @@ Run from a clean checkout (no change to a tracked file): what is installed is th
 not there, or is an empty directory; it is not a symbolic link and not inside the checkout. The command makes, in
 order: a clone of the checkout at its commit, detached, with the checkout's `origin` URL or no remote; the locked
 environment, inside DIRECTORY (`pixi install --locked`, the cache `DIRECTORY/.cache`), the lock byte for byte what it
-was; the package's bytecode; the modes (every file and directory usable by the group, nothing writable by the group
-or by others), checked over the tree; and last the record, `INSTALLED.json`. A refusal is one sentence and exit
+was; the bytecode of the package and of the environment's site-packages; the modes (every file and directory usable
+by the group, nothing writable by the group or by others), checked over the tree; and last the record,
+`INSTALLED.json`. A refusal is one sentence and exit
 status 2, with nothing made. A step that fails is named, the directory is left without the record (it is not an
 installation, and can be removed), and the exit status is 1. Start the program with
 `DIRECTORY/scripts/quicknxs-shared --instrument ref_l`; see doc/shared-installation.md.
@@ -17,6 +18,7 @@ It runs under the system's Python 3.9 or later, with the standard library alone,
 arguments as a list, with no shell.
 """
 import datetime
+import glob
 import hashlib
 import json
 import os
@@ -124,8 +126,13 @@ def install(checkout, directory, git, pixi):
     if not _inside(environment, directory):
         raise Failed("the environment's place: %s is not inside %s" % (os.path.realpath(environment), directory))
     python = os.path.join(environment, "bin", "python")
-    # 4. the package's bytecode, so that a start has nothing to write there
+    # 4. the bytecode, so that a start has nothing to write into the tree: the package's, which must compile; and the
+    # environment's site-packages', where packages installed without it are (a file there that does not compile
+    # cannot be imported either, and is left)
     _run([python, "-I", "-m", "compileall", "-q", os.path.join(directory, "quicknxs")], step="the bytecode")
+    for site in sorted(glob.glob(os.path.join(environment, "lib", "python*", "site-packages"))):
+        subprocess.run([python, "-I", "-m", "compileall", "-q", site], stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL)
     # 5. the modes, then checked
     for path in _tree(directory):
         mode = os.lstat(path).st_mode
