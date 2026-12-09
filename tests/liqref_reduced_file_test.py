@@ -1000,3 +1000,93 @@ def test_v4_a_time_no_date_holds(tmp_path, reader, places):
         pytest.skip("neither the test's directory nor /dev/shm kept a time beyond the year 9999 (os.stat): not run")
     writer = [note for note in opened.notes if note.kind == "the writer not stated"]
     assert "no date" in writer[0].sentence and "%r seconds" % far in writer[0].sentence, (where, writer[0].sentence)
+
+
+# ------------------------------------------------------------------------------------------------ K25
+@pytest.mark.timeout(60)
+def test_v5_the_reader_opens_through_the_one_place_and_has_a_bound(tmp_path, reader, places, monkeypatch):
+    """T7 (K25, B6): with FILE_BOUND set small by the test: a file with a good header and a size over the bound is
+    refused and the handle gave no byte (counted as T3 v3 counts); a file of exactly the bound is opened as today; a
+    file whose header grows past the bound after its descriptor was looked at is refused."""
+    path = write_sequence(tmp_path / "over")
+    size = os.path.getsize(path)
+    counters = []
+    real_open = builtins.open
+
+    def counting(file, *args, **named):
+        handle = real_open(file, *args, **named)
+        if (os.path.samestat(os.fstat(file), os.stat(path)) if isinstance(file, int) else os.fspath(file) == path):
+            counters.append(_Counting(handle))
+            return counters[-1]
+        return handle
+
+    monkeypatch.setattr(reader, "FILE_BOUND", size - 1)
+    monkeypatch.setattr(builtins, "open", counting)
+    try:
+        _refused(reader, path, places, "larger than %d bytes" % (size - 1))
+    finally:
+        monkeypatch.setattr(builtins, "open", real_open)
+    assert counters, "the counting handle was made"  # (K25 v2) a handle never asked would count zero too
+    assert all(counter.count == 0 for counter in counters), [counter.count for counter in counters]
+    monkeypatch.setattr(reader, "FILE_BOUND", size)
+    assert reader.open_reduced_file(path, *places).recipe.runs == RUNS  # exactly the bound: opened as today
+    grown = write_sequence(tmp_path / "grown")
+    size = os.path.getsize(grown)
+    monkeypatch.setattr(reader, "FILE_BOUND", size)
+    with open(grown, "rb") as handle:
+        first, rest = handle.readline(), handle.read()
+    real_fstat = os.fstat
+
+    def looked(descriptor, *args, **named):
+        answer = real_fstat(descriptor, *args, **named)
+        if isinstance(descriptor, int) and os.path.samestat(answer, os.stat(grown)):
+            with real_open(grown, "r+b") as handle:  # the same file, its header made longer than the bound
+                handle.write(first + b"# made up\n" * (size // 10 + 1) + rest)
+        return answer
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fstat", looked)
+        _refused(reader, grown, places, "more than %d bytes" % size)
+    assert os.path.getsize(grown) > size  # the header did grow after the descriptor was looked at
+
+
+
+@pytest.mark.timeout(120)
+def test_v5b_the_reader_calls_the_one_place_and_its_bound(tmp_path, reader, places, monkeypatch):
+    """T7 (K25 v2, B6): a recording function in the place of `files.open_regular`: one call, with the file's path and
+    "the file"; the bound as it is: a file with a good header made 64 MiB long (a hole) is opened, one a byte longer
+    refused; the bound set small: a header that gives exactly the bound in bytes is read, the bound a byte less is
+    refused."""
+    from quicknxs.liqref import files
+
+    path = write_sequence(tmp_path / "recorded")
+    calls, real = [], files.open_regular
+
+    def recording(*args, **named):
+        calls.append((args, named))
+        return real(*args, **named)
+
+    monkeypatch.setattr(files, "open_regular", recording)
+    reader.open_reduced_file(path, *places)
+    assert calls == [((path, "the file"), {})], calls
+    monkeypatch.setattr(files, "open_regular", real)
+    assert reader.FILE_BOUND == 64 << 20
+    for extra, opened in ((0, True), (1, False)):
+        big = write_sequence(tmp_path / ("big-%d" % extra))
+        with open(big, "r+b") as handle:
+            handle.truncate((64 << 20) + extra)
+        if opened:
+            assert reader.open_reduced_file(big, *places).recipe.runs == RUNS
+        else:
+            _refused(reader, big, places, "larger than %d bytes" % (64 << 20))
+    exact = write_sequence(tmp_path / "exact")
+    with open(exact, "rb") as handle:
+        lines = handle.readlines()
+    first_data = next(index for index, line in enumerate(lines) if not line.startswith(b"#"))
+    with open(exact, "wb") as handle:
+        handle.write(b"".join(lines[:first_data + 1]))  # the header and the first line of data, nothing after
+    size = os.path.getsize(exact)
+    monkeypatch.setattr(reader, "FILE_BOUND", size)
+    assert reader.open_reduced_file(exact, *places).recipe.runs == RUNS
+    monkeypatch.setattr(reader, "FILE_BOUND", size - 1)
+    _refused(reader, exact, places, "than %d bytes" % (size - 1))

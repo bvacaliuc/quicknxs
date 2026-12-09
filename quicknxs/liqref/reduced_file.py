@@ -51,11 +51,12 @@ import datetime
 import json
 import os
 import re
-import stat
 
+from quicknxs.liqref import files
 from quicknxs.liqref.adapter import OWNED, LiqrefError, Recipe
 
 LINE_BOUND = 1 << 20  # bytes: a header line longer than this is refused
+FILE_BOUND = 64 << 20  # bytes: a file larger than this is refused (K25, B6)
 CONFIG = "# Config: "
 _NAME = re.compile(r"REFL_([0-9]+)_combined(.*)\.dat\Z", re.DOTALL)  # [0-9]: no other script's digits
 COMPLETED = ("tof_min", "tof_max", "ThetaShift", "ScaleFactor", "useBS")
@@ -81,54 +82,40 @@ class Opened:
 
 
 def _header(path):
-    """(the first `# Config:` object, the file's time of modification). The look: what stands at the path, a named
-    pipe, a socket or a device, is refused without being opened. The open: without blocking and without taking a
-    terminal, so that it returns at once whatever stands at the path by then. The look at what was opened: a named pipe
-    or a device is refused and nothing is read from it or written to it; a directory is refused by the system's own
-    error; a regular file is read through that descriptor. The descriptor is closed when this returns and when it
-    raises. After the header the reader reads its first line, of at most LINE_BOUND bytes and one, and if that line is
-    blank at most LINE_BOUND bytes more, for anything that is not blank."""
+    """(the first `# Config:` object, the file's time of modification). The file is opened through the package's one
+    place that opens (``files.open_regular``, K25): what stands at the path at the look, a named pipe, a socket or a
+    device, is refused without being opened; what is put there after the look is opened without blocking and not read;
+    a directory is refused by the system's own error; the descriptor is closed when this returns and when it raises. A
+    file whose size is over FILE_BOUND is refused before a line is read, and one that gives more than FILE_BOUND bytes
+    while its header is read is refused. After the header the reader reads its first line, of at most LINE_BOUND bytes
+    and one, and if that line is blank at most LINE_BOUND bytes more, for anything that is not blank."""
     config_line, data, empty, too_long = None, False, True, False
-    try:
-        mode = os.stat(path).st_mode
-    except OSError as error:
-        raise LiqrefError("the file could not be read (%s)" % type(error).__name__) from error
-    if stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode) or stat.S_ISCHR(mode) or stat.S_ISBLK(mode):
-        raise LiqrefError("the file is not a regular file: it is not opened")
-    try:
-        descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
-    except OSError as error:
-        raise LiqrefError("the file could not be read (%s)" % type(error).__name__) from error
-    try:
-        # what stands at the path may have changed since the look (B9, v4): look again, at what was opened
-        status = os.fstat(descriptor)
-        if stat.S_ISFIFO(status.st_mode) or stat.S_ISCHR(status.st_mode) or stat.S_ISBLK(status.st_mode):
-            raise LiqrefError("the file is not a regular file: it was put at the path after the look, opened without "
-                              "blocking and not read")
+    with files.open_regular(path, "the file") as (handle, status):
         modified = status.st_mtime
-        # closefd=False: the descriptor is this function's to close, also when wrapping it raises for a directory
-        with open(descriptor, "rb", closefd=False) as handle:
-            while True:
-                raw = handle.readline(LINE_BOUND + 1)
-                if not raw:
-                    break
-                empty = False
-                if not raw.startswith(b"#"):
-                    data = bool(raw.strip()) or bool(handle.read(LINE_BOUND).strip())
-                    break
-                if len(raw) > LINE_BOUND:
-                    too_long = True
-                    break
-                try:
-                    text = raw.decode("utf-8")
-                except UnicodeDecodeError as error:
-                    raise LiqrefError("a line of the file's header is not UTF-8 text") from error
-                if config_line is None and text.startswith(CONFIG.rstrip()):
-                    config_line = text
-    except OSError as error:
-        raise LiqrefError("the file could not be read (%s)" % type(error).__name__) from error
-    finally:
-        os.close(descriptor)
+        if status.st_size > FILE_BOUND:
+            raise LiqrefError("the file is larger than %d bytes (%d): it is not read" % (FILE_BOUND, status.st_size))
+        given = 0
+        while True:
+            raw = handle.readline(LINE_BOUND + 1)
+            given += len(raw)
+            if given > FILE_BOUND:
+                raise LiqrefError("the file gave more than %d bytes while its header was read: it is not taken"
+                                  % FILE_BOUND)
+            if not raw:
+                break
+            empty = False
+            if not raw.startswith(b"#"):
+                data = bool(raw.strip()) or bool(handle.read(LINE_BOUND).strip())
+                break
+            if len(raw) > LINE_BOUND:
+                too_long = True
+                break
+            try:
+                text = raw.decode("utf-8")
+            except UnicodeDecodeError as error:
+                raise LiqrefError("a line of the file's header is not UTF-8 text") from error
+            if config_line is None and text.startswith(CONFIG.rstrip()):
+                config_line = text
     if empty:
         raise LiqrefError("the file is empty")
     if too_long:
