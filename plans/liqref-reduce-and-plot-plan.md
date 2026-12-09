@@ -130,10 +130,12 @@ With no points (K20's cases: no sequence, a run the sequence does not hold, a fa
 stands, unchanged.
 
 **Values (T4; the window without a display; the model given a made-up sequence of three angles and an opened
-curve; the active data the second run).** The plot's entries, read after `plot_refl` from
-`gui.ui.refl.canvas.ax.get_legend_handles_labels()`: the labels in the order above; each curve's data equal to
-its arrays; the second run drawn once, as "Active", and not among the others. Without an opened curve: no
-"opened file" entry. A sequence of one angle: "Active" and "combined".
+curve; the active data the second run).** The plot's entries, read after `plot_refl` **(amended at the build)**:
+their labels from the axes' legend entries, and their order from where each entry's own line stands among the
+axes' lines, which is the order of drawing (the legend's own list puts lines before curves with errors, whatever
+the order of drawing): the labels in the order above; each curve's data equal to its arrays; the second run
+drawn once, as "Active", and not among the others. Without an opened curve: no "opened file" entry. A sequence
+of one angle: "Active" and "combined".
 
 ### B5 — points whose error exceeds their value are marked (R6)
 
@@ -324,3 +326,7 @@ drawing is written down. A script in the campaign's ledger, not a leg of the gat
   B4, and T4 reads the plot's entries from the axes (V5); M2b's assertion counts the busy scopes opened (its
   first form could not fail); B8 is new, from the review of K20 (the advanced-background dialog over a LIQREF
   run); G1 stays a script. K10 records no baseline.
+- **Amended at the build — 2026-12-09 (A-118); not an attempt.** A wrong fact of this text, found by the
+  Developer before building: the legend's list of entries does not keep the order of drawing (it puts lines
+  before curves with errors). B4's order is the order of drawing; T4 reads it from the axes' own lines. No
+  clause of B4 changes.
