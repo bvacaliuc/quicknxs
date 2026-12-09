@@ -1111,6 +1111,11 @@ class MainGUI(QtWidgets.QMainWindow):
     data=self.active_data[self.active_channel]
     if results.is_liqref(data):
       # the model's curve for the run; nothing of the old engine's numbers (no angle, no counts in the region)
+      if self.background_dialog:
+        # the advanced background has nothing to show for a LIQREF run, and its drawing reads the old engine's
+        # result: closed, and its own closing takes its drawings off the window's signals (K10, B8)
+        self.background_dialog.close()
+        self._say_liqref(NOT_AVAILABLE['advanced background'])
       if results.model().pending:
         # the sequence will be reduced now: a heavy action, acknowledged at once (K10, B2); a kept result is not
         with self.busy(u'Reducing LIQREF sequence...'):
