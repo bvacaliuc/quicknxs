@@ -331,8 +331,16 @@ def test_a_hosts_error_keeps_its_number(tmp_path, files, monkeypatch):
     target = str(path)
 
     def numbers_of(call):
+        """The numbers K1's machinery finds in what is raised, and only those it finds through causes: the system's
+        error must be the cause (B4), not only the context `raise ... from None` would leave."""
         error = _refused(call)
-        return [link["errno"] for link in rows.describe(error)["chain"]]
+        found = [link["errno"] for link in rows.describe(error)["chain"]]
+        causes, current = [], error
+        while current is not None:
+            if isinstance(current, OSError):
+                causes.append(current.errno)
+            current = current.__cause__
+        return [number for number in found if number in causes]
 
     def failing(real, number=errno.EIO, when=lambda args: True):
         def call(*args, **kwargs):
