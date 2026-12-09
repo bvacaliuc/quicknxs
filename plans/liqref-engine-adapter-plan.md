@@ -1,6 +1,6 @@
 # Plan: `liqref-engine-adapter` — a recipe in, arrays out: QuickNXS reduces LIQREF by calling the library, and the gate holds that path to the reference
 
-**Campaign:** `liqref` · **Leaf:** `liqref-engine-adapter` (K2; refs `triage/liqref-engine-adapter`, `feature/liqref-engine-adapter`, `qa/liqref-engine-adapter`) ·
+**Campaign:** `liqref` · **Leaf:** `liqref-engine-adapter` (K2; refs `triage/liqref-engine-adapter-v2` for the merge of K1's branch, which is not an attempt; `triage/liqref-engine-adapter`, `feature/liqref-engine-adapter`, `qa/liqref-engine-adapter`) ·
 **Status:** dispatched 2026-12-06 as v1, attempt 1 of 3, sealed against K1's branch at `37af210`. It goes out before K1 has passed, on the maintainer's word; K1's fourth attempt is in flight ·
 **Base:** K1's branch at `37af210`, K1's third attempt as gated: the feature branch is cut from that commit, because this work item needs K1's environment, its copy of the library and its `gate/`. It takes K1's later commits only from K1's passing tip, by one regular merge, and its `qa/` tag is not pushed before that merge (acceptance 8). K1's fourth attempt changes `gate/leak.py`, `tests/gate_test.py` and the document, none of which this work item touches. The base is `feature/liqref` once K1 is merged ·
 **PR:** draft; into `feature/liqref` once K1 is merged, stacked on K1's request before; only the human merges ·
@@ -260,8 +260,41 @@ marked as inferred where it stands: this is what acceptance 6 was held to, three
 | the program's own path reproduces the reference | B9, R1 | G1, G2 | M9 |
 | K1's test of the legs lets a leg be added | B10 | T11 | M11 |
 
+## The branch takes K1's branch as merged (2026-12-09; work order `triage/liqref-engine-adapter-v2`)
+
+**This is not an attempt at K2.** K2 has passed at `76c8af1`, and nothing of its scope is built, changed or
+reviewed again. The work order is on the bus only because the bus is how the Developer takes work.
+
+**Why.** K22 and K23 are in the base, and K1's branch holds the base since 2026-12-08 (`f7ad3c6`, gated by the
+Integrator). This branch is cut from K1's, and takes that line by one regular merge before its own request is
+merged.
+
+**What is done.**
+
+1. On `feature/liqref-engine-adapter` at `76c8af1`: one regular merge of K1's branch at `f7ad3c6`. No rebase, no squash.
+2. **No conflict is expected.** This branch changed none of the files the base brought, and neither
+   `pyproject.toml`, `setup.py`, `setup.cfg` nor `pixi.lock`; a merge of the two commits made without a working
+   tree (`git merge-tree`) is clean (2026-12-09). **A conflict stops the work:** it is written to the campaign's
+   ledger, and nothing is merged by hand.
+3. The gate on the merge commit, and the clean-worktree locked install.
+4. `qa/liqref-engine-adapter` at the merge commit.
+
+**Declared scope.** In: the merge commit. Out: every other content of every file; any change to what
+K2 built.
+
+**Acceptance.**
+
+1. The commit at the tag has two parents: `76c8af1` and `f7ad3c6`.
+2. `git diff f7ad3c6..<the tag> --stat` names what this branch added to K1's and no other file; `git diff
+   76c8af1..<the merge commit> --stat` names what K1's branch brought: K22's and K23's files, and `pixi.lock`.
+3. `pixi.lock` at the tag is byte for byte K1's at `f7ad3c6`.
+4. `pixi run gate` returns zero at the tag, each leg with its wall time; the locked install from a clean
+   worktree returns zero.
+5. No `todo.md` is in the tree at the tag.
+
 ## Revision history
 
+- **2026-12-09 (A-76): the branch takes K1's branch as merged.** A work order on the bus (`triage/liqref-engine-adapter-v2`) that is not an attempt: the section above.
 - **v1 — 2026-12-06 (A-11):** staged, not dispatched. Sealed against the library at `bb0b41e` and the subject's
   base `fbd8672`: every line of section 2 was read at those commits. Not yet sealed against K1's branch, which
   does not exist on the bus: the name of the leg's file, the name of K1's comparison and the form in which the
