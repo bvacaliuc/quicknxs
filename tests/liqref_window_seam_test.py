@@ -14,6 +14,7 @@ import pytest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MAGREF_FILE = os.path.join(REPO, "tests", "test1_histo.nxs")
+LIQREF_SAMPLE = os.path.join(REPO, "tests", "test_refl_histo.nxs")  # the repository's LIQREF sample (the plan's V17)
 RUNS = [86511, 86512, 86513]
 EXPERIMENT = "IPTS-97591"
 CALLERS = ("quicknxs/main_gui.py", "quicknxs/qio.py", "quicknxs/separate_plots.py", "quicknxs/rawcompare_plots.py")
@@ -68,7 +69,8 @@ def seam(monkeypatch):
 def test_the_seam(seam):
     """T1 (B1): the MAGREF file's result is the class's own, equal to the class called directly; a made-up LRDataset
     gives the model's curve for its number, with its origin; no model given: an empty model's answer, the same object
-    on a second call; a model given is the one; the four files of V1 hold no call of the class."""
+    on a second call; a model given is the one; the repository's LIQREF sample, read by the base's reader, is LIQREF's
+    and is answered by the model (amended at the gate); the four files of V1 hold no call of the class."""
     from quicknxs.liqref.model import LiqrefReflectivity, Model
     from quicknxs.qreduce import NXSData, Reflectivity
 
@@ -91,6 +93,21 @@ def test_the_seam(seam):
     assert seam.model() is given
     curve = seam.reflectivity(lr, x_pos=1.0)
     assert list(curve.Q) == [0.02, 0.04, 0.06] and curve.origin == lr.origin and curve.read_options == lr.read_options
+    sample = NXSData(LIQREF_SAMPLE)[0]  # read by the base's reader
+    assert seam.is_liqref(sample) is True
+
+    class Asked(object):
+        def __init__(self):
+            self.runs, self.made = [], LiqrefReflectivity([], [], [], [], {}, "made up")
+
+        def curve(self, run):
+            self.runs.append(run)
+            return self.made
+
+    asked = Asked()
+    seam.use(asked)
+    answer = seam.reflectivity(sample, x_pos=1.0)
+    assert answer is asked.made and asked.runs == [sample.number] and answer.origin == sample.origin
     for path in CALLERS:
         with open(os.path.join(REPO, path), encoding="utf-8") as handle:
             text = handle.read()
