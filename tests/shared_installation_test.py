@@ -109,9 +109,9 @@ def made_up(tmp_path):
     return checkout, env, log
 
 
-def _install(checkout, env, *arguments):
+def _install(checkout, env, *arguments, umask=-1):
     command = [sys.executable, str(checkout / "scripts" / "install_shared.py")] + [str(a) for a in arguments]
-    return subprocess.run(command, env=env, capture_output=True, text=True, timeout=300)
+    return subprocess.run(command, env=env, capture_output=True, text=True, timeout=300, umask=umask)
 
 
 def _calls(log):
@@ -189,7 +189,8 @@ def test_what_the_install_makes(made_up, tmp_path):
     checkout, env, log = made_up
     commit = _git("rev-parse", "HEAD", cwd=checkout)
     target = tmp_path / STRANGE
-    done = _install(checkout, env, target)
+    # an installer whose umask leaves nothing to the group (S5): the clone's own files are made 600, its directories 700
+    done = _install(checkout, env, target, umask=0o077)
     assert done.returncode == 0, done.stderr
     assert _git("rev-parse", "HEAD", cwd=target) == commit
     assert _git("rev-parse", "--abbrev-ref", "HEAD", cwd=target) == "HEAD"  # detached
