@@ -58,9 +58,10 @@ from gate.runner import HOST_ERRNOS, CannotRun, HostError, LegResult
 NAME = "magref"
 ORDER = 30
 BASELINE = "magref-baseline"
-# The tree of quicknxs/ the baseline is recorded from: K1's branch holding the base (K22, K23), as merged here at
-# aa8e0f7. It moves only as the module's description says (B6).
-BASELINE_TREE = "fd91a360906798c5a4b498cf11f0113f253fde02"
+# The tree of quicknxs/ the baseline is recorded from: K20's (liqref-window-seam), which moved it by B6's rule for one
+# case of the five, the repository's LIQREF sample (the campaign's todo-magref-baseline-liqref-sample.md); its four
+# MAGREF cases did not change. It moves only as the module's description says (B6).
+BASELINE_TREE = "45017ee7548a1cecbf6e85e3103205a7b0ca5ee3"
 # The bound on the recorder's child, in seconds: one record of every case took 23 s on an analysis node, and the leg
 # 18 s (the runs are in the campaign's ledger); a record still running after half an hour is taken to be stuck.
 RECORD_BOUND = 1800.0
