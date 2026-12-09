@@ -1,7 +1,7 @@
 # Plan: `liqref-shared-installation` — one command installs into a directory, one starts the program from it
 
-**Campaign:** `liqref` · **Leaf:** `liqref-shared-installation` (K13; refs `triage/liqref-shared-installation`, `feature/liqref-shared-installation`, `qa/liqref-shared-installation`) ·
-**Status:** dispatched 2026-12-09, attempt 1 of 3.
+**Campaign:** `liqref` · **Leaf:** `liqref-shared-installation` (K13; refs `triage/liqref-shared-installation-v2`, `feature/liqref-shared-installation`, `qa/liqref-shared-installation`) ·
+**Status:** v2 dispatched 2026-12-09, attempt 2 of 3. v1 was built at `ad1b58b`: the gate passed, and the real install on the gate's host held, by the Developer and again by the review (the start command, the modes, the isolation and the refusals hold); the review gate rejected it on three items, all in the install command (`todo.md` at `e7add88`). v2 continues from `e7add88`. Before that: dispatched 2026-12-09, attempt 1 of 3.
 **Base:** `feature/liqref-reduce-and-plot` at `01ab218` (K10's passing tip). No file is shared with the work item that opens a reduced file, which is cut from the same tip ·
 **PR:** draft; stacked on K10's request; only the human merges ·
 **Requirement:** R12 · **Review domains:** security (block), design (advise) ·
@@ -58,6 +58,25 @@ environment, usable by the installer's group and writable by the installer alone
 caller's Python settings deciding what runs, and with no solve, no network and no write into the tree.
 `--version` shows the version, the commit and the day of the install.
 
+### What v2 asks
+
+v1's build passes the gate, and the real install holds on the gate's host. Three items block, each a few
+lines of the install command (`todo.md` at `e7add88`):
+
+1. **S12: a record cut short is taken for a record.** Where the writing of `INSTALLED.json` fails part way,
+   a file of that name stays, and a start then runs.
+2. **S4, S1, S2: the install looks at the tree it makes and at nothing around it.** An empty directory that
+   another user made is filled; and where a directory above DIRECTORY can be written by others, they can
+   put another tree in the installation's place afterwards, or turn DIRECTORY into a link while it is
+   installed into.
+3. **S10: the clone's reflog keeps the path of the installer's checkout,** in three files the group reads.
+
+v2 asks for these three, each with its way. Beside them it takes six points the review advised, each with
+its way: an `origin` that holds a user or a token; step 4 as it was built, with what it could not do said;
+a directory the walk cannot list; an environment that is not there; a name with a control character; and
+two sentences of v1 that the build did not make true (a look at the checkout that rewrites its index; the
+start's first line). The rest is under "Left as it is in v2".
+
 ## 2. Verified facts (read on 2026-12-09 at `01ab218`; "run" = run at the Analyst's seat)
 
 - **V1 (read).** The program starts as `scripts/quicknxs --instrument ref_l [file]`: a Python script in the
@@ -100,6 +119,25 @@ caller's Python settings deciding what runs, and with no solve, no network and n
 - **V8 (read).** `.gitignore` covers `.pixi/*` (but its tracked configuration) and `quicknxs/_version.py`.
   It covers neither `.cache` nor a record file.
 - **V9 (read).** The system's Python at this seat is 3.9. Which one the hosts have is step 0's.
+- **V11 (run, v2).** A plain `git clone` of a local checkout, its `origin` then reset, holds the checkout's
+  path in three files under `.git/logs` (with the installer's name and address as git has them). Made with
+  `-c core.logAllRefUpdates=false`, the commit then checked out detached and the `origin` reset, the clone
+  has no reflog and **no file of it holds the checkout's path** (every file read as bytes); the setting
+  stays in the clone's configuration; the tags come with the clone.
+- **V12 (run, v2).** With a POSIX access list on a directory, its group bits are the list's mask: an entry
+  that gives another user `rwx` shows the directory as writable by its group, and after `chmod g-w` that
+  entry's effective right is `r-x`. So the group's and others' write bits are an upper bound of who can
+  write through such a list.
+- **V14 (run, v2).** After a tracked file's time of modification changed and its content did not, a plain
+  `git status --porcelain --untracked-files=no` writes the checkout's index again (its bytes change); with
+  `GIT_OPTIONAL_LOCKS=0` it does not.
+- **V15 (run, v2).** Python's `urllib.parse.urlsplit` reads `https://user:token@host/x` as a user and a
+  password, `https://token@host/x` as a user alone, keeps a port apart, and gives no scheme and no user for
+  the short form `git@host:x`.
+- **V13 (the review's G1 and probes at `ad1b58b`, read in `todo.md`).** What the review ran and found to
+  hold is listed there and is not to be redone: the refusals, the modes over the tree under two umasks, the
+  isolation, the start under strace, three starts changing nothing, names with a space, `$`, a backtick, a
+  leading `-`.
 - **V10 (run).** The environment's python, with `-I`, compiles every file of `quicknxs/` at `01ab218`
   (`compileall`: exit status 0; 82 files).
 
@@ -285,6 +323,105 @@ examples are under `/path/to/`.
 - A real install in the repository's CI: it is 1.8 GB and minutes (V5). G1 runs it on the gate's host.
 - "Each scientist starts it": the human installs, and the review groups show it.
 
+### Step 0 of v2 — on the gate's host, read only
+
+For the place the human named (it is in the ledger), with this text's test: which of the directories above
+it are open to others, and why. Written to `plans/liqref-shared-installation-step0.md` in the ledger (the
+paths stay there). Nothing is made or changed under the facility's mounts. It decides nothing of the build:
+it is what B7's instructions tell the human.
+
+### Behaviours made exact in v2
+
+Words added, each with its test. **The installer:** the effective user of the install's process
+(`os.geteuid`). **Open to others** (of a directory, by `os.stat`): its owner is neither the installer nor
+the user 0; or it has no sticky bit (`S_ISVTX`) and is writable by its group or by others (`S_IWGRP`,
+`S_IWOTH`). **The directories above DIRECTORY:** the real path of DIRECTORY's parent, and each directory
+above it up to the root. **The record's keys:** `commit`, `version`, `installed`, `pixi`, `lock_sha256`,
+`origin`, `open_ancestors`, and no other. **An installation** (in place of v1's test): a directory whose
+`.pixi/envs/default/bin/python` can be executed, and whose `INSTALLED.json` that python reads as a JSON
+object with exactly the record's keys.
+
+| Row | What it says now |
+|---|---|
+| B1, the arguments | `python3 scripts/install_shared.py [--accept-open-ancestors] DIRECTORY`: exactly one argument beside the option, the option before it |
+| B1, row 4 | DIRECTORY is a symbolic link; or is there and is not a directory; or is a directory that is not empty; **or is a directory the installer does not own** |
+| B1, row 7 (new) | DIRECTORY's last name holds a control character (below U+0020, or U+007F) |
+| B1, row 8 (new) | a directory above DIRECTORY is open to others, and `--accept-open-ancestors` is not given. The sentence names each such directory, and for each whether it is its owner, its group or others that can change what is in it |
+| B1, the looks | where the install only looks at the checkout (`git rev-parse`, `git status`, `git remote get-url`), git is run with `GIT_OPTIONAL_LOCKS=0`: a refusal leaves the checkout's index byte for byte what it was |
+| B2, before step 1 (new) | DIRECTORY is made by the install (`os.mkdir`) where it is not there; where it is there, empty and the installer's, it is taken. Its device and inode numbers are kept (`os.lstat`). **After step 1, after step 2 and before step 7** DIRECTORY is looked at again: a directory, not a link, with those numbers; else the step fails and says it was replaced while it was installed into |
+| B2, step 1 | the clone is made with reflogs off for it (`-c core.logAllRefUpdates=false`). **No file of the tree holds the path of the installer's checkout.** Where the checkout's `origin` URL has the scheme `http` or `https` and holds user information (a user, or a user and a password), the URL is taken without it, for the clone's `origin` and for the record; a URL of another form is taken as it is |
+| B2, step 3 | the real path of `DIRECTORY/.pixi/envs/default` is inside DIRECTORY, **and `DIRECTORY/.pixi/envs/default/bin/python` is a file that can be executed**, or the step fails |
+| B2, step 4 (as built, and said) | the environment's python, with `-I`, compiles `DIRECTORY/quicknxs` and the environment's own packages (`compileall`); the environment's `fc-cache`, where it has one, builds fontconfig's cache inside the environment. How many files did not compile, and a non-zero exit of `fc-cache`, are said in the install's output; neither fails the install |
+| B2, step 5 | a directory of the tree that cannot be listed fails the step and is named: the walk passes over nothing |
+| B2, step 7 | the record is written under another name in DIRECTORY, given the modes of step 5, and put under `INSTALLED.json` by `os.replace`. A writing that fails leaves no `INSTALLED.json` and no file of the other name. With `--accept-open-ancestors`, `open_ancestors` lists each open directory above DIRECTORY with why; without, it is an empty list. The open directories are also printed |
+| B3, its first line | `#!/bin/bash`: the shell is not looked for on the caller's `PATH` |
+| B3, the refusal | a tree that is not an installation (the word's test above): the environment's python is looked for first, then asked for the record |
+| B6, the document | says: what "open to others" is and what `--accept-open-ancestors` accepts (anyone who can write such a directory can put another tree in the installation's place; the tree's own modes do not prevent it); that an `http` or `https` origin is recorded without its user information; that a start writes nothing into the installation for a user who cannot write it, and that the installer's own start may (fontconfig's cache, on a host with other fonts) |
+| B7, the instructions | item 1 names the branch the stacked requests end in as it is (`feature/liqref`); it says which directories above the named place are open (step 0 of v2), and so whether the install there needs `--accept-open-ancestors` and what that accepts |
+
+The standing sentences these act with, and what holds for each:
+
+- B1, "nothing has been made or changed" at a refusal: holds, the checkout's index included (the looks). **The
+  input on which the old words and the new meet:** a tracked file whose time of modification changed and
+  whose content did not; `git status` would write the index again, and now does not.
+- B1, row 4, v1's "a directory that is not empty": holds; an empty directory of another user's is refused
+  too. B2's "the directory given is made by the command" is now so where it was not there.
+- B2, step 1, v1's "No path of the installer's checkout stays in the clone's configuration": holds, and is
+  now said of every file of the tree (S10's own words).
+- B2, step 4, v1's "compiles `DIRECTORY/quicknxs`": holds, and the step does more, as it was built: G1
+  showed a start writing the environment's bytecode and fontconfig's cache into the tree.
+- B2, step 5, "no other bit is changed": holds; the record's file is made under the process's umask and
+  then given step 5's modes, as every file is.
+- B2, "the record is written last": holds. **The input on which it meets the new step 7:** a writing that
+  fails after some bytes. By v1's words a file of the record's name stayed; now none does.
+- B3, v1's "it calls no program by its name": holds with the first line changed. What the program the start
+  runs does is the program's.
+- S4's guard, "write permission taken from the group and from others, over the tree, and checked": holds, and
+  is not enough alone: who can write a directory above the tree can replace the tree. Row 8 is the guard
+  for that, and `--accept-open-ancestors` is the installer saying so in words that are recorded.
+- D-4, "the installer alone can write the tree": holds for the tree. Where a directory above it is open and
+  was accepted, the record says so.
+
+### Left as it is in v2 (advised by the review, and not taken)
+
+Each goes into the pull request's text.
+
+- An access list that the mode bits do not show. For a POSIX list the group's bits are its mask (V12), so
+  row 8's test is an upper bound; a list of another kind is not read. The instructions tell the human to
+  look with the filesystem's own tool.
+- A directory above DIRECTORY whose owner is the user 0 or the installer is taken as theirs: the
+  administrators, and the installer, can always replace what is under it.
+- The start's `cd` under an exported `CDPATH`: it then refuses, safely.
+- A path given with `..` in it; the wording of the failure sentence for a directory the install did not
+  make.
+- "Opens no network connection" is said of the start command, not of the program it starts.
+
+### Values added in v2 (each belongs to the row named, and is taken by the test named)
+
+The tests' scratch directories are under a directory whose ancestors are not open to others; each test that
+installs shows that first (the install's own test gives an empty list for it), and says so where a host's
+scratch is otherwise.
+
+| Row | Value | Test | The wrong build it tells apart, and the assertion |
+|---|---|---|---|
+| "open to others" | the test of one directory, on made-up status values: owner the installer, mode 0755: not open; 0775: open, "its group"; 0757: open, "others"; 1775 and 1777: not open; owner the user 0, mode 0755 and 1777: not open; owner the user 0, mode 0775: open; another owner, mode 0700 and 1777: open, "its owner" | T1 | the sticky bit not read: 1777 is not open. The owner not read: another owner's 0700 is open |
+| B1, row 8 | a parent made with mode 0775: exit status 2, nothing made, the sentence names the parent and "its group". The same parent with mode 1775: installed. A parent of mode 0755 under a directory the test gives mode 0775: refused, and the sentence names that directory | T1 | only the parent looked at: the refusal for the directory above the parent |
+| B1, row 8 | the parent of mode 0775 and `--accept-open-ancestors`: exit status 0; the output names the parent; the record's `open_ancestors` holds its real path and why. Without an open directory above: `open_ancestors` is `[]` | T1, T2 | the acceptance not recorded: the record's list holds the parent |
+| B1, row 4 | DIRECTORY an empty directory, `os.geteuid` stood in to give another number: exit status 2, and the directory is still empty | T1 | the owner not looked at: exit status 2 |
+| B1, row 7 | DIRECTORY's name ending in a newline: exit status 2, nothing made | T1 | the name taken: exit status 2 |
+| B1, the looks | a tracked file's time of modification changed and its content not; DIRECTORY a directory holding one file: exit status 2, and the checkout's `.git/index` is byte for byte what it was (shown first that a plain `git status` in such a checkout changes it) | T1 | git run without the setting: the index's bytes |
+| B2, before step 1 | the stand-in for pixi moves DIRECTORY aside and puts another directory in its place: exit status 1, the sentence says it was replaced, and neither directory holds `INSTALLED.json` | T2 | the directory not looked at again: exit status 1 |
+| B2, step 1 | no file of the tree holds the checkout's path, every file read as bytes (shown first that a plain clone of the made-up repository holds it under `.git/logs`) | T2 | a plain clone with its `origin` reset: no file holds it |
+| B2, step 1 | the checkout's `origin` is `https://user:made-up-token@host.invalid/x.git`: the clone's `origin` and the record's are `https://host.invalid/x.git`, and no file of the tree holds `made-up-token`. `https://made-up-token@host.invalid/x.git`: the same. `https://host.invalid:8443/x.git`, `ssh://git@host.invalid/x.git` and `git@host.invalid:x.git`: each as it is | T2 | the URL copied as it is: no file of the tree holds the token. A user without a password kept: the second URL |
+| B2, step 3 | the stand-in makes no environment: exit status 1, the error names the environment's place, no record | T2 | the place checked and the python not: the step named |
+| B2, step 4 | the made-up repository's package holds one file that does not compile: exit status 0, and the output says that one file did not compile. A stand-in `fc-cache` in the environment exiting with status 3: exit status 0, and the output says so | T2 | the statuses thrown away: the two sentences of the output |
+| B2, step 5 | the stand-in makes a directory of mode 0300 holding a file of mode 0600: exit status 1, the directory named, no record | T2 | the walk's errors passed over: exit status 1 |
+| B2, step 7 | the record's writing stood in to fail after 40 bytes (the system's "no space left"): exit status 1; DIRECTORY holds no `INSTALLED.json` and no file of the other name; a start of that tree exits with status 1 | T2, T3 | the record written straight under its name: no `INSTALLED.json` |
+| B2, step 7 | under umask 077: the record's mode is 0640 | T2 | a mode set by a number of its own: 0640 |
+| B3, the refusal | `INSTALLED.json` cut to its first 40 bytes; holding `[]`; lacking `commit`; holding one key more: each exits with status 1, one line on the standard error, the small program not run | T3 | a record taken because it is a file: exit status 1 for the one cut short |
+| B3, its first line | the script's first line is exactly `#!/bin/bash` | T3 | `env bash`: the line |
+| B6 | the document holds the words `--accept-open-ancestors` and "open to others", and every absolute path in it still starts with `/path/to/` | T5 | — |
+
 ## 4. Files to change
 
 | File | What |
@@ -416,6 +553,16 @@ The scratch directory is removed.
    the facility.
 9. The pull request says: the decisions D-1 to D-8; the security rows; the list of "does not claim"; step
    0's and G1's results; that the human installs.
+10. **(v2)** Each wrong build named in the last column of "Values added in v2" leaves the suite red at the
+    assertion named with it; the commit body says which test.
+11. **(v2)** What v2 changes is in `scripts/install_shared.py`, `scripts/quicknxs-shared`,
+    `doc/shared-installation.md` and `tests/shared_installation_test.py`: `git diff --stat ad1b58b..HEAD`
+    names those four and no other.
+12. **(v2)** G1 is run again at the tip, as before, in a scratch directory whose ancestors are not open; and
+    once more with a parent the script makes with mode 0775: refused without the option, installed with it,
+    the record's list holding that parent.
+13. **(v2)** Step 0 of v2 is in the ledger; B7's instructions are amended there as the row says. The pull
+    request names what is left as it is in v2.
 
 ## 9. Decisions
 
@@ -462,3 +609,42 @@ The scratch directory is removed.
   modes (D-4); the isolated start with no tool of the installer's (D-5, D-6); the record (D-7); the fast
   tests on a made-up repository with a stand-in for pixi, and the real install as G1; step 0 before
   building.
+
+### v2 — 2026-12-09, dispatched, attempt 2 of 3: rejected at the review gate on three items of the install command
+
+**The rejection** (`todo.md` at `e7add88`; the gated commit `ad1b58b`; the gate passed; G1 by the review on
+the gate's host: the real install, the walk of the tree, `--version` with the network blocked, the window
+imported as a start imports it, the tree's paths equal before and after; the start command, the modes, the
+isolation and the refusals hold):
+
+1. S12: where the record's writing fails part way, a file of its name stays, and B3's test of an
+   installation (the record is a file) takes it.
+2. S4, S1, S2: an empty directory another user made is filled; a directory above DIRECTORY that others can
+   write lets them replace the installation, or turn DIRECTORY into a link while it is installed into.
+3. S10: the clone's reflog holds the path of the installer's checkout.
+
+**What changes in this text.** "What v2 asks"; V11 to V13; step 0 of v2; "Behaviours made exact in v2",
+fifteen rows, and the standing sentences they act with; "Left as it is in v2"; "Values added in v2",
+seventeen rows; acceptance 10 to 13.
+
+**Where v1's text fell short.** It guarded the tree and said nothing of where the tree stands: S4's harm
+comes as well through a directory above it. Its test of an installation was that a file is there, not that
+it is a record. S10's row said "in the shared tree" and its guard and value said "the clone's
+configuration": a guard narrower than its row. Step 4 named one directory because this seat's own
+environment came compiled; the real install showed otherwise (G1 was in the plan for that, and did its
+work). Two sentences were not true of what a right build does: "nothing has been made or changed" (git's
+look rewrites the index) and "it calls no program by its name" (`env bash`).
+
+**Type domains** (what each changed path acts on):
+
+- a directory above DIRECTORY: its owner the installer, the user 0, another; its mode with and without
+  write for its group, for others; with and without the sticky bit. The option: given; not given.
+- DIRECTORY when it is there and empty: the installer's; another's. Its name: with a control character;
+  without. During the install: the same directory; replaced.
+- the checkout's `origin` URL: `https` with a user and a password; with a user alone; with none; with a
+  port; `ssh` with a user; the short form of ssh; none.
+- the record's writing: whole; failing part way. The record at a start: whole; cut short; another JSON
+  value; a key missing; a key more.
+- the environment after pixi: there; not there. A file of the package: compiles; does not. `fc-cache`:
+  there and exits 0; exits non-zero; not there.
+- a directory of the tree at the walk: listable; not listable.
