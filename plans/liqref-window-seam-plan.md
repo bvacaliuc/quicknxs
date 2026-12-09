@@ -102,7 +102,7 @@ window calls it.
 | V5 | **Loading one of QuickNXS's own reduced files** parses the header, makes a result for each run, then sets `self.refl` and calls `setNorm` and `addRefList` for each | `mg`, `loadExtraction` |
 | V6 | **`qcalc`** checks `type(refl) is Reflectivity` in its two functions that read a result, and `isinstance(data, MRDataset)` in three that read a dataset; `LRDataset` is a subclass of `MRDataset` | `quicknxs/qcalc.py`; `quicknxs/qreduce.py` |
 | V7 | **A message at INFO** is shown in the status bar by the window's log handler; one at WARNING opens a modal `QMessageBox` | `quicknxs/gui_logging.py`, `QtHandler`; installed in `MainGUI.__init__` |
-| V8 | **The class refuses an option it does not know;** its defaults are 26 keys | `quicknxs/qreduce.py`, `Reflectivity` |
+| V8 | **The class refuses an option it does not know;** its defaults are 25 keys | `quicknxs/qreduce.py`, `Reflectivity` |
 | V9 | **The tests of the window** make `MainGUI([])` under the `offscreen` platform, switch its delayed trigger off, and open the repository's MAGREF files; one asserts `isinstance(gui.refl, Reflectivity)`. No LIQREF raw file is in the repository: the tests of the event reader name files of the facility and skip without them | `tests/main_gui_test.py`; `tests/conftest.py`; `tests/test_event_h5.py` |
 | V10 | **K2's adapter:** `reduce_recipe(recipe)` returns `Result(angles, combined, ...)`; an angle is `Angle(position, run, Q, R, dR, dQ)`; a `Recipe` is plain data; one error type | `quicknxs/liqref/adapter.py` |
 | V11 | **K4's reader:** `open_reduced_file(path, raw_directory, direct_beam_directory, experiment=None)` returns an `Opened` whose `recipe` is K2's | `quicknxs/liqref/reduced_file.py` |
@@ -177,7 +177,7 @@ were.
 
 - `Q`, `R`, `dR`, `dQ`: copies of the angle's arrays, in the order the library gave them; empty where there
   are no points.
-- `options`: a dictionary of its own: the 26 keys of `Reflectivity.DEFAULT_OPTIONS` with their defaults, and
+- `options`: a dictionary of its own: the 25 keys of `Reflectivity.DEFAULT_OPTIONS` with their defaults, and
   `number` the run's text, `P0` and `PN` 0, `scale` 1.0, `normalization` the direct-beam name the settings
   give for that position (a text that is not empty; where there are no points, the text "none").
 - `said`: None, or the sentence that says why there are no points.
@@ -189,7 +189,7 @@ were.
 arrays". Each sentence names its feature and holds the words "not available for LIQREF".
 
 **Values (T3).** Each of the nine names raises `NotAvailable` with the sentence; `hasattr` is false for each.
-`options` holds the 26 keys, and the five values named. A change of one curve's `options`, and of its `Q`,
+`options` holds the 25 keys, and the five values named. A change of one curve's `options`, and of its `Q`,
 changes neither a second curve of the same run nor the kept `Result` (the test shows first that the window's
 own code changes `options` in place: V4). The keys of `NOT_AVAILABLE` are the thirteen, and each sentence holds
 the words.
@@ -544,3 +544,6 @@ of the 113, the window's automatic search for the peak raises while the run is o
 - **Amended at step 0 — 2026-12-09 (A-101); not an attempt.** Step 0 stopped the build: four runs raise in
   the old engine's search for the peak while the window opens them. One row is added to B5's table
   (`calcReflParams`); the rest is as dispatched. The section above says what changed and what holds.
+- **A count corrected at the build — 2026-12-09 (A-102).** `Reflectivity.DEFAULT_OPTIONS` has 25 keys, not
+  26: the Analyst's miscount, flagged by the Developer at its first cycle. Three places of this text say 25
+  now. No clause is added or changed: the clause is the keys of `DEFAULT_OPTIONS`.
