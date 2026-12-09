@@ -861,7 +861,10 @@ def place():
         os.symlink("/dev/zero", path)
     elif case == "socket":
         server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        server.bind(path)
+        here = os.getcwd()
+        os.chdir(directory)
+        server.bind(name)  # a short relative name: a long temporary path would be longer than a socket's address
+        os.chdir(here)
         held.append(server)
     else:
         shutil.copyfile(source, path)
@@ -948,3 +951,28 @@ def test_v5_the_module_reads_through_the_one_place(tmp_path):
             assert line[1] == "refused" and says in line[2], (case, line)
             if case == "eio":
                 assert str(errno.EIO) in line[3], (case, line)
+
+
+
+@pytest.mark.timeout(60)
+def test_v5b_the_module_calls_the_one_place(tmp_path, beam, monkeypatch):
+    """T8 (K25 v2, B7): a recording function in the place of `files.read_regular`: after read_direct_beam, tell by a
+    record with a path and tell by a record with a name, one call each, with the file's path, FILE_BOUND and "the
+    direct-beam file"; FILE_BOUND is 64 MiB."""
+    from quicknxs.liqref import files
+
+    path = write_beam(tmp_path / "beams" / "DB_made_up_1.txt")
+    calls, real = [], files.read_regular
+
+    def recording(*args, **named):
+        calls.append((args, named))
+        return real(*args, **named)
+
+    monkeypatch.setattr(files, "read_regular", recording)
+    for way in (lambda: beam.read_direct_beam(path),
+                lambda: beam.tell(beam.Record("DB_made_up_1.txt", path=path), str(tmp_path / "elsewhere")),
+                lambda: beam.tell(beam.Record("DB_made_up_1.txt"), os.path.dirname(path))):
+        del calls[:]
+        way()
+        assert calls == [((os.path.abspath(path), 64 << 20, "the direct-beam file"), {})], calls
+    assert beam.FILE_BOUND == 64 << 20

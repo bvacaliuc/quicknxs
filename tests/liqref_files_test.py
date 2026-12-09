@@ -36,9 +36,24 @@ def _read_all(files, path, what="the made-up file"):
 
 
 def _socket_at(path):
+    """A socket bound at ``path``, by a short relative name from inside its directory (a long temporary path would
+    be longer than a socket's address may be)."""
     server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    server.bind(path)
+    here = os.getcwd()
+    os.chdir(os.path.dirname(path))
+    try:
+        server.bind(os.path.basename(path))
+    finally:
+        os.chdir(here)
     return server
+
+
+def _left_in(holder):
+    """What a pipe still holds, read without waiting: b"" when it holds nothing (the assertion then fails)."""
+    try:
+        return os.read(holder, 65536)
+    except BlockingIOError:
+        return b""
 
 
 def _is(args, target):
@@ -199,7 +214,7 @@ def test_what_is_put_at_the_path_after_the_look(tmp_path, files, monkeypatch):
         box = swapped(path, lambda: os.replace(pipe, path))
         assert stat.S_ISFIFO(os.lstat(path).st_mode)
         assert isinstance(box.get("error"), LiqrefError) and after in str(box["error"]), box
-        assert os.read(holder, 65536) == written  # nothing was read from the pipe
+        assert _left_in(holder) == written  # nothing was read from the pipe
     finally:
         os.close(holder)
     path = regular("link-to-device")
@@ -438,3 +453,141 @@ def test_no_descriptor_is_left_open(tmp_path, files, monkeypatch):
             server.close()
     _refused(lambda: _read_all(files, str(tmp_path / "a\x00b")))
     assert _descriptors() == before, "a NUL in the path"
+
+
+
+# ------------------------------------------------------------------------------------------------ v2
+@pytest.mark.timeout(60)
+def test_v2_a_block_device_at_the_look(tmp_path, files, monkeypatch):
+    """T2 (v2; B2): a status that says "block device", given for the path by a function in the place of `os.stat`:
+    refused at the look, and `os.open` not called."""
+    path = tmp_path / "made-up.dat"
+    path.write_bytes(b"made up\n")
+    target, real_stat, opens, real_open = str(path), os.stat, [], os.open
+
+    def looked(where, *args, **named):
+        answer = real_stat(where, *args, **named)
+        if _is((where,), target):
+            return os.stat_result((stat.S_IFBLK | 0o600,) + tuple(answer)[1:10])
+        return answer
+
+    monkeypatch.setattr(os, "stat", looked)
+    monkeypatch.setattr(os, "open", lambda where, *a, **k: (opens.append(where), real_open(where, *a, **k))[1])
+    _refused(lambda: _read_all(files, target), "the made-up file is not a regular file: it is not opened")
+    assert opens == [], opens
+
+
+@pytest.mark.timeout(60)
+def test_v2_the_descriptor_is_blocking_for_the_read(tmp_path, files, monkeypatch):
+    """T3 (v2; B2): once the descriptor is seen to be a regular file it is blocking for the read; for a pipe put at
+    the path after the look it is never set so."""
+    from quicknxs.liqref.adapter import LiqrefError
+
+    path = tmp_path / "made-up.dat"
+    path.write_bytes(b"made up\n")
+    with files.open_regular(str(path), "the made-up file") as (handle, _status):
+        assert os.get_blocking(handle.fileno()) is True
+    set_to, real_set = [], os.set_blocking
+    monkeypatch.setattr(os, "set_blocking", lambda fd, blocking: (set_to.append(blocking), real_set(fd, blocking))[1])
+    other = str(tmp_path / "pipe-after")
+    with open(other, "wb") as handle:
+        handle.write(b"made up\n")
+    pipe = str(tmp_path / "a-pipe")
+    os.mkfifo(pipe)
+    with monkeypatch.context() as patch:
+        _swap_at_the_look(patch, other, lambda: os.replace(pipe, other))
+        box = _in_a_thread(lambda: _read_all(files, other), 10, lambda: _free_a_pipe(other))
+    assert isinstance(box.get("error"), LiqrefError) and True not in set_to, (box, set_to)
+
+
+@pytest.mark.timeout(120)
+def test_v2_an_error_at_the_close(tmp_path, files, monkeypatch):
+    """T5 (v2; B2, B4): an input/output error put into the closing of the descriptor: K2's error with it as the
+    cause, through open_regular, read_regular, open_reduced_file and read_direct_beam."""
+    from quicknxs.liqref import direct_beam, reduced_file
+    from tests.liqref_direct_beam_test import write_beam
+    from tests.liqref_reduced_file_test import write_sequence
+
+    plain = tmp_path / "made-up.dat"
+    plain.write_bytes(b"made up\n")
+    sequence = write_sequence(tmp_path / "sequence")
+    beam = write_beam(tmp_path / "beam" / "DB_made_up_1.txt")
+    raw, beams = tmp_path / "raw", tmp_path / "beams"
+    raw.mkdir()
+    beams.mkdir()
+    for target, call in ((str(plain), lambda: _read_all(files, str(plain))),
+                         (str(plain), lambda: files.read_regular(str(plain), 100, "the file")),
+                         (sequence, lambda: reduced_file.open_reduced_file(sequence, str(raw), str(beams))),
+                         (beam, lambda: direct_beam.read_direct_beam(beam))):
+        tracked, real_open, real_close = set(), os.open, os.close
+
+        def opening(where, *args, target=target, **named):
+            fd = real_open(where, *args, **named)
+            if _is((where,), target):
+                tracked.add(fd)
+            return fd
+
+        def closing(fd):
+            real_close(fd)
+            if fd in tracked:
+                tracked.discard(fd)
+                raise OSError(errno.EIO, "made up: input/output error at the close")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "open", opening)
+            patch.setattr(os, "close", closing)
+            error = _refused(call)
+        assert isinstance(error.__cause__, OSError) and error.__cause__.errno == errno.EIO, (target, error.__cause__)
+
+
+SMALL_MEMORY = r"""
+import os, resource, sys
+resource.setrlimit(resource.RLIMIT_AS, (1 << 30, 1 << 30))
+from quicknxs.liqref import files
+content, status = files.read_regular(sys.argv[1], 2 << 30, "the made-up file")
+print("read", content)
+"""
+
+
+@pytest.mark.timeout(120)
+def test_v2_the_whole_content_in_pieces(tmp_path, files, monkeypatch):
+    """T4 (v2; B3): a file of ten bytes read in a child whose memory is limited to less than the bound: its content,
+    no error; the pieces asked for are none larger than 1 MiB, and for a file that grew past the bound none is asked
+    for once more than the bound is held."""
+    import builtins
+
+    ten = tmp_path / "ten.dat"
+    ten.write_bytes(b"0123456789")
+    done = subprocess.run([sys.executable, "-c", SMALL_MEMORY, str(ten)], capture_output=True, text=True, timeout=100)
+    assert done.returncode == 0 and done.stdout.strip() == "read b'0123456789'", (done.stdout, done.stderr[-1500:])
+    asked, real_open = [], builtins.open
+
+    def counting(file, *args, **named):
+        handle = real_open(file, *args, **named)
+        return _Asked(handle, asked) if isinstance(file, int) else handle
+
+    monkeypatch.setattr(builtins, "open", counting)
+    large = tmp_path / "large.dat"
+    with real_open(str(large), "wb") as handle:
+        handle.write(b"x" * (3 << 20))
+    content, _status = files.read_regular(str(large), 4 << 20, "the made-up file")
+    assert len(content) == 3 << 20 and asked and max(size for size, _given in asked) <= 1 << 20, asked[:5]
+    del asked[:]
+    grows = tmp_path / "grows.dat"
+    grows.write_bytes(b"x" * (1 << 20))
+    real_fstat = os.fstat
+
+    def looked(descriptor, *args, **named):
+        answer = real_fstat(descriptor, *args, **named)
+        with real_open(str(grows), "ab") as more:
+            more.write(b"y" * (2 << 20))
+        return answer
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fstat", looked)
+        _refused(lambda: files.read_regular(str(grows), 1 << 20, "the made-up file"), "more than")
+    held = 0
+    for size, given in asked:
+        assert held <= 1 << 20 and size <= 1 << 20, asked  # nothing asked for once more than the bound is held
+        held += given
+    assert held > 1 << 20, asked
