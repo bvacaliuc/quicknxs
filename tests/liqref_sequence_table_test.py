@@ -723,3 +723,49 @@ def test_magrefs_writers_while_the_sequence_is_shown(window):
     for _ in range(5):
         gui.calcReflParams()
     assert calls == []
+
+
+# ------------------------------------------------------------------------------------------------ T11
+@pytest.mark.timeout(300)
+def test_the_leg(window, tmp_path, monkeypatch):
+    """T11 (B11): the leg is found, named and ordered (36: after 35, before 40); the walk of one row
+    (``table_truth.walk``, given the window, the recipe, the positions and the two functions that give a run's path
+    and compare a curve) with the window's reduction stood in: a made-up recipe of three runs holds; a stand-in window
+    whose table shows one wrong cell (the program's own module made to give it) fails, naming the row, the position
+    and the column, with no number of four digits or more. (Steps 3 and 5 wait on step 0's stop: not built.)"""
+    import re
+
+    import numpy as np
+
+    from gate import runner, table_truth
+    from quicknxs import results
+    from quicknxs.liqref import sequence
+
+    legs = {leg.NAME: leg for leg in runner.discover()}
+    assert not any(isinstance(leg, runner.LoadFailure) for leg in legs.values())
+    assert legs["ground-truth-window-table"].ORDER == 36
+    assert (legs["ground-truth-window-bands"].ORDER, legs["reference-leak"].ORDER) == (35, 40)
+    gui = window.gui
+    paths = {"/made/up/REF_L_%d.nxs.h5" % run: run for run in RUNS}
+    monkeypatch.setattr(gui, "fileOpen", lambda path, do_plot=True: _active(gui, _lr(paths[path])))
+    reference = Reducer()(_recipe(window.raw))
+
+    def compare(position, path):
+        return np.allclose(np.loadtxt(path)[:, 1], reference.angles[position - 1].R)
+
+    def walk(scratch):
+        gui.liqref = _model(window.raw)
+        results.use(gui.liqref)
+        gui.trigger = lambda action, *args: None  # the leg's recorder: no drawing made
+        os.makedirs(str(tmp_path / scratch))
+        return table_truth.walk(gui, 7, gui.liqref.recipe, list(enumerate(RUNS, 1)),
+                                lambda run: "/made/up/REF_L_%d.nxs.h5" % run, compare, str(tmp_path / scratch))
+
+    assert walk("holds") == []
+    assert gui.liqref.reductions == 1
+    text = sequence.text
+    monkeypatch.setattr(sequence, "text", lambda value: "999" if value == 0.5 else text(value))
+    problems = walk("one-wrong-cell")
+    assert problems and "manifest row 7, position 2, column Scale" in problems[0], problems
+    for detail in problems + [table_truth.failing(7, 2, "Scale", "made up")]:
+        assert not re.search(r"\d{4,}", detail), detail
