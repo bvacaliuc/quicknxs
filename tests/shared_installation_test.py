@@ -45,7 +45,7 @@ here = os.getcwd()
 cache = os.environ["PIXI_CACHE_DIR"]
 if os.environ.get("STANDIN_OUTSIDE"):
     cache = os.path.join(os.path.dirname(here), "beside-cache")
-envs = os.path.join(cache, "envs", "made-up-1234", "envs")
+envs = os.path.join(cache, "envs", "made-up-environment", "envs")
 env = os.path.join(envs, "default")
 for part in ("bin", "conda-meta", os.path.join("etc", "conda", "activate.d")):
     os.makedirs(os.path.join(env, part))
