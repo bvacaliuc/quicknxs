@@ -2,7 +2,10 @@
 
 **Campaign:** `liqref` · **Leaf:** `liqref-sequence-table` (K7; refs `triage/liqref-sequence-table`, `feature/liqref-sequence-table`, `qa/liqref-sequence-table`) ·
 **Status:** dispatched 2026-12-09, attempt 1 of 3. Staged the same day against K9's first build; sealed against
-the tip K9 passed with, `3486569`.
+the tip K9 passed with, `3486569`. **Amended at the build 2026-12-09 on the Developer's three stops (not an
+attempt):** the last condition of step 0 and of B11's step 5; the text of K20's sentence (B9); one assertion
+of K20's v2 test taken into the scope (item 6). The revision history says where the dispatched text fell
+short and what the build does now.
 **Base:** `feature/liqref-display-bands` at `3486569` (K9's passing tip; it holds K11's line, K10's, K20's, K25's and K24's) ·
 **PR:** draft; stacked on K9's request; only the human merges ·
 **Requirement:** R4, R10 · **Review domains:** ui (block), design (advise) ·
@@ -35,6 +38,9 @@ Campaign: liqref
      sequence, K7's sentence for that state (B8); elsewhere K20's sentence, with its new text (B9).
    - a test of K20's, K10's, K11's or K9's that holds the text of `NOT_AVAILABLE["reduction table"]` as
      written out: that text.
+   - **added at the build:** `tests/liqref_window_seam_test.py::test_what_is_not_available_says_so_v2`
+     (K20's): the one assertion after its `automaticExtraction`, which held the table to no row, and the
+     words of its docstring that say so (B10's values, the seventh).
    Each such change is named in the developer's notes with the line it replaces.
 
 **Out.**
@@ -162,11 +168,18 @@ One premise of the leg cannot be run at this seat. The Developer runs it first a
 **(a) The first angle follows its factor.** For each of the 45 manifest rows: K2's `reduce_recipe` with the
 row's recipe as it is, and again with `ScaleFactor[0]` twice what it is. Count the rows where the second
 call's first angle has `R` and `dR` equal to twice the first call's (within 1e-12 relative), `Q` and `dQ`
-equal, and an `R` above 0 among them. **Expected: 45 of 45** (V5, V6). The premise would pass wrongly on an
-angle whose `R` is 0 throughout, which the last condition excludes.
+equal, and an `R` that is not 0 among them. **Expected: 45 of 45** (V5, V6). The premise would pass wrongly
+on an angle whose `R` is 0 throughout, which the last condition excludes.
 
 **Stop** where the count is below 45: write the count and what differs to the ledger and do not build B11's
 step 3; the rest of the work order does not depend on it.
+
+**Amended at the build.** As dispatched the last condition read "an `R` above 0 among them". That excluded
+more than it was written for: an angle whose `R` is below 0 throughout (a subtracted background can leave
+one) follows its factor as tellingly as one above 0, and only an angle that is 0 throughout passes for
+nothing. The first run stopped on the condition as dispatched; its record is in the ledger. Step 0 is run
+once more with the condition as it reads now, the count is written beside the first, and B11's steps 3 and 5
+are built where it is 45.
 
 ## 3. Design — behaviours
 
@@ -525,8 +538,12 @@ K10's scope), the sentence is remembered as one said inside a busy scope is, so 
 once more. Where `will_reduce` is false it is said once and not remembered. K9's sentence after a change of
 the bands (`_commit_bands`) is said the same way.
 
-K20's sentence of "reduction table" becomes: `A LIQREF run is kept in the reduction table as an angle of an
-open sequence: open the sequence's reduced file with Load Extraction first.`
+K20's sentence of "reduction table" becomes, on one line: `The reduction table is not available for LIQREF
+without an open sequence: open a sequence's reduced file with Load Extraction first; Keep Item in List then
+adds the run looked at as an angle.` (Amended at the build. As dispatched it read `A LIQREF run is kept in
+the reduction table as an angle of an open sequence: open the sequence's reduced file with Load Extraction
+first.`, which does not hold the words "not available for LIQREF" that K20 asks of every sentence of
+`NOT_AVAILABLE`.)
 
 **Values.** After B7's first row, with the window's delayed trigger answered at once: the sentence was said
 twice, and the status bar's message is the sentence. With a LIQREF dataset of run 100 looked at (no
@@ -560,6 +577,12 @@ position), row 1's `Scale` typed `2`: said once; then `with gui.busy(u'made up')
   `reduction_list` holds one entry, and the row's first cell is that file's number.
 - The repository's MAGREF file active, the table MAGREF's: over five `calcReflParams` no item of the table
   is taken, put or made (the test counts the calls of `setItem`, `takeItem` and `setColumnCount`: none).
+- **Added at the build** (K20's v2 test, the scope's item 6; run at the Analyst's seat on the build at
+  `bb0c0fb`): `automaticExtraction` given the repository's LIQREF sample, the model holding a recipe of
+  three runs: K20's sentence of "automatic extraction" is the status bar's message, as before;
+  `reduction_list` is `[]`, as before; the table is the sequence's, 15 columns and three rows, each row's
+  `Run` cell that position's run; and the model's runs are the three it was given (the sample is not made
+  an angle). The same with no recipe given: 13 columns and no row, as K20 has it.
 
 ### B11 — the leg `ground-truth-window-table`
 
@@ -583,7 +606,7 @@ drawing asked for is recorded and not made, and the leg reduces where it says, w
    type included); then for each position `fileOpen`, `calc_refl()`, the curve written and held to the
    reference's hashes by K1's comparison; the model reduced twice in all.
 5. The result kept at step 3 has `R` and `dR` twice step 4's first angle's (within 1e-12 relative), `Q` and
-   `dQ` equal, and an `R` above 0.
+   `dQ` equal, and an `R` that is not 0 (amended at the build, as step 0's condition is).
 6. No dialog was asked for and nothing was raised in a slot.
 
 A failure names the manifest row, the position and the column, never an experiment, a sequence or a run.
@@ -598,6 +621,14 @@ that give a run's path and compare a curve, as K9's is, so that a test can run i
   the dataset is LIQREF's under a result that is not. **The input on which the old words and B8 meet:** a
   LIQREF dataset looked at, its LIQREF result, and a sequence open: K20's sentence then, an angle added (or
   its refusal said) now.
+- K20, and K9's plan after it: each sentence of `NOT_AVAILABLE` "holds 'not available for LIQREF'": holds,
+  with B9's text as amended at the build. **The input on which they meet:** K20's own test of the thirteen
+  sentences, `tests/liqref_model_test.py::test_the_liqref_result`, which is outside the scope and stays as it
+  is: green with the amended text, red with the dispatched one (both run at the Analyst's seat).
+- K20 v2: after `automaticExtraction` of a LIQREF file "the table empty": MAGREF's list is empty, as K20 has
+  it; where a sequence is open the table is the sequence's (D-3), and the assertion of K20's test that held
+  it to no row is the scope's (item 6). **The input on which they meet:** no sequence open: 13 columns and
+  no row (B10's seventh value).
 - K20: "Cutting points is not available for LIQREF": holds; `stripOverlap` says it too where the table is
   the sequence's (B10).
 - K11, B5: "MAGREF's lists are not cleared" by a LIQREF file opened: holds; K7 clears neither list.
@@ -699,7 +730,7 @@ and keeps the recipe it is given), and a LIQREF dataset is an `LRDataset` made i
 | T8 | B8 | each row of B8's table |
 | T9 | B9 | the two values; K20's sentence's new text |
 | T10 | B10 | each of B10's values |
-| T11 | B11 | the leg is found, named and ordered (36: after 35, before 40); the walk of one row with the window's reduction stood in and a made-up recipe of three runs: it holds; with a stand-in window whose table shows one wrong cell: it fails naming the row, the position and the column; with a stand-in reduction that ignores `ScaleFactor`: step 5 fails |
+| T11 | B11 | the leg is found, named and ordered (36: after 35, before 40); the walk of one row with the window's reduction stood in and a made-up recipe of three runs: it holds; with a stand-in window whose table shows one wrong cell: it fails naming the row, the position and the column; with a stand-in reduction that ignores `ScaleFactor`: step 5 fails; **added at the build:** with a stand-in reduction whose first angle's `R` is below 0 throughout and follows the factor: the walk holds; with one whose first angle's `R` is 0 throughout: step 5 fails |
 
 ### On the facility
 
@@ -762,6 +793,8 @@ Each mutation is made once, alone, and the test named goes red.
 | M10e | B10 | T10 | `addRefList` writes MAGREF's row into the sequence's table | 13 columns and one row |
 | M11a | B11 | T11 | the leg reads the cells through the program's own module | the stand-in window with one wrong cell |
 | M11b | B11 | T11 | step 5 not asked | the stand-in reduction that ignores `ScaleFactor` |
+| M11c | B11 | T11 | step 5 asks for an `R` above 0 (the condition as dispatched) | the stand-in below 0 throughout: the walk holds |
+| M11d | B11 | T11 | step 5 without its last condition | the stand-in that is 0 throughout: step 5 fails |
 
 ## 8. Acceptance criteria
 
@@ -821,7 +854,7 @@ Each is this seat's, made for this work order, and is named in the draft request
 | B8 | T8 | M8a, M8b, M8c, M8d |
 | B9 | T9 | M9a, M9b |
 | B10 | T10 | M10a, M10b, M10c, M10d, M10e |
-| B11 | T11 | M11a, M11b |
+| B11 | T11 | M11a, M11b, M11c, M11d |
 
 ## Revision history
 
@@ -836,3 +869,20 @@ Each is this seat's, made for this work order, and is named in the draft request
   LIQREF result, after reading how the old engine's own loading calls `addRefList` (V14): without it, a file
   of the old engine loaded while a LIQREF run is looked at would add that run to the sequence. One value and
   one wrong build (M8d) hold it.
+- **Amended at the build — 2026-12-09 (A-144), not an attempt:** on the Developer's three stops, each
+  reproduced at the Analyst's seat on the build at `bb0c0fb`. **Where the dispatched text fell short:**
+  (1) The last condition of step 0 and of B11's step 5, "an `R` above 0", was written to exclude an angle
+  that is 0 throughout and excluded more: an angle below 0 throughout, where the relation tells as much. It
+  reads "an `R` that is not 0" now, and has a value on each side, which it did not have (T11's two new
+  stand-ins; M11c, M11d).
+  (2) B9's text of K20's sentence did not hold the words K20's own test asks of every sentence of
+  `NOT_AVAILABLE`: a standing sentence this plan did not list. The text holds them now; that test stays as
+  it is and outside the scope.
+  (3) D-3 changes what K20's v2 test finds in the table after `automaticExtraction` with a sequence open,
+  and the scope did not name that assertion. It is named now (item 6), with its values (B10's seventh).
+  Nothing else of B1 to B11 changes. **What the build does now:** the sentence's text in `model.py` and
+  where K7's own test writes it out; the one assertion of K20's v2 test and its docstring's words; step 0
+  once more with the condition as amended, its count beside the first; then B11's steps 3 and 5, T11's two
+  new stand-ins, and M11b, M11c and M11d. **Type domains:** step 5's condition: a first angle above 0, one
+  below 0 throughout, one 0 throughout; the sentence: the three states in which `addRefList` says it (the
+  standing sentences); the assertion of K20's test: a sequence open, and none.
