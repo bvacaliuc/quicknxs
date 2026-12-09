@@ -181,6 +181,130 @@ class BusyScopeTest(unittest.TestCase):
     self.assertEqual(self.gui._busy_depth, 0)
     self.assertIsNone(QApplication.overrideCursor())
 
+  def test_liqref_reduction_announces_before_reducing(self):
+    """K10, B2 (T2): where the window's LIQREF model is pending, calc_refl reduces inside the program's busy scope:
+    inside the stood-in reduction the indicator shows the message and a scope is open; afterwards "Complete", no
+    scope, no cursor. A second calc_refl reduces nothing and opens no scope. A reduction that raises K2's error
+    leaves no scope and no cursor. Every number and name here is made up."""
+    from quicknxs.liqref import adapter
+
+    seen, calls = [], []
+
+    def reduce_recipe(recipe):
+      calls.append(1)
+      seen.append((self.gui.activity_indicator.text(), self.gui._busy_depth))
+      return _liqref_result(list(recipe.runs))
+
+    self.gui.liqref.set_recipe(_liqref_recipe())
+    _liqref_active(self.gui, _LIQREF_RUNS[1])
+    self.assertTrue(self.gui.liqref.pending)
+    with patch.object(adapter, 'reduce_recipe', reduce_recipe):
+      self.gui.calc_refl()
+      self.assertEqual(seen, [(u'Reducing LIQREF sequence...', 1)])
+      self.assertEqual(self.gui._busy_depth, 0)
+      self.assertEqual(self.gui.activity_indicator.text(), u'Complete')
+      self.assertIsNone(QApplication.overrideCursor())
+      with patch.object(self.gui, '_activity_begin', wraps=self.gui._activity_begin) as begun:
+        self.gui.calc_refl()
+      self.assertEqual(len(calls), 1)
+      self.assertEqual(begun.call_count, 0)
+
+    def refusing(recipe):
+      raise adapter.LiqrefError('made up: the library refused')
+
+    self.gui.liqref.set_recipe(_liqref_recipe(runs=_LIQREF_RUNS[:2]))
+    self.assertTrue(self.gui.liqref.pending)
+    with patch.object(adapter, 'reduce_recipe', refusing):
+      self.gui.calc_refl()
+    self.assertEqual(self.gui._busy_depth, 0)
+    self.assertIsNone(QApplication.overrideCursor())
+    self.assertTrue(self.gui.refl.said)
+
+    # the model keeps K2's error and any other Exception; only an interrupt leaves the reduction, and the scope is
+    # left for it too
+    def interrupted(recipe):
+      raise KeyboardInterrupt()
+
+    self.gui.liqref.set_recipe(_liqref_recipe(runs=_LIQREF_RUNS[1:]))
+    self.assertTrue(self.gui.liqref.pending)
+    with patch.object(adapter, 'reduce_recipe', interrupted):
+      with self.assertRaises(KeyboardInterrupt):
+        self.gui.calc_refl()
+    self.assertEqual(self.gui._busy_depth, 0)
+    self.assertIsNone(QApplication.overrideCursor())
+
+    # (v2) a run the pending sequence does not hold: no scope over three calc_refl, nothing reduced
+    model = self.gui.liqref
+    model.set_recipe(_liqref_recipe())
+    _liqref_active(self.gui, 86519)
+    self.assertTrue(model.pending)
+    del calls[:], seen[:]
+    before = model.reductions  # the window's model counts over the whole test: what these calls add is asked
+    with patch.object(adapter, 'reduce_recipe', reduce_recipe), \
+        patch.object(self.gui, '_activity_begin', wraps=self.gui._activity_begin) as begun:
+      for _tick in range(3):
+        self.gui.calc_refl()
+    self.assertEqual((begun.call_count, model.reductions - before, len(self.gui.refl.Q)), (0, 0, 0))
+    # (v2) a setting changed after a reduction: the next calc_refl for a run of the sequence reduces in the scope
+    _liqref_active(self.gui, _LIQREF_RUNS[1])
+    before = model.reductions
+    with patch.object(adapter, 'reduce_recipe', reduce_recipe):
+      self.gui.calc_refl()
+      recipe = model.recipe
+      recipe.settings['DBname'] = list(recipe.settings['DBname'][::-1])
+      model.set_recipe(recipe)
+      self.gui.calc_refl()
+    self.assertEqual(seen, [(u'Reducing LIQREF sequence...', 1)] * 2)
+    self.assertEqual(model.reductions - before, 2)
+    # (v2) after a reduction that failed: no scope, nothing reduced again
+    model.set_recipe(_liqref_recipe(runs=_LIQREF_RUNS[1:]))
+    with patch.object(adapter, 'reduce_recipe', refusing):
+      self.gui.calc_refl()
+      count = model.reductions
+      with patch.object(self.gui, '_activity_begin', wraps=self.gui._activity_begin) as begun:
+        self.gui.calc_refl()
+    self.assertEqual((begun.call_count, model.reductions), (0, count))
+
+
+# K10's made-up LIQREF sequence for the test above (no file: a made-up LRDataset in a made-up container)
+_LIQREF_RUNS = [86511, 86512, 86513]
+
+
+def _liqref_result(runs):
+  import numpy as np
+  from quicknxs.liqref.adapter import Angle, Curve, Result
+
+  angles = tuple(Angle(position, run, np.array([0.01, 0.02]) * position, np.array([1.0, 0.5]),
+                       np.array([0.1, 0.05]), np.array([0.001, 0.002])) for position, run in enumerate(runs, 1))
+  return Result(angles, Curve(np.array([0.01]), np.array([1.0]), np.array([0.1]), np.array([0.001])), {}, 'made-up',
+                '1' * 40, '')
+
+
+def _liqref_recipe(runs=_LIQREF_RUNS):
+  from quicknxs.liqref.adapter import Recipe
+
+  return Recipe(runs=list(runs), settings={'DBname': ['DB_made_up_%d.txt' % (i + 1) for i in range(len(runs))]},
+                experiment='IPTS-97591', raw_directory='/made/up/raw', direct_beam_directory='/made/up/beams')
+
+
+class _LiqrefContainer(object):
+  def __init__(self, dataset):
+    self.dataset, self.number, self.lambda_center = dataset, dataset.number, dataset.lambda_center
+
+  def __getitem__(self, key):
+    return [self.dataset][key] if isinstance(key, (int, slice)) else self.dataset
+
+  def __len__(self):
+    return 1
+
+
+def _liqref_active(gui, run):
+  from quicknxs.qreduce import LRDataset
+
+  dataset = LRDataset()
+  dataset.number, dataset.origin, dataset.read_options = run, ('/made/up/REF_L_%d.nxs.h5' % run, 'x'), {}
+  gui.channels, gui.active_channel, gui.active_data = ['x'], 'x', _LiqrefContainer(dataset)
+
 
 if __name__ == '__main__':
   unittest.main()

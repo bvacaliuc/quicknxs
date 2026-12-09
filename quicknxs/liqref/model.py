@@ -11,6 +11,11 @@ error of another type: each is kept as a result is; an interrupt or an exit of t
 nothing is kept for it), it gives a result with no points and a sentence that says which. ``open(...)`` opens a reduced
 file with K4's reader and makes its recipe the model's; if the reader refuses, the model is what it was.
 
+For the window's drawing (K10): ``pending`` says that the next ``result()`` will reduce (a recipe kept and nothing
+kept for it); ``curves()`` gives one LIQREF result for each angle, ``combined()`` the combined curve's arrays as
+copies; ``open`` also reads the opened file's data block, and ``opened_curve`` (its first four columns) or
+``opened_said`` (why it was not read) hold what came of it: a file whose curve cannot be read still opens.
+
 ``LiqrefReflectivity`` is what a reader of the curve needs and no more: ``Q``, ``R``, ``dR``, ``dQ`` (copies, in the
 library's order), ``options`` (a dictionary of its own: ``Reflectivity.DEFAULT_OPTIONS`` with their defaults, and
 ``number``, ``P0``, ``PN``, ``scale`` and ``normalization`` set), ``said`` (None, or why there are no points),
@@ -84,6 +89,40 @@ def _empty(run, said):
     return LiqrefReflectivity([], [], [], [], _options(run, "none"), said)
 
 
+def _data_block(path):
+    """``(curve, None)``: the first four columns of the data lines of the file at ``path`` as ``Q``, ``R``, ``dR``,
+    ``dQ``; or ``(None, why)`` where the file is not read, a data line has fewer than four columns or holds text
+    that is no number, or there is no data line (K10, B3). The file is read once, whole, through the package's one
+    reader of a file (K25) with K4's bound."""
+    import numpy
+
+    from quicknxs.liqref import files
+    from quicknxs.liqref.adapter import Curve
+    from quicknxs.liqref.reduced_file import FILE_BOUND
+
+    try:
+        content, _status = files.read_regular(path, FILE_BOUND, "the file")
+    except LiqrefError as error:
+        return None, "the opened file's curve is not read: %s" % error
+    rows = []
+    for number, line in enumerate(content.decode("utf-8", "replace").split("\n"), 1):
+        fields = line.split()
+        if not fields or line.lstrip().startswith("#"):
+            continue
+        if len(fields) < 4:
+            return None, "the opened file's curve is not read: its line %d has %d columns, not four" % (
+                number, len(fields))
+        try:
+            rows.append([float(field) for field in fields])
+        except ValueError:
+            return None, "the opened file's curve is not read: its line %d holds text that is no number" % number
+    if not rows:
+        return None, "the opened file's curve is not read: it has no data line"
+    width = min(len(row) for row in rows)
+    columns = numpy.array([row[:width] for row in rows], dtype=float)
+    return Curve(*(columns[:, index].copy() for index in range(4))), None
+
+
 def _equal(a, b):
     """Equal and of the same type, through lists, tuples and dictionaries."""
     if type(a) is not type(b):
@@ -105,9 +144,31 @@ class Model(object):
 
     def __init__(self, reduce=None):
         self._reduce, self._recipe, self._kept, self.reductions = reduce, None, None, 0
+        self.opened_curve, self.opened_said = None, None
 
     def set_recipe(self, recipe):
         self._recipe = None if recipe is None else copy.deepcopy(recipe)
+        self.opened_curve, self.opened_said = None, None
+
+    @property
+    def pending(self):
+        """True where a recipe is kept and neither a result nor an error is kept for it: the next ``result()``
+        reduces (K10, B1). It reduces nothing."""
+        return self._recipe is not None and (self._kept is None or not _same(self._kept[0], self._recipe))
+
+    def will_reduce(self, run):
+        """True where asking ``curve(run)`` now would reduce: the model is ``pending`` and ``run`` is a position's run
+        of the sequence, as ``curve`` decides it (``_position``). It reduces nothing (K10 v2, B1)."""
+        return self.pending and self._position(run) is not None
+
+    def _position(self, run):
+        """The first position of the kept recipe's sequence that holds ``run``, or None: no recipe; ``run`` not a
+        whole number (a truth value is none); the sequence does not hold it. ``curve`` and ``will_reduce`` both ask
+        this, so that the two do not decide apart."""
+        if self._recipe is None or isinstance(run, bool) or not isinstance(run, int):
+            return None
+        runs = list(self._recipe.runs)
+        return runs.index(run) + 1 if run in runs else None
 
     @property
     def recipe(self):
@@ -118,7 +179,33 @@ class Model(object):
 
         opened = open_reduced_file(path, raw_directory, direct_beam_directory, experiment)
         self.set_recipe(opened.recipe)
+        self.opened_curve, self.opened_said = _data_block(path)  # for looking; the open stands without it (K10, B3)
         return opened
+
+    def curves(self):
+        """One LIQREF result for each angle of the kept result, in the positions' order, each as ``curve(run)``
+        gives it; none with no recipe or a kept error. It reduces where ``result()`` would (K10, B1)."""
+        if self._recipe is None:
+            return []
+        try:
+            result = self.result()
+        except Exception:  # noqa: BLE001 -- a kept error, of whichever type: no curves
+            return []
+        return [self.curve(angle.run) for angle in sorted(result.angles, key=lambda angle: angle.position)]
+
+    def combined(self):
+        """The kept result's combined curve, ``Q``, ``R``, ``dR``, ``dQ`` as copies; None with no recipe or a kept
+        error. It reduces where ``result()`` would (K10, B1)."""
+        from quicknxs.liqref.adapter import Curve
+
+        if self._recipe is None:
+            return None
+        try:
+            result = self.result()
+        except Exception:  # noqa: BLE001 -- a kept error, of whichever type: no combined curve
+            return None
+        curve = result.combined
+        return Curve(_copy(curve.Q), _copy(curve.R), _copy(curve.dR), _copy(curve.dQ))
 
     def forget(self):
         self._kept = None
@@ -147,10 +234,9 @@ class Model(object):
             return _empty(run, "%r is not a run number" % (run,))
         if self._recipe is None:
             return _empty(run, "no sequence is open in the model for LIQREF run %s" % run)
-        runs = list(self._recipe.runs)
-        if run not in runs:
+        position = self._position(run)
+        if position is None:
             return _empty(run, "run %s is not in the model's sequence" % run)
-        position = runs.index(run) + 1
         try:
             result = self.result()
         except Exception as error:  # noqa: BLE001 -- a kept error, of whichever type: no points and its sentence
