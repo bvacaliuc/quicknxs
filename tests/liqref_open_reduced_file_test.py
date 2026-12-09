@@ -65,6 +65,7 @@ def test_the_look(tmp_path, monkeypatch):
                  str(tmp_path / "a\x00b.dat"), str(tmp_path) + "/\ud800.dat"):
         assert reduced_file.look(path) is None, path
     calls, opened = [], []
+    real_file = _library_file(tmp_path, "stood-in")  # a real file of the new workflow: the look must not read it itself
     monkeypatch.setattr(files, "open_regular", lambda *args, **named: opened.append(args))
     for answer, expected in ((({"experiment_id": "E"}, 0.0), reduced_file.Looked("E")),
                              (({"experiment_id": "E"}, 0.0, None), reduced_file.Looked("E")),
@@ -77,8 +78,8 @@ def test_the_look(tmp_path, monkeypatch):
 
         monkeypatch.setattr(reduced_file, "_header", header)
         del calls[:]
-        assert reduced_file.look("/made/up/REFL_1_combined.dat") == expected, answer
-        assert calls == ["/made/up/REFL_1_combined.dat"]
+        assert reduced_file.look(real_file) == expected, answer
+        assert calls == [real_file]
     assert opened == []
 
 
