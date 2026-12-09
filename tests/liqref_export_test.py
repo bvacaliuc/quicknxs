@@ -164,3 +164,353 @@ def test_the_adapter_keeps_the_files_the_library_writes(adapter, tmp_path, monke
     assert os.listdir(str(outside)) == []
     plain = real_adapter.reduce_recipe(recipe_of(real_adapter, tmp_path))
     assert plain.files == () and Library.calls[-1]["save"] is False and Library.calls[-1]["save_all"] is False
+
+
+# ------------------------------------------------------------------------------------------------ T6
+NAMES = ("made-up-1.dat", "made-up-2.dat", "made-up-3.dat")
+CONTENTS = (b"made up one\n", b"made up two\n" * 3, b"made up three\n")
+
+
+def _export():
+    from quicknxs.liqref import export
+
+    return export
+
+
+def _state_of(directory):
+    """{name: bytes, or the kind of what stands there} of a directory, links not followed."""
+    import stat as kinds
+
+    seen = {}
+    for name in sorted(os.listdir(directory)):
+        path = os.path.join(directory, name)
+        mode = os.lstat(path).st_mode
+        if kinds.S_ISLNK(mode):
+            seen[name] = "link to %s" % os.readlink(path)
+        elif kinds.S_ISREG(mode):
+            with open(path, "rb") as handle:
+                seen[name] = handle.read()
+        else:
+            seen[name] = "directory" if kinds.S_ISDIR(mode) else "other"
+    return seen
+
+
+def _made_up(directory):
+    return [name for name in os.listdir(directory) if name.startswith(".quicknxs-saving-")]
+
+
+def _put_three(export, directory, overwrite=False):
+    return export.put_files(directory, list(zip(NAMES, CONTENTS)), overwrite=overwrite)
+
+
+def _stand(kind, path, tmp_path):
+    if kind == "a regular file":
+        with open(path, "wb") as handle:
+            handle.write(b"made up: what stood there")
+    elif kind == "a directory":
+        os.mkdir(path)
+    elif kind == "a link to a file":
+        target = tmp_path / "link-target.dat"
+        target.write_bytes(b"made up: the link's target")
+        os.symlink(str(target), path)
+    elif kind == "a link to a directory":
+        (tmp_path / "link-target-dir").mkdir(exist_ok=True)
+        os.symlink(str(tmp_path / "link-target-dir"), path)
+    elif kind == "a link to nothing":
+        os.symlink(str(tmp_path / "nowhere"), path)
+    elif kind == "a named pipe":
+        os.mkfifo(path)
+
+
+@pytest.mark.timeout(120)
+def test_files_are_put_whole_at_the_look(tmp_path):
+    """T6 (B6, the first table): each case standing at the second of three names at the look, with and without
+    `overwrite`; in each refused cell the directory's listing and what stood there are what they were."""
+    export = _export()
+    cells = (("a regular file", "refused", "replaced"), ("a directory", "refused", "refused"),
+             ("a link to a file", "refused", "refused"), ("a link to a directory", "refused", "refused"),
+             ("a link to nothing", "refused", "refused"), ("a named pipe", "refused", "refused"))
+    out = tmp_path / "nothing"
+    out.mkdir()
+    assert _put_three(export, str(out)) == [str(out / name) for name in NAMES]
+    assert _state_of(str(out)) == dict(zip(NAMES, CONTENTS))
+    for number, (kind, plain, over) in enumerate(cells):
+        for overwrite, expected in ((False, plain), (True, over)):
+            out = tmp_path / ("look-%d-%s" % (number, overwrite))
+            out.mkdir()
+            _stand(kind, str(out / NAMES[1]), tmp_path)
+            before = _state_of(str(out))
+            if expected == "refused":
+                _refused(lambda out=out, overwrite=overwrite: _put_three(export, str(out), overwrite))
+                assert _state_of(str(out)) == before, (kind, overwrite)
+            else:
+                _put_three(export, str(out), overwrite)
+                assert _state_of(str(out)) == dict(zip(NAMES, CONTENTS)), (kind, overwrite)
+
+
+@pytest.mark.timeout(120)
+def test_files_are_put_whole_after_the_look(tmp_path, monkeypatch):
+    """T6 (B6, the second table): a regular file, a link and a directory put at the second name after the look
+    (from inside a function in the place of `os.lstat`, once the last name has been looked at)."""
+    export = _export()
+    real_lstat = os.lstat
+    for kind, overwrite in (("a regular file", False), ("a regular file", True), ("a link to a file", False),
+                            ("a link to a file", True), ("a directory", False), ("a directory", True)):
+        out = tmp_path / ("after-%s-%s" % (kind.replace(" ", "-"), overwrite))
+        out.mkdir()
+        second, last, done = str(out / NAMES[1]), str(out / NAMES[2]), []
+
+        def looked_then_put(path, *args, second=second, last=last, done=done, kind=kind, **named):
+            try:
+                return real_lstat(path, *args, **named)
+            finally:
+                if not done and os.fspath(path) == last:
+                    done.append(True)
+                    _stand(kind, second, tmp_path)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(os, "lstat", looked_then_put)
+            if kind == "a regular file" and overwrite:
+                _put_three(export, str(out), overwrite)
+                assert _state_of(str(out)) == dict(zip(NAMES, CONTENTS))
+                continue
+            if kind == "a link to a file" and overwrite:
+                _put_three(export, str(out), overwrite)
+                assert _state_of(str(out))[NAMES[1]] == CONTENTS[1]  # the link replaced, not what it points to
+                assert (tmp_path / "link-target.dat").read_bytes() == b"made up: the link's target"
+                continue
+            error = _refused(lambda out=out, overwrite=overwrite: _put_three(export, str(out), overwrite))
+        assert done, kind
+        state = _state_of(str(out))
+        if kind == "a regular file":
+            assert "appeared" in str(error) and state[NAMES[1]] == b"made up: what stood there", (str(error), state)
+        elif kind == "a link to a file":
+            assert state[NAMES[1]].startswith("link to "), state
+        else:
+            assert state[NAMES[1]] == "directory", state
+        assert not _made_up(str(out)), state
+
+
+@pytest.mark.timeout(180)
+def test_files_are_put_whole_through_errors(tmp_path, monkeypatch):
+    """T6 (B6): a name with a separator; one name twice; a directory that is not there; an error put into the open,
+    the write, the fsync and the close of the second made-up file; into the second placing (link and replace); a link
+    or a replacement made and an error then reported, with and without another file at the name; the removal of a
+    made-up name refused after every file was put and after a refused link; fsync once on each made-up file before
+    its close; the first argument of each placing in the directory given."""
+    import builtins
+    import errno
+
+    export = _export()
+    out = tmp_path / "names"
+    out.mkdir()
+    _refused(lambda: export.put_files(str(out), [("a/b.dat", b"x")]), "not a file's name")
+    _refused(lambda: export.put_files(str(out), [("a.dat", b"x"), ("a.dat", b"y")]), "twice")
+    _refused(lambda: export.put_files(str(tmp_path / "absent"), [("a.dat", b"x")]), "does not exist")
+    assert not os.path.exists(str(tmp_path / "absent")) and os.listdir(str(out)) == []
+    real_open = builtins.open
+
+    class Failing(object):
+        def __init__(self, handle, at):
+            self.handle, self.at = handle, at
+
+        def write(self, data):
+            if self.at == "write":
+                raise OSError(errno.ENOSPC, "made up")
+            return self.handle.write(data)
+
+        def flush(self):
+            return self.handle.flush()
+
+        def fileno(self):
+            return self.handle.fileno()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self.handle.close()
+            if self.at == "close":
+                raise OSError(errno.EIO, "made up")
+            return False
+
+    for at in ("open", "write", "fsync", "close"):
+        out = tmp_path / ("writing-" + at)
+        out.mkdir()
+        count = []
+
+        def opened(file, *args, at=at, count=count, **named):
+            if isinstance(file, str) and os.path.basename(file).startswith(".quicknxs-saving-"):
+                count.append(file)
+                if len(count) == 2:
+                    if at == "open":
+                        raise OSError(errno.ENOSPC, "made up")
+                    return Failing(real_open(file, *args, **named), at)
+            return real_open(file, *args, **named)
+
+        real_fsync = os.fsync
+
+        def synced(fd, at=at, count=count):
+            if at == "fsync" and len(count) == 2:
+                raise OSError(errno.EIO, "made up")
+            return real_fsync(fd)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(builtins, "open", opened)
+            patch.setattr(os, "fsync", synced)
+            error = _refused(lambda out=out: _put_three(export, str(out)))
+        assert isinstance(error.__cause__, OSError), (at, error.__cause__)
+        assert os.listdir(str(out)) == [], (at, os.listdir(str(out)))
+        _put_three(export, str(out))
+        assert _state_of(str(out)) == dict(zip(NAMES, CONTENTS)), at
+    for placing in ("link", "replace"):
+        out = tmp_path / ("placing-" + placing)
+        out.mkdir()
+        real = getattr(os, placing)
+        calls = []
+
+        def second_fails(source, target, *args, real=real, calls=calls, **named):
+            calls.append(source)
+            if len(calls) == 2:
+                raise OSError(errno.EIO, "made up")
+            return real(source, target, *args, **named)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(os, placing, second_fails)
+            error = _refused(lambda out=out, placing=placing: _put_three(export, str(out), placing == "replace"))
+        assert _state_of(str(out)) == {NAMES[0]: CONTENTS[0]}, (placing, _state_of(str(out)))
+        text = str(error)
+        assert NAMES[0] in text and NAMES[1] in text and NAMES[2] in text, text
+        assert all(os.path.dirname(source) == str(out) for source in calls), calls
+    for placing, reported in (("link", FileExistsError), ("link", OSError), ("replace", FileExistsError),
+                              ("replace", OSError)):
+        out = tmp_path / ("reported-%s-%s" % (placing, reported.__name__))
+        out.mkdir()
+        real = getattr(os, placing)
+
+        def made_then_reported(source, target, *args, real=real, reported=reported, **named):
+            real(source, target, *args, **named)
+            raise reported(errno.EEXIST if reported is FileExistsError else errno.EIO, "made up")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(os, placing, made_then_reported)
+            _put_three(export, str(out), placing == "replace")
+        assert _state_of(str(out)) == dict(zip(NAMES, CONTENTS)), (placing, reported)
+        other = tmp_path / ("other-%s-%s" % (placing, reported.__name__))
+        other.mkdir()
+
+        def another_then_reported(source, target, *args, reported=reported, **named):
+            with real_open(target, "wb") as handle:
+                handle.write(b"made up: another file")
+            raise reported(errno.EEXIST if reported is FileExistsError else errno.EIO, "made up")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(os, placing, another_then_reported)
+            _refused(lambda other=other, placing=placing: _put_three(export, str(other), placing == "replace"))
+        assert _state_of(str(other))[NAMES[0]] == b"made up: another file", _state_of(str(other))
+    real_unlink, real_link = os.unlink, os.link
+
+    def unlink_refused(path, *args, **named):
+        if os.path.basename(os.fspath(path)).startswith(".quicknxs-saving-"):
+            raise OSError(errno.EIO, "made up")
+        return real_unlink(path, *args, **named)
+
+    out = tmp_path / "removal-after-put"
+    out.mkdir()
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "unlink", unlink_refused)
+        error = _refused(lambda: _put_three(export, str(out)), "saved")
+    left = _made_up(str(out))
+    assert left and all(name in str(error) for name in left), (left, str(error))
+    assert str(error).index("saved") < str(error).index(left[0])
+    assert all(_state_of(str(out))[name] == content for name, content in zip(NAMES, CONTENTS))
+    out = tmp_path / "removal-after-refusal"
+    out.mkdir()
+
+    def link_after_another(source, target, *args, **named):
+        if os.path.basename(target) == NAMES[1]:
+            with real_open(target, "wb") as handle:
+                handle.write(b"made up: another file")
+        return real_link(source, target, *args, **named)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "unlink", unlink_refused)
+        patch.setattr(os, "link", link_after_another)
+        error = _refused(lambda: _put_three(export, str(out)), "appeared")
+    left = _made_up(str(out))
+    assert left and all(name in str(error) for name in left), (left, str(error))
+    assert str(error).index("appeared") < str(error).index(left[0])
+    out = tmp_path / "fsync"
+    out.mkdir()
+    synced_paths = []
+    real_fsync = os.fsync
+
+    def fsync_recorded(fd):
+        synced_paths.append(os.readlink("/proc/self/fd/%d" % fd))
+        return real_fsync(fd)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", fsync_recorded)
+        _put_three(export, str(out))
+    assert len(synced_paths) == 3 and all(os.path.basename(path).startswith(".quicknxs-saving-") and
+                                          os.path.dirname(path) == str(out) for path in synced_paths), synced_paths
+
+
+@pytest.mark.timeout(60)
+def test_the_mode_of_a_saved_file(tmp_path):
+    """T6 (B6): each saved file's mode is the mode Python's `open` gives, with the mask set inside the test to 022,
+    077 and 002."""
+    export = _export()
+    for mask in (0o022, 0o077, 0o002):
+        out = tmp_path / ("mask-%o" % mask)
+        out.mkdir()
+        old = os.umask(mask)
+        try:
+            _put_three(export, str(out))
+            with open(str(out / "by-open.dat"), "wb") as handle:
+                handle.write(b"made up")
+        finally:
+            os.umask(old)
+        modes = {os.stat(str(out / name)).st_mode for name in NAMES}
+        assert modes == {os.stat(str(out / "by-open.dat")).st_mode} and modes == {0o100666 & ~mask}, (mask, modes)
+
+
+LIMITED = r"""
+import os, resource, signal, sys
+signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+limit = int(sys.argv[2])
+resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+plain = os.path.join(sys.argv[1], "plain-under-the-limit.dat")
+try:
+    with open(plain, "wb") as handle:
+        handle.write(b"x" * (limit + 1))
+    print("plain write: no error")
+except OSError as error:
+    print("plain write:", type(error).__name__)
+os.remove(plain)
+from quicknxs.liqref import export
+from quicknxs.liqref.adapter import LiqrefError
+try:
+    export.put_files(sys.argv[1], [("made-up-1.dat", b"a" * 100), ("made-up-2.dat", b"b" * (2 * limit)),
+                                   ("made-up-3.dat", b"c" * 100)])
+    print("put")
+except LiqrefError as error:
+    print("refused", type(error.__cause__).__name__)
+print("left", sorted(os.listdir(sys.argv[1])))
+"""
+
+
+@pytest.mark.timeout(120)
+def test_files_are_put_whole_under_a_size_limit(tmp_path):
+    """T6 (B6): a limit on a file's size below the second content's size, in a child with the signal ignored (a plain
+    write under the limit is shown first to fail): K2's error, no file under a name, no made-up name left."""
+    import subprocess
+    import sys
+
+    out = tmp_path / "limited"
+    out.mkdir()
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    done = subprocess.run([sys.executable, "-c", LIMITED, str(out), "4096"], capture_output=True, text=True,
+                          timeout=100, env=env)
+    lines = done.stdout.splitlines()
+    assert lines[:3] == ["plain write: OSError", "refused OSError", "left []"], (done.stdout, done.stderr[-1500:])
