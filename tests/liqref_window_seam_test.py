@@ -357,7 +357,14 @@ def _each_row_with_liqref(gui, lr, called, asked):
         del called[:]
         gui.ui.statusbar.clearMessage()
         call()
-        assert gui.ui.statusbar.currentMessage() == NOT_AVAILABLE[key], function
+        expected = NOT_AVAILABLE[key]
+        if function == "calcReflParams" and gui.liqref.position(lr.number) is not None:
+            # a run of the window's sequence: K9's sentence of its bands is said, not K20's (K9, B6, B9)
+            from quicknxs.liqref import bands
+
+            expected = bands.said(lr.number, gui.liqref.position(lr.number), len(gui.liqref.recipe.runs),
+                                  gui.liqref.bands(lr.number))
+        assert gui.ui.statusbar.currentMessage() == expected, function
         assert asked == [] and gui.reduction_list == [] and gui.ref_norm == {}, (function, asked)
         if function != "automaticExtraction":
             assert (gui.ui.rangeStart.value(), gui.ui.rangeEnd.value()) == (3, 4), function

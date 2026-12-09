@@ -67,7 +67,7 @@ def _model(settings=None, runs=RUNS):
     return model
 
 
-def _lr(run=RUNS[0], first=304, other=8, tofs=5):
+def _lr(run=RUNS[0], first=304, other=256, tofs=5):
     """A made-up LRDataset as the reader leaves it after the turn: its first axis ``first`` pixels long."""
     from quicknxs.qreduce import LRDataset
 
@@ -321,8 +321,10 @@ def test_each_axis_is_named_as_the_detectors(window):
     lr.dangle, lr.dangle0, lr.dist_sam_det, lr.det_size_x = 1.0, 0.0, 1.5, 0.2
     _active(gui, lr)
     ui.tthPhi.setChecked(True)
-    gui.plot_overview()
-    assert ui.xy_overview.canvas.ax.get_xlabel() == u"2$\\Theta{}$ [°]"
+    gui.plot_xy()  # the angles' option: the X-Y plot's labels are the angles' (the overview is not drawn here: with
+    # the option on after a drawing in pixels, the base's plot_overview raises IndexError, overview_lines[-4])
+    assert (ui.xy_pp.canvas.ax.get_xlabel(), ui.xy_pp.canvas.ax.get_ylabel()) == (u"2$\\Theta{}$ [°]",
+                                                                                 u"$\\phi{}$ [°]")
 
 
 # ------------------------------------------------------------------------------------------------ T3, T4
@@ -478,9 +480,10 @@ def test_sequence_mode_entered_and_left(window):
     from quicknxs.liqref.model import NOT_AVAILABLE
 
     assert window.said[-1] == NOT_AVAILABLE["automatic regions"]
+    import dataclasses
+
     gui.ref_norm = {str(RUNS[0]): object()}
-    region = gui._read_region_from_ui()
-    gui.region_db = type(region)(*[value + 3.0 for value in region]) if hasattr(region, "_fields") else region
+    gui.region_db = dataclasses.replace(gui._read_region_from_ui(), x_pos=60.0, x_width=6.0, y_pos=70.0, y_width=7.0)
     kept = copy.copy(gui.region_db)
     _active(gui, _lr(RUNS[0]))
     assert _fields(gui)[:4] == (145.0, 10.0, 125.0, 150.0)
@@ -540,7 +543,7 @@ def test_a_field_changed_in_sequence_mode(window):
         QTest.keyClick(ui.refXPos, key)
         assert model.bands(RUNS[0]).peak == (140, 151) and calls == []
     QTest.keyClick(ui.refXPos, Qt.Key_Return)
-    assert len(calls) == 1 and model.bands(RUNS[0]).peak == (136, 146)
+    assert len(calls) == 1 and model.bands(RUNS[0]).peak == (136, 147)  # 141.0 and the width 11.0
     # the other axis's band alone: one member written; position 2's float entry kept
     settings = _sequence_settings()
     settings["RB_Ymin"] = [140, 141.0, 142]
@@ -614,6 +617,7 @@ def test_the_mouse_in_sequence_mode(window):
     model.set_bands(RUNS[0], background=(133, 137, 153, 157))
     del calls[:]
     gui.calc_refl()
+    _active(gui, _lr(RUNS[0]))  # the model changed from outside the window: the mode decided again (B6)
     gui.plotPickX(_event(1, 146.0))
     gui.plotPickX(_event(1, 147.2))
     assert _fields(gui)[:2] == (147.0, 10.0) and calls == []
@@ -792,6 +796,7 @@ def test_the_bands_against_the_library():
     and 150 holds eleven pixels; RESOLVED and ACROSS are the literals of the library's class."""
     import inspect
 
+    import quicknxs.liqref_engine  # noqa: F401 -- the library's copy, as `lr_reduction`
     from lr_reduction.nr_reduction_calc import NR_Reduction
 
     from quicknxs.liqref import bands

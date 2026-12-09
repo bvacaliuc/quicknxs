@@ -52,9 +52,9 @@ NOT_AVAILABLE = {
     "GISANS": "GISANS is not available for LIQREF.",
     "normalized image": "The normalized image is not available for LIQREF: it reads the direct beam's raw spectrum; "
                         "the image is drawn without the normalization.",
-    "automatic regions": "The automatic search for the peak and the regions is not available for LIQREF: it searches "
-                         "along the detector axis LIQREF does not resolve along; the band widgets are left as they "
-                         "are.",
+    "automatic regions": "The automatic search for the peak and the regions is not available for LIQREF: a LIQREF "
+                         "run's bands are its sequence's settings; for a run of no sequence the band widgets are left "
+                         "as they are.",
     "inner arrays": "The old engine's inner arrays are not available for LIQREF: the library gives Q, R, dR and dQ.",
 }
 INNER = ("ai", "lamda", "I", "dI", "BG", "dBG", "Rraw", "Iraw", "BGraw")
@@ -194,6 +194,37 @@ class Model(object):
             return None
         runs = list(self._recipe.runs)
         return runs.index(run) + 1 if run in runs else None
+
+    def position(self, run):
+        """The first position of the sequence that holds ``run``, as ``_position`` gives it, or None (K9, B5). It
+        reduces nothing."""
+        return self._position(run)
+
+    def bands(self, run):
+        """The bands of ``position(run)`` in the kept recipe's settings (``bands.read``); None where ``run`` is no run
+        of the sequence, no recipe included (K9, B5). It reduces nothing and does not raise for a run."""
+        from quicknxs.liqref import bands
+
+        position = self._position(run)
+        return None if position is None else bands.read(self._recipe.settings, position)
+
+    def set_bands(self, run, peak=None, background=None, subtract=None, low_resolution=None):
+        """Change the bands of the first position that holds ``run``, as a whole or not at all (K9, B5): each argument
+        that is not None checked before anything is written (K2's error, naming it); one equal to what ``bands(run)``
+        gives writes nothing. What is written is written into the kept recipe's settings, not through ``set_recipe``:
+        ``opened_curve`` and ``opened_said`` stand, and nothing is reduced (the model is then ``pending``). Returns
+        ``bands(run)`` as it then is."""
+        from quicknxs.liqref import bands
+
+        position = self._position(run)
+        if position is None:
+            raise LiqrefError("no sequence is open in the model" if self._recipe is None else
+                              "%r is not a run of the sequence" % (run,))
+        settings, wrote = bands.changed(self._recipe.settings, position, list(self._recipe.runs), peak, background,
+                                        subtract, low_resolution)
+        if wrote:
+            self._recipe.settings = settings
+        return self.bands(run)
 
     @property
     def recipe(self):
