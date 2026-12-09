@@ -104,7 +104,16 @@ MADE_UP_CALLS = (
     "from . import qreduce\nmade = qreduce.Reflectivity(data, **options)\n",
     "from .qreduce import Reflectivity as Made\nmade = Made(data, **options)\n",
     "import quicknxs.qreduce as q\nMade = q.Reflectivity\nmade = Made(data)\n",
+    # (v3) the name reached by a star import; from another module; an attribute of another module; bound by `as`
+    # in an import from another module; assigned to another name
+    "from .qreduce import *\nmade = Reflectivity(data, **options)\n",
+    "from .qio import HeaderParser, Reflectivity\nmade = Reflectivity(data, **options)\n",
+    "from . import qio\nmade = qio.Reflectivity(data, **options)\n",
+    "from .qio import Reflectivity as Made\nmade = Made(data, **options)\n",
+    "from .qreduce import *\nMade = Reflectivity\nmade = Made(data)\n",
 )
+NO_CALL = ("from .qreduce import Reflectivity\nkeys = Reflectivity.DEFAULT_OPTIONS.keys()\n"
+           "width = Reflectivity.DEFAULT_OPTIONS[\"x_width\"]\n")  # (v3) reads of the class are no call of it
 
 
 @pytest.fixture
@@ -159,8 +168,9 @@ def test_the_seam(seam):
     seam.use(asked)
     answer = seam.reflectivity(sample, x_pos=1.0)
     assert answer is asked.made and asked.runs == [sample.number] and answer.origin == sample.origin
-    for source in MADE_UP_CALLS:  # (v2) the reading finds each form first
+    for source in MADE_UP_CALLS:  # (v2, v3) the reading finds each form first
         assert len(class_calls(source)) == 1, source
+    assert class_calls(NO_CALL) == []
     for path in CALLERS:
         with open(os.path.join(REPO, path), encoding="utf-8") as handle:
             text = handle.read()
