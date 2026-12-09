@@ -432,13 +432,14 @@ def _sequence_for_the_window(tmp_path, name="window", beams_there=3, first=None)
     the library's name in a raw directory, its direct-beam files (``beams_there`` of three) in a beam directory."""
     import shutil
 
-    from tests.liqref_reduced_file_test import write_sequence
+    from tests.liqref_reduced_file_test import _edit_config, _rewrite, write_sequence
 
     from quicknxs.liqref import adapter
 
     first = _sample_run() if first is None else first
     names = ["DB_made_up_a.txt", "DB_made_up_b.txt", "DB_made_up_c.txt"]
     path = write_sequence(tmp_path / name, runs=[first, 86517, 86516], beams=names)
+    _rewrite(path, lambda text: _edit_config(text, "_Spath_override", None))  # no directory in the header, as V8
     raw, beams = str(tmp_path / name / "raw"), str(tmp_path / name / "beams")
     os.makedirs(raw)
     os.makedirs(beams)
@@ -543,7 +544,7 @@ def test_load_extraction_chooses_the_reader(window, tmp_path, monkeypatch):
     cleared, parsed = [], []
     with patch.object(gui, "clearRefList", side_effect=lambda *a, **k: cleared.append("ref")), \
             patch.object(gui, "clearNormList", side_effect=lambda *a, **k: cleared.append("norm")), \
-            patch.object(mg, "HeaderParser", side_effect=lambda *a, **k: parsed.append(1)):
+            patch.object(mg, "HeaderParser", side_effect=lambda *a, **k: parsed.append(1) or 1 / 0):
         _reducing(monkeypatch)
         gui.loadExtraction(path)
         assert cleared == [] and parsed == [] and (list(gui.reduction_list), dict(gui.ref_norm)) == lists
@@ -626,7 +627,7 @@ def test_an_opened_sequence_is_shown(window, tmp_path, monkeypatch):
     del seen.records[:]
     gui.loadExtraction(path2)
     missing = [note.sentence for note in open_reduced_file(path2, raw2, beams2, EXPERIMENT).notes
-               if "not found" in note.sentence or "missing" in note.sentence or "not there" in note.sentence]
+               if note.kind == "a direct-beam file missing"]
     assert missing and all(any(message == note for _level, message in seen.records) for note in missing)
     assert gui.liqref.recipe is not None
 

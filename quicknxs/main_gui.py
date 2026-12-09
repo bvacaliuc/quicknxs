@@ -1752,6 +1752,42 @@ class MainGUI(QtWidgets.QMainWindow):
     if item>0:
       self.ui.file_list.setCurrentRow(item-1)
 
+  def _load_liqref_file(self, filename):
+    '''
+    "Load Extraction" for a file of the new workflow (K11, B5 to B7). False where the reader's own look does not
+    take the file (the base's way goes on). Otherwise True: the sequence opened as a whole, its notes said at INFO,
+    its first run opened with the window's own fileOpen (K10 reduces and draws), and a summary said through
+    _say_liqref where the first run's result has points; or a refusal said once, as a warning, the window as it was.
+    '''
+    from .liqref.adapter import LiqrefError
+
+    try:
+      found=results.model().open_file(filename)
+    except LiqrefError as error:
+      warning(u'LIQREF: %s is not opened: %s'%(os.path.basename(filename), error))
+      return True
+    if found is None:
+      return False
+    opened, raw_file=found
+    for note in opened.notes:
+      info(note.sentence)
+    self.fileOpen(raw_file)
+    recipe=opened.recipe
+    first=next(run for run in recipe.runs if isinstance(run, int) and not isinstance(run, bool))
+    data=None if self.active_data is None else self.active_data[0]
+    if results.is_liqref(data) and data.number==first and isinstance(self.refl, LiqrefReflectivity) \
+        and len(self.refl.Q)>0:
+      summary=u'LIQREF sequence %s of %s opened: %i runs.'%(opened.sequence, recipe.experiment, len(recipe.runs))
+      kinds=[]
+      for note in opened.notes:
+        if note.kind not in kinds:
+          kinds.append(note.kind)
+      if kinds:
+        counted=[(kind, sum(1 for note in opened.notes if note.kind==kind)) for kind in kinds]
+        summary+=u' Notes: %s.'%u'; '.join(kind if count==1 else u'%s (%i)'%(kind, count) for kind, count in counted)
+      self._say_liqref(summary)
+    return True
+
   @log_call
   def loadExtraction(self, filename=None):
     '''
@@ -1774,6 +1810,9 @@ class MainGUI(QtWidgets.QMainWindow):
     # load below can take many seconds, especially over an sshfs mount, and the
     # busy scope guarantees a "Complete" (and cursor restore) on every exit path.
     with self.busy(u'Loading extraction...'):
+      if self._pending_header is None and self._load_liqref_file(filename):
+        # a file of the new workflow, opened or refused the LIQREF way (K11, B5): MAGREF's lists are not cleared
+        return
       self.clearRefList(do_plot=False)
       # Also reset the normalize list so a reload with different read_options
       # (notably a different `bins` / TOF binning) does not retain stale
