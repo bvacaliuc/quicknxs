@@ -48,8 +48,12 @@ left is closed; the scratch directory is removed when the call returns, whicheve
 
 B9. ``make_direct_beam`` creates, changes and removes no file in the raw directory, the working directory or the
 cadmium file's directory. ``save_direct_beam`` writes the direct beam's content under its name, or under the name
-given if K5's rule takes it, into a directory that exists, through K5's ``stage``, and returns the file's path; it makes
-no directory and writes over nothing: a file, a directory or a link of that name already there is refused.
+given, the name used being one K5's rule takes, into a directory that exists, and returns the file's path. It puts the
+whole file under the name or nothing (v2): the content goes to a file of a made-up name in that directory, which is
+linked to the name and then removed; the made-up name is removed too when the save fails, so no part of a file is
+left under the name and a second try succeeds once the cause is gone. It makes no directory and writes over nothing:
+a file, a directory or a link of that name already there, or one that appears while the save runs, is refused. If
+the process is ended during a save, the made-up file can stay (inferred, not shown).
 """
 import collections
 import contextlib
@@ -59,6 +63,7 @@ import io
 import math
 import operator
 import os
+import secrets
 import shutil
 import tempfile
 
@@ -184,8 +189,12 @@ def _cadmium(numbers, starts, attenuation_file, settings, scratch):
         raise LiqrefError("the cadmium attenuation file %s could not be read (%s); a file can be given "
                           "(attenuation_file)" % (path, type(error).__name__)) from error
     copy = os.path.join(scratch, "cadmium-attenuation.dat")
-    with open(copy, "xb") as handle:
-        handle.write(content)
+    try:
+        with open(copy, "xb") as handle:
+            handle.write(content)
+    except OSError as error:  # the opening, the writing and the closing of the copy (D-9, v2)
+        raise LiqrefError("the copy of the cadmium attenuation file could not be written (%s)" %
+                          type(error).__name__) from error
     return Attenuation(path, hashlib.sha1(content).hexdigest(), len(content), given), copy
 
 
@@ -255,10 +264,37 @@ def make_direct_beam(runs, raw_directory, name=None, attenuation_file=None, flip
 
 def save_direct_beam(made, directory, name=None):
     """Write ``made``'s direct beam into ``directory``, which must exist, under its name or ``name``; return the file's
-    path (B9). Writes over nothing. Raises LiqrefError."""
-    beam = made.beam
-    if name is not None:
-        beams._plain_name(name)
-        beam = dataclasses.replace(beam, origin=dataclasses.replace(beam.origin, name=name))
-    (written,) = beams.stage([beam], directory)
-    return os.path.join(directory, written)
+    path (B9, v2). The whole file is put under the name, or nothing: the content is written to a file of a made-up
+    name in the directory, created exclusively, then linked to the name (``os.link`` refuses a file, a directory or a
+    link of that name, also one that points at nothing), and the made-up name is removed whichever way the save ends.
+    Writes over nothing; makes no directory. Raises LiqrefError, an error of the system as its cause."""
+    used = made.beam.origin.name if name is None else name
+    beams._plain_name(used)  # K5's rule, also for the beam's own name (D-6)
+    directory = os.fspath(directory)
+    if not os.path.isdir(directory):
+        raise LiqrefError("the directory does not exist: %s (no directory is made)" % directory)
+    target = os.path.join(directory, used)
+    if os.path.lexists(target):
+        raise LiqrefError("a file named %s is already in the directory: nothing is written over" % used)
+    made_up = os.path.join(directory, ".quicknxs-saving-%s" % secrets.token_hex(8))
+    created = False
+    try:
+        try:
+            with open(made_up, "xb") as handle:
+                created = True
+                handle.write(made.beam.content)
+        except OSError as error:
+            raise LiqrefError("the direct beam could not be written (%s)" % type(error).__name__) from error
+        try:
+            os.link(made_up, target)
+        except FileExistsError as error:
+            raise LiqrefError("a file named %s is already in the directory: nothing is written over" % used) \
+                from error
+        except OSError as error:
+            raise LiqrefError("the direct beam could not be put under its name %s (%s)" % (
+                used, type(error).__name__)) from error
+    finally:
+        if created:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(made_up)
+    return target

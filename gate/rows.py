@@ -306,8 +306,9 @@ def run(ctx, reduce, probe_fn=probe, bound=None):
 
 
 def outcome_of(label, status, payload, state):
-    """(outcome, detail) of one task, as ``map_bounded`` returned it (B11 of K14): a result as the task gave it, its
-    text with numbers of four digits or more and experiments left out; a raised error read with ``classify`` (the host's
+    """(outcome, detail) of one task, as ``map_bounded`` returned it (B11 of K14): a result as the task gave it, the
+    text of a failing outcome with numbers of four digits or more and experiments left out (a passing outcome's text is
+    returned as it is, as ``run`` returned it before); a raised error read with ``classify`` (the host's
     or a failure) and told by its type, the names of the numbers in its chain and, for a failure, its message, left out
     as above; a timeout, and a worker that died. ``label`` names the task (a manifest row, a set of runs)."""
     if status == "ok":
