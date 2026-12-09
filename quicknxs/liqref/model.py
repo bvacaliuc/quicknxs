@@ -42,8 +42,9 @@ NOT_AVAILABLE = {
                               "for each angle.",
     "total reflection": "Normalizing to total reflection is not available for LIQREF: the library scales the angles "
                         "itself.",
-    "reduction table": "A LIQREF run is kept in the reduction table as an angle of an open sequence: open the "
-                       "sequence's reduced file with Load Extraction first.",
+    "reduction table": "The reduction table is not available for LIQREF without an open sequence: open a sequence's "
+                       "reduced file with Load Extraction first; Keep Item in List then adds the run looked at as an "
+                       "angle.",
     "automatic sequence": "The automatic sequence is not available for LIQREF: it reads the old engine's angle.",
     "automatic extraction": "Automatic extraction is not available for LIQREF: it reads the old engine's angle.",
     "raw export": "Exporting the raw data is not available for LIQREF: it reads the old engine's inner arrays.",

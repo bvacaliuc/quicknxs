@@ -14,10 +14,14 @@ with ``calc_refl()``.
 2. Where the sequence has two runs or more: the last row made current, "Move Angle Up": the runs and each holding list
    have their last two positions exchanged and nothing else differs (the leg's own exchange); "Move Angle Down": the
    recipe is the one given.
-3. (Not built: step 0's stop. The first factor doubled.)
-4. For each position ``fileOpen``, ``calc_refl()``, the curve written and held to the reference's hashes by K1's
-   comparison; the model reduced once in all.
-5. (Not built, with step 3.)
+3. Position 1's ``Scale`` cell typed with the text of twice the factor it holds: the recipe differs from the one given
+   in ``ScaleFactor``'s first entry alone, which is twice what it was; with the first run looked at, ``calc_refl()``:
+   the model reduced once; the window's result is kept.
+4. That cell typed with the text it held: the recipe is the one given (the model's comparison, each value's type
+   included); then for each position ``fileOpen``, ``calc_refl()``, the curve written and held to the reference's
+   hashes by K1's comparison; the model reduced twice in all.
+5. The result kept at step 3 has ``R`` and ``dR`` twice step 4's first angle's (within 1e-12 relative), ``Q`` and
+   ``dQ`` equal, and an ``R`` that is not 0.
 6. No dialog was asked for and nothing was raised in a slot.
 
 A failure names the manifest row, the position and the column (``failing``), never an experiment, a sequence or a run.
@@ -103,7 +107,7 @@ def _write(gui, path):
 
 
 def walk(gui, number, given, positions, path_of, compare, scratch):
-    """Steps 1, 2 and 4 for one row: ``gui`` the window (its delayed trigger a recorder), its model holding ``given``;
+    """Steps 1 to 5 for one row: ``gui`` the window (its delayed trigger a recorder), its model holding ``given``;
     ``positions`` the (position, run) of the sequence in its order; ``path_of(run)`` a run's file;
     ``compare(position, path)`` whether the curve written at ``path`` is the reference's for ``position``. Each
     position's curve of step 4 is written to ``scratch/angle-<position>.dat``. Returns what failed (nothing: the row
@@ -144,18 +148,50 @@ def walk(gui, number, given, positions, path_of, compare, scratch):
         gui.actionMoveAngleDown.trigger()
         if not _same(model.recipe, given):
             problems.append(failing(number, len(positions) - 1, "Pos", "moved back, the recipe is not the one given"))
+    import numpy
+
+    from quicknxs.liqref.model import LiqrefReflectivity, _equal
+
+    factor = model.angles()[0].scale
+    held = table.item(0, HEADERS.index("Scale")).text()
+    table.item(0, HEADERS.index("Scale")).setText(_text(factor * 2))
+    doubled = copy.deepcopy(given.settings)
+    doubled["ScaleFactor"][0] = factor * 2
+    if not _equal(model.recipe.settings, doubled) or list(model.recipe.runs) != list(given.runs):
+        problems.append(failing(number, 1, "Scale", "twice the factor typed, the recipe is not the one given with "
+                                                    "its first factor doubled"))
+    gui.fileOpen(path_of(positions[0][1]), do_plot=False)
+    gui.calc_refl()
+    kept = gui.refl if isinstance(gui.refl, LiqrefReflectivity) and gui.refl.said is None else None
+    if model.reductions != 1:
+        problems.append(failing(number, 1, "Scale", "the factor doubled was reduced %d times, not once" %
+                                model.reductions))
+    table.item(0, HEADERS.index("Scale")).setText(held)
+    if not _same(model.recipe, given):
+        problems.append(failing(number, 1, "Scale", "the text it held typed again, the recipe is not the one given"))
+    first = None
     for position, run in positions:
         gui.fileOpen(path_of(run), do_plot=False)
         gui.calc_refl()
+        if position == positions[0][0]:
+            first = gui.refl
         path = os.path.join(scratch, "angle-%d.dat" % position)
         why = _write(gui, path)
         if why is not None:
             problems.append(window_truth.failing(number, position, why))
         elif not compare(position, path):
             problems.append(window_truth.failing(number, position, "the curve is not the reference's"))
-    if model.reductions != 1:
-        problems.append("manifest row %d: the window reduced the sequence %d times, not once" % (number,
-                                                                                                  model.reductions))
+    if model.reductions != 2:
+        problems.append("manifest row %d: the window reduced the sequence %d times, not twice" % (number,
+                                                                                                   model.reductions))
+    follows = kept is not None and isinstance(first, LiqrefReflectivity) and first.said is None and \
+        numpy.array_equal(kept.Q, first.Q) and numpy.array_equal(kept.dQ, first.dQ) and \
+        numpy.allclose(kept.R, 2 * numpy.asarray(first.R), rtol=1e-12, atol=0) and \
+        numpy.allclose(kept.dR, 2 * numpy.asarray(first.dR), rtol=1e-12, atol=0) and \
+        bool((numpy.asarray(first.R) != 0).any())
+    if not follows:
+        problems.append(failing(number, 1, "Scale", "the first angle does not follow its factor: R and dR not twice, "
+                                                    "Q or dQ not equal, or R 0 throughout"))
     return problems
 
 
