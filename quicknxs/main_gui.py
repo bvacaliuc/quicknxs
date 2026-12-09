@@ -1218,6 +1218,36 @@ class MainGUI(QtWidgets.QMainWindow):
                                   fontsize=14,
                                   transform=self.ui.refl.canvas.ax.transAxes)
 
+    elif liqref and len(self.refl.Q)>0:
+      # a LIQREF sequence (K10, B4 to B6), each curve whole, in this order, the later over the earlier: the opened
+      # file's curve, the sequence's other angles, the combined curve, the active run's, and the marks of the points
+      # whose error exceeds their value; x logarithmic as in the library's own figure
+      model=results.model()
+      active=self.refl.options['number']
+      curves=model.curves()
+      opened=model.opened_curve
+      if opened is not None:
+        self.ui.refl.errorbar(opened.Q, opened.R, yerr=opened.dR, label=u'opened file', color='#999999')
+      others=[curve for curve in curves if curve.options['number']!=active]
+      for i, curve in enumerate(others):
+        self.ui.refl.errorbar(curve.Q, curve.R, yerr=curve.dR, label=curve.options['number'],
+                              color=self._refl_color_list[i%len(self._refl_color_list)])
+      combined=model.combined()
+      if combined is not None:
+        self.ui.refl.plot(combined.Q, combined.R, '-', lw=1, color='darkorange', label=u'combined')
+      self.ui.refl.errorbar(self.refl.Q, self.refl.R, yerr=self.refl.dR, label='Active', lw=2, color='black')
+      wide=[curve.dR>curve.R for curve in curves]
+      count=sum(int(mask.sum()) for mask in wide)
+      if count:
+        # the points a logarithmic axis can show are marked; the count is of all, those it cannot show among them
+        shown=[mask&(curve.R>0) for mask, curve in zip(wide, curves)]
+        self.ui.refl.plot([q for mask, curve in zip(shown, curves) for q in curve.Q[mask]],
+                          [r for mask, curve in zip(shown, curves) for r in curve.R[mask]], 'x', linestyle='none',
+                          color='magenta', label=u'error larger than value: %i points'%count)
+      self.ui.refl.set_ylabel(u'I')
+      self.ui.refl.set_xlabel(u'Q$_z$ [Å$^{-1}$]')
+      self.ui.refl.set_xscale('log')
+
     elif options['normalization']:
       ymin=1e50
       ymax=1e-50

@@ -192,6 +192,10 @@ def _activate(gui, run):
 
     dataset = LRDataset()
     dataset.number, dataset.origin, dataset.read_options = run, ("/made/up/REF_L_%d.nxs.h5" % run, "x"), {}
+    # a made-up image, for the window's own drawings that a change of a widget sets off (projections, overview)
+    dataset.xydata = np.arange(1.0, 49.0).reshape(6, 8)
+    dataset.xtofdata = np.arange(1.0, 81.0).reshape(8, 10)
+    dataset.tof_edges = np.linspace(10000.0, 20000.0, 11)
     gui.channels, gui.active_channel, gui.active_data = [CHANNEL], CHANNEL, Container(dataset)
     return dataset
 
@@ -228,6 +232,7 @@ def _sequence(monkeypatch, gui, result):
     """The window's model given a made-up sequence whose reduction is ``result`` (the adapter stood in)."""
     monkeypatch.setattr("quicknxs.liqref.adapter.reduce_recipe", lambda recipe: result)
     gui.liqref.set_recipe(_recipe(runs=[angle.run for angle in result.angles]))
+    gui.liqref.forget()  # a sequence of the same recipe as the last would keep the last result
 
 
 def _entries(gui):
