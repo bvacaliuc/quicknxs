@@ -363,3 +363,310 @@ def test_a_file_is_opened_as_a_whole_or_not_at_all(tmp_path, monkeypatch):
     plain = Model(reduce=Reducer())
     plain.open_file(path)
     assert defaults == [EXPERIMENT]
+
+
+# ------------------------------------------------------------------------------------------------ the window
+STATE = os.path.join(os.path.expanduser("~/.quicknxs"), "run_state.dat")
+MAGREF_FILE = os.path.join(REPO, "tests", "test1_histo.nxs")
+LIQREF_SAMPLE = os.path.join(REPO, "tests", "test_refl_histo.nxs")
+
+
+@pytest.fixture
+def window(monkeypatch):
+    """The window without a display, as tests/main_gui_test.py makes it; its model the seam's; every QMessageBox
+    recorded (no dialog waits for a click); the log's records at INFO and up recorded; errors raised in a slot
+    recorded."""
+    import logging
+    import sys
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from qtpy.QtWidgets import QApplication, QMessageBox
+
+    from quicknxs import results
+    from quicknxs.main_gui import MainGUI
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(results, "_held", {})
+    if os.path.exists(STATE):
+        os.remove(STATE)
+    with patch.object(QMessageBox, "warning", return_value=QMessageBox.No):
+        gui = MainGUI([])
+    gui.trigger.stay_alive = False
+    gui.trigger.wait()
+    gui.trigger = lambda action, *args: gui.processDelayedTrigger(action, args)
+    seen = SimpleNamespace(dialogs=[], records=[], raised=[])
+    for name in ("warning", "critical", "question", "information"):
+        monkeypatch.setattr(QMessageBox, name, lambda parent, title, text, *rest, _n=name, **named:
+                            seen.dialogs.append((_n, text)) or QMessageBox.No)
+    monkeypatch.setattr(sys, "excepthook", lambda kind, value, trace: seen.raised.append(kind.__name__))
+
+    class Records(logging.Handler):
+        def emit(self, record):
+            seen.records.append((record.levelno, record.getMessage()))
+
+    logger, handler = logging.getLogger(), Records()
+    level = logger.level
+    logger.setLevel(logging.INFO)  # as the program's start sets it
+    logger.addHandler(handler)
+    try:
+        yield gui, seen
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(level)
+        gui.close()
+        app.processEvents()
+        if os.path.exists(STATE):
+            os.remove(STATE)
+
+
+def _sample_run():
+    """The run number of the repository's own LIQREF file, read from it."""
+    from quicknxs.qreduce import NXSData
+
+    return NXSData(LIQREF_SAMPLE)[0].number
+
+
+def _sequence_for_the_window(tmp_path, name="window", beams_there=3, first=None):
+    """A made-up sequence of three runs with its per-angle files, its first run the repository's LIQREF file under
+    the library's name in a raw directory, its direct-beam files (``beams_there`` of three) in a beam directory."""
+    import shutil
+
+    from tests.liqref_reduced_file_test import write_sequence
+
+    from quicknxs.liqref import adapter
+
+    first = _sample_run() if first is None else first
+    names = ["DB_made_up_a.txt", "DB_made_up_b.txt", "DB_made_up_c.txt"]
+    path = write_sequence(tmp_path / name, runs=[first, 86517, 86516], beams=names)
+    raw, beams = str(tmp_path / name / "raw"), str(tmp_path / name / "beams")
+    os.makedirs(raw)
+    os.makedirs(beams)
+    shutil.copy(LIQREF_SAMPLE, adapter.raw_file(raw, first))
+    for beam in names[:beams_there]:
+        with open(os.path.join(beams, beam), "w", encoding="utf-8") as handle:
+            handle.write("made up\n")
+    return path, raw, beams, first
+
+
+def _give_model(gui, raw, beams, reduce=None):
+    """The window given a model whose directories are ``raw`` and ``beams`` (as the leg gives one)."""
+    from quicknxs import results
+    from quicknxs.liqref.model import Model
+
+    model = Model(reduce=reduce, directories=lambda experiment: (raw, beams))
+    gui.liqref = model
+    results.use(model)
+    return model
+
+
+def _reducing(monkeypatch, raises=None):
+    """K2's reduce_recipe stood in: a made-up result of points for each run, or K2's error."""
+    import numpy as np
+
+    from quicknxs.liqref.adapter import Angle, Curve, LiqrefError, Result
+
+    calls = []
+
+    def reduce_recipe(recipe):
+        calls.append(1)
+        if raises:
+            raise LiqrefError("made up: the library refused")
+        angles = tuple(Angle(position, run, np.array([0.01, 0.02]) * position, np.array([1.0, 0.5]),
+                             np.array([0.1, 0.05]), np.array([0.001, 0.002]))
+                       for position, run in enumerate(recipe.runs, 1))
+        first = angles[0]
+        return Result(angles, Curve(first.Q, first.R, first.dR, first.dQ), {}, "made-up", "1" * 40, "")
+
+    monkeypatch.setattr("quicknxs.liqref.adapter.reduce_recipe", reduce_recipe)
+    return calls
+
+
+def _magref_extraction(gui, tmp_path):
+    """A MAGREF extraction loaded the base's way (as LoadExtractionRoundTrip makes one); both lists hold entries."""
+    from quicknxs.qio import Exporter
+    from quicknxs.qreduce import NXSData, Reflectivity
+
+    data = NXSData(MAGREF_FILE, use_caching=False)
+    norm = Reflectivity(data[0])
+    reflectivity = Reflectivity(data[0], normalization=norm)
+    data[0].read_options = dict(data[0].read_options)
+    exporter = Exporter(list(data.keys()), [reflectivity])
+    exporter.extract_reflectivity()
+    out = tmp_path / "magref-extraction"
+    out.mkdir()
+    exporter.export_data(str(out), "made_up_{instrument}_{item}_{state}_{numbers}.{type}", multi_ascii=True,
+                         combined_ascii=False, matlab_data=False, numpy_data=False)
+    path = str(out / [name for name in os.listdir(str(out)) if name.endswith(".dat")][0])
+    gui.loadExtraction(path)
+    assert gui.reduction_list and gui.ref_norm  # both lists hold entries
+    return path
+
+
+@pytest.mark.timeout(600)
+def test_load_extraction_chooses_the_reader(window, tmp_path, monkeypatch):
+    """T5 (B5, B8): a file of QuickNXS's own format: open_file asked once, the reduction list filled, the model's
+    recipe None; a pending header and a cancelled dialog: not asked; a MAGREF extraction loaded, then a file of the
+    new workflow: neither list cleared, HeaderParser not called; the new workflow under another name goes the LIQREF
+    way (one dialog, the reader's sentence about the name), QuickNXS's text under the reader's name the base's way."""
+    import shutil
+    from unittest.mock import patch
+
+    import quicknxs.main_gui as mg
+    from qtpy.QtWidgets import QFileDialog
+
+    gui, seen = window
+    asked, real_open = [], gui.liqref.open_file
+
+    def asking(path):
+        asked.append(path)
+        return real_open(path)
+
+    monkeypatch.setattr(gui.liqref, "open_file", asking)
+    own = _magref_extraction(gui, tmp_path)
+    assert asked == [own] and gui.reduction_list and gui.liqref.recipe is None
+    del asked[:]
+    gui._pending_header = "# made up: a pending header"
+    with patch.object(mg, "HeaderParser", side_effect=RuntimeError("made up: stop here")):
+        try:
+            gui.loadExtraction()
+        except RuntimeError:
+            pass
+    assert asked == []
+    gui._pending_header = None
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", lambda *args, **named: ("", ""))
+    gui.loadExtraction()
+    assert asked == []
+    path, raw, beams, _first = _sequence_for_the_window(tmp_path)
+    _give_model(gui, raw, beams)
+    lists = (list(gui.reduction_list), dict(gui.ref_norm))
+    cleared, parsed = [], []
+    with patch.object(gui, "clearRefList", side_effect=lambda *a, **k: cleared.append("ref")), \
+            patch.object(gui, "clearNormList", side_effect=lambda *a, **k: cleared.append("norm")), \
+            patch.object(mg, "HeaderParser", side_effect=lambda *a, **k: parsed.append(1)):
+        _reducing(monkeypatch)
+        gui.loadExtraction(path)
+        assert cleared == [] and parsed == [] and (list(gui.reduction_list), dict(gui.ref_norm)) == lists
+        renamed = str(tmp_path / "renamed.dat")
+        shutil.copy(path, renamed)
+        del seen.dialogs[:]
+        gui.loadExtraction(renamed)
+        assert parsed == [] and len(seen.dialogs) == 1 and "REFL_<sequence>_combined" in seen.dialogs[0][1]
+        own_named = tmp_path / "REFL_1_combined.dat"
+        own_named.write_text("# Datafile created by QuickNXS 1.0 (made up)\n0.01\t1.0\t0.1\t0.001\n")
+        gui.loadExtraction(str(own_named))
+        assert parsed == [1]
+
+
+@pytest.mark.timeout(600)
+def test_an_opened_sequence_is_shown(window, tmp_path, monkeypatch):
+    """T6 (B6): the first run opened with the window's own fileOpen (once, with the run's file; no search by number),
+    the active data the first run's LIQREF dataset, reduced once, points, no dialog, nothing raised in a slot; the
+    notes at INFO in the reader's order before fileOpen; the summary is the status bar's message; without notes it
+    ends at "runs."; a reduction that fails: its own sentence, no summary; a direct-beam file not there: its note."""
+    from unittest.mock import patch
+
+    import quicknxs.main_gui as mg
+    from tests.liqref_reduced_file_test import EXPERIMENT
+
+    from quicknxs.liqref.reduced_file import open_reduced_file
+
+    gui, seen = window
+    path, raw, beams, first = _sequence_for_the_window(tmp_path)
+    model = _give_model(gui, raw, beams)
+    calls = _reducing(monkeypatch)
+    notes = [note.sentence for note in open_reduced_file(path, raw, beams, EXPERIMENT).notes]
+    assert notes  # the reader gives notes for this file
+    opened_at, searched = [], []
+    real = gui.fileOpen
+
+    def opening(filename, do_plot=True):
+        opened_at.append((filename, len(seen.records)))
+        return real(filename, do_plot)
+
+    with patch.object(gui, "fileOpen", opening), patch.object(gui, "openByNumber", side_effect=searched.append), \
+            patch.object(mg, "locate_file", side_effect=searched.append):
+        gui.loadExtraction(path)
+    from quicknxs.liqref import adapter
+    from quicknxs.liqref.model import LiqrefReflectivity
+    from quicknxs.qreduce import LRDataset
+
+    assert [filename for filename, _count in opened_at] == [adapter.raw_file(raw, first)] and searched == []
+    data = gui.active_data[gui.active_channel]
+    assert isinstance(data, LRDataset) and data.number == first and len(calls) == 1 and model.reductions == 1
+    assert isinstance(gui.refl, LiqrefReflectivity) and len(gui.refl.Q) > 0
+    assert seen.dialogs == [] and seen.raised == []
+    infos = [message for level, message in seen.records[:opened_at[0][1]] if level == 20]
+    found = [message for message in infos if message in notes]
+    assert found == notes, (found, notes)
+    sequence = os.path.basename(path).split("_")[1]
+    summary = ("LIQREF sequence %s of %s opened: 3 runs. Notes: runs from the per-angle files; settings left to the "
+               "adapter; a direct-beam file found (3); the writer not stated." % (sequence, EXPERIMENT))
+    assert gui.ui.statusbar.currentMessage() == summary, gui.ui.statusbar.currentMessage()
+    # without notes
+    from dataclasses import replace
+
+    plain = _give_model(gui, raw, beams)
+    real_open = plain.open_file
+    monkeypatch.setattr(plain, "open_file", lambda filename: (lambda found: (replace(found[0], notes=()), found[1]))(
+        real_open(filename)))
+    gui.loadExtraction(path)
+    assert gui.ui.statusbar.currentMessage() == "LIQREF sequence %s of %s opened: 3 runs." % (sequence, EXPERIMENT)
+    # a reduction that fails
+    _give_model(gui, raw, beams)
+    _reducing(monkeypatch, raises=True)
+    del seen.records[:]
+    gui.loadExtraction(path)
+    assert gui.ui.statusbar.currentMessage() == gui.refl.said and "made up: the library refused" in gui.refl.said
+    assert not any(message.startswith("LIQREF sequence") for _level, message in seen.records)
+    # a direct-beam file not there
+    path2, raw2, beams2, _first2 = _sequence_for_the_window(tmp_path, "missing-beam", beams_there=2)
+    _give_model(gui, raw2, beams2)
+    _reducing(monkeypatch)
+    del seen.records[:]
+    gui.loadExtraction(path2)
+    missing = [note.sentence for note in open_reduced_file(path2, raw2, beams2, EXPERIMENT).notes
+               if "not found" in note.sentence or "missing" in note.sentence or "not there" in note.sentence]
+    assert missing and all(any(message == note for _level, message in seen.records) for note in missing)
+    assert gui.liqref.recipe is not None
+
+
+@pytest.mark.timeout(600)
+def test_a_refusal_is_said_once(window, tmp_path, monkeypatch):
+    """T7 (B7): the reader refusing, the first run's file not there, a directory not there, each: one warning, its
+    text the sentence; the model, the active data and both MAGREF lists what they were; depth 0, no cursor,
+    "Complete"; fileOpen not called."""
+    import glob
+    import shutil
+
+    from qtpy.QtWidgets import QApplication
+
+    gui, seen = window
+    _magref_extraction(gui, tmp_path)
+    active, lists = gui.active_data, (list(gui.reduction_list), dict(gui.ref_norm))
+    cases = []
+    path, raw, beams, _first = _sequence_for_the_window(tmp_path, "twice")
+    angle = sorted(glob.glob(os.path.join(os.path.dirname(path), "*_1_*.dat")))[0]
+    shutil.copy(angle, angle.replace("_1_", "_1_9"))  # another run claims the position 1
+    cases.append((path, raw, beams))
+    path, raw, beams, first = _sequence_for_the_window(tmp_path, "no-run-file")
+    from quicknxs.liqref import adapter
+
+    os.remove(adapter.raw_file(raw, first))
+    cases.append((path, raw, beams))
+    path, raw, beams, _first = _sequence_for_the_window(tmp_path, "no-directory")
+    cases.append((path, str(tmp_path / "not-there"), beams))
+    for path, raw, beams in cases:
+        model = _give_model(gui, raw, beams)
+        opened = []
+        monkeypatch.setattr(gui, "fileOpen", lambda *args, **named: opened.append(args))
+        del seen.dialogs[:]
+        gui.loadExtraction(path)
+        assert len(seen.dialogs) == 1 and seen.dialogs[0][0] == "warning", seen.dialogs
+        text = seen.dialogs[0][1]
+        assert text.startswith("LIQREF: %s is not opened: " % os.path.basename(path)), text
+        assert "Error Message" not in text and "Traceback" not in text
+        assert model.recipe is None and model.reductions == 0 and opened == []
+        assert gui.active_data is active and (list(gui.reduction_list), dict(gui.ref_norm)) == lists
+        assert gui._busy_depth == 0 and QApplication.overrideCursor() is None
+        assert gui.activity_indicator.text() == "Complete"
