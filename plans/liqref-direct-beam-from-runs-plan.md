@@ -1,8 +1,8 @@
 # Plan: `liqref-direct-beam-from-runs` — a direct beam is made from one run or from several runs of one angle by the scientists' maker, in memory, and written only where the caller says
 
-**Campaign:** `liqref` · **Leaf:** `liqref-direct-beam-from-runs` (K14; refs `triage/liqref-direct-beam-from-runs`, `feature/liqref-direct-beam-from-runs`, `qa/liqref-direct-beam-from-runs`) ·
-**Status:** v1 dispatched 2026-12-09, attempt 1 of 3. Sealed that day against K5's branch at `7e8e8bf` ·
-**Base:** K5's branch at `7e8e8bf`: K5's passing tip `a1cfd0d` with K2's merged branch in it, which holds K1's branch and the base with K22 and K23. The feature branch is cut from that commit. Written against K5 at `b2203bf`; each file this plan cites is the same at `7e8e8bf`. This work item needs K5's object and its staging, K2's error type and lock, and K1's gate ·
+**Campaign:** `liqref` · **Leaf:** `liqref-direct-beam-from-runs` (K14; refs `triage/liqref-direct-beam-from-runs-v2`, `feature/liqref-direct-beam-from-runs`, `qa/liqref-direct-beam-from-runs`) ·
+**Status:** v2 dispatched 2026-12-09, attempt 2 of 3. v1 was built at `948a92d`: the gate passed, the making, the numbers, the tests and the machinery's change hold, and the review gate rejected it on two items, both in writing a file (`todo.md` at `2f2f034`) ·
+**Base:** K5's branch at `7e8e8bf`: K5's passing tip `a1cfd0d` with K2's merged branch in it, which holds K1's branch and the base with K22 and K23. The feature branch is cut from that commit; v2 continues it from `2f2f034`, the first review's commit. Written against K5 at `b2203bf`; each file this plan cites is the same at `7e8e8bf`. This work item needs K5's object and its staging, K2's error type and lock, and K1's gate ·
 **PR:** draft; stacked on K5's request; only the human merges ·
 **Requirement:** R11, its half without a window (the panel that shows a series, "Add direct beam" and "Save as spectrum file" in the window are K18) · **Review domains:** numerical (block), test (block), design (advise) ·
 **Gate:** `pixi run gate` from the repository root.
@@ -52,6 +52,21 @@ file. No file of `quicknxs/`, `gate/` or `tests/` outside the copied library cal
 `Direct_Beam` and `direct_beam_maker` at `b2203bf`: the copy's list of its files, the gate's list of the
 library's modules, and one comment). The maintainer decided on 2026-12-03 that QuickNXS makes these files as
 the launcher does, and that this is built first of the two ways to add a direct beam that K5 does not give.
+
+### What v2 asks
+
+v1's build passes the gate; the review found the making byte for byte the library's in six cases, each value of
+B2 to B11 and each row of B11's table red, and the change to the machinery exact. Two items block, both in
+writing a file (`todo.md` at `2f2f034`):
+
+1. **D-9:** writing the scratch copy of the cadmium data can raise the system's error as it is (a full disk, a
+   limit on a file's size).
+2. **B9, D-5:** a save that fails part way leaves a cut-off file under the direct beam's name. A second try is
+   then refused, and a later reader takes the cut-off file as a direct beam, with no error.
+
+v2 asks for these two, each with its way; for one line on the same path as the second (the name that is used
+is checked, also when it is the beam's own); for one sentence of a description; and for four test values that
+the review found missing. What the review lists beside them is named under "Left as it is in v2".
 
 ## 2. Verified facts (2026-12-07; K5's branch at `b2203bf`, the same at `7e8e8bf` in every file cited; the library's copy at `bb0b41e`)
 
@@ -115,6 +130,55 @@ Not established by reading:
 | timeout | the bound | answers | failed | the label, "did not end within" the bound |
 | timeout | the bound | absent; error; silent | host | the same, and what the directory did |
 | died | an exit code | — | failed | the label, "its worker died", the code |
+
+### Behaviours made exact in v2
+
+| Row | What it says now |
+|---|---|
+| B5, B8, D-9 | **Writing the copy of the cadmium data is held to the one error type.** An error of the system when the copy is opened, written or closed is K2's error with it as the cause, and the scratch directory is removed, as B8 says for an error of the library |
+| B9, D-5 | **A save puts the whole file under the name, or nothing.** `save_direct_beam` no longer writes through K5's `stage`, which writes straight into the name and leaves what it wrote when a write fails. The way: (1) the name that is used, given or the beam's own, is checked by K5's rule; (2) the directory must be there, and none is made; (3) the content is written to a file of a name the module makes up, in that directory, created exclusively and with the mode a file made by Python's `open` gets; (4) that file is linked to the name with `os.link`, which the system refuses when a file, a directory or a link of that name is there, also a link that points at nothing: then nothing is written over, and the save is refused as v1 refuses it; (5) the made-up name is removed, when the save ends and when it raises. An error of the system at (3) or (4) is K2's error with it as the cause; no file of the name is left by it, and a second try succeeds once the cause is gone. A directory whose filesystem refuses the link is refused in the same way: there is no second way of writing |
+
+The standing sentences these act with, and what holds for each:
+
+- B9, "writes over nothing: a file, a directory or a link of that name that is already there is refused": holds,
+  and now also for a name that appears while the save runs (the link is refused by the system at that moment).
+- B9, "It makes no directory" and "The object handed in is not changed": hold.
+- B9, "through K5's `stage`": taken back, for the reason in the row. D-6 holds: K5's rule for a name is still
+  the one rule.
+- B9, "Nothing is written but on request, and then one file": holds for what is left. While a save runs, a
+  second file stands in the directory under the made-up name; step (5) removes it. If the process is ended
+  during a save, that file can stay (inferred, not shown); the name never holds part of a file.
+- B8, "The scratch directory is removed when the call returns": holds, and v2 adds the failed copy to its list.
+
+### Left as it is in v2 (the review's advisories that are not taken)
+
+Each is a refusal or a wording, not a wrong number; they go into the pull request's text as limits.
+
+- A detector-angle log stored in single precision: two angles a hundredth of a degree apart can be refused,
+  because the difference is then the bound and a little more than the tolerance. The reference's set stores
+  double precision.
+- Source runs that numpy wraps over two header lines (eleven runs of six digits): K5's reader keeps the first
+  line, as the library's does.
+- A cadmium file compressed by its suffix, and a direct beam's name that ends in such a suffix: refused.
+- At the gate's bound the making's scratch directory stays in the system's temporary directory.
+- Arguments of other types than the ones named (an array of runs, a directory as bytes) raise as Python raises
+  them: the caller's error.
+
+### Values added in v2 (each belongs to the row named, and is taken by the test named)
+
+| Row | Value | Test | The wrong build it tells apart |
+|---|---|---|---|
+| B5, D-9 | an error of the system put into the opening of the copy, into its writing, and into its closing (the test stands a file in the place of the one the module writes): K2's error each time, the system's error its cause, and no scratch directory afterwards | T8 | the copy written with no handling (this branch at `948a92d`) |
+| B5, D-9 | the same with the system itself: in a child process with a limit on a file's size below the cadmium file's size, the signal for it ignored: K2's error, and its cause says that the file is too large | T8 | an error handled at the opening and not at the writing |
+| B9 | a save whose writing fails part way (a limit on a file's size below the content's size, in a child process): K2's error with the system's error as its cause; no file of the name in the directory; no other new file in it; then the same save without the limit succeeds, and the file's bytes are the content | T10 | the file written straight into its name (this branch at `948a92d`: a cut-off file stays and the second try is refused) |
+| B9 | a file of the name that appears after the content is written and before it is put under the name (the test makes it from inside a function stood in the place of `os.link`, then calls the real one): refused; that file's bytes are what the test wrote; no made-up name is left | T10 | the name looked for first and the file then renamed onto it (the other file is written over) |
+| B9 | a filesystem that refuses the link (an error of the system put into `os.link`): K2's error with it as the cause; no file of the name and no made-up name left | T10 | the content then written straight into the name |
+| B9 | the mode of the saved file is the mode of a file the test makes with Python's `open` in the same directory | T10 | the file made by a call that gives it to its owner alone |
+| B9, D-6 | a result whose direct beam's own name holds a directory (the test builds such a result): refused, and nothing is written in or beside the directory | T10 | the name checked only when it is given |
+| B3 | three runs given with the largest angle first and the smallest second (0.016, 0.000, 0.008): refused; two runs given as 8 then 7, at 4.011 and 4.000: the text holds `run 8 at 4.011` before `run 7 at 4.000` | T3 | the last angle held against the first; the runs sorted in the text |
+| B4 | `flip_attenuators` given as true reaches the maker as true, and given as false as false | T4 | the value not passed on |
+| B4 | after the last run's logs are read and before the maker is called, K2's lock is held: a thread that tries to take it without waiting does not get it | T4 | the lock let go between the reading and the making |
+| B5 | the cadmium file is opened once: the opens of its path are counted | T5 | the file read a second time for its hash |
 
 ## 4. Files to change
 
@@ -219,6 +283,13 @@ For every value named in section 3, the guard is broken for that value alone and
    numbers equal the made ones at nine digits with either. It fails nothing. It is what the maintainer takes
    to the scientists.
 10. No `todo.md` is in the tree at the tag.
+11. **(v2)** The builds named in the last column of "Values added in v2" each leave the suite red; the commit
+    body says which test. What v2 changes is in `quicknxs/liqref/beam_maker.py` and
+    `tests/liqref_beam_maker_test.py`, and in `gate/rows.py` one sentence of a description:
+    `git diff --stat 948a92d..HEAD` names those three and no other.
+12. **(v2)** The description of `outcome_of` says what the function does with a result's text: a passing
+    outcome's text is returned as it is, as `run` returned it before.
+13. **(v2)** The pull request names what is left as it is (the five of "Left as it is in v2"), beside v1's list.
 
 ## 9. Learnings relied on
 
@@ -285,3 +356,33 @@ with the way that keeps it true, or left out; what this plan leaves out is named
   `7e8e8bf`, K5's passing tip with the merged base in it: the eleven files this plan cites are each the same
   blob there as at `b2203bf`, and order 31 is free among the legs (10, 20, 25, 28, 40; 27, 29 and 30 are other
   branches').
+
+### v2 — 2026-12-09, dispatched, attempt 2 of 3: rejected at the review gate on two items, both in writing a file
+
+**The rejection** (`todo.md` at `2f2f034`; the gated commit `948a92d`; the gate passed, the new leg 2 identical;
+the numerical and the test review passed; the change to `gate/rows.py` exact on 1610 results):
+
+1. D-9: the scratch copy of the cadmium data is written with no handling: a full disk or a limit on a file's
+   size leaves as the system's error.
+2. B9, D-5: saving goes through K5's `stage`, which writes straight into the name; a write that fails part way
+   leaves a cut-off file there, a second try is refused, and the cut-off file reads back as a direct beam.
+
+**What changes in this text.** "What v2 asks"; "Behaviours made exact in v2", two rows, and the standing
+sentences they act with; "Left as it is in v2"; "Values added in v2", eleven rows; acceptance 11 to 13. The
+declared scope names the same files; v2 changes three of them, one of them in a description only.
+
+**Why the save gets a way of its own.** v1 wrote "through K5's `stage`" so that a direct-beam file is written in
+one place. `stage` is made for a scratch directory, where what a failed write leaves does no harm; a save goes
+where automated reduction reads. Writing beside the name and linking is the way that never shows a reader part
+of a file and never writes over one. The same way will serve the saving of a reduced file (K6), which can then
+lift it out.
+
+**Type domains** (what each changed path acts on):
+
+- the write of the cadmium copy: its opening, its writing, its closing; a limit of the system on a file's size;
+- a save: the writing ending, failing part way; the name absent, there as a file, as a directory, as a link
+  that points at nothing, appearing while the save runs; the directory there, not there; its filesystem taking
+  the link, refusing it; the name given, the beam's own; a name with a directory in it;
+- the runs and their angles: given in rising order, with the extremes not at the ends, in falling run number;
+- `flip_attenuators`: true, false;
+- K2's lock: before the logs are read, between the reading and the making, after the making.
