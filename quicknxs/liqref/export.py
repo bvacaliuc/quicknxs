@@ -28,13 +28,23 @@ What this module does not claim:
 - The settings that name the library's other files under its binary folder are not checked here; they are K2's as
   it stands.
 """
+import json
+import math
 import os
+import re
 import secrets
 import stat
 
 from quicknxs.liqref.adapter import LiqrefError
 
 MADE_UP = ".quicknxs-saving-"  # the start of a made-up name, in the directory given (B6)
+STARTS = ("# NR_runs = ", "# Run Title: ", "# DB = ", "# Method = ", "# Normalize = ", "# Autoscale = ",
+          "# Scaling factors = ", "# Lambda Range = ", "# Angles: ", "# ---", "# Config: ", "# ---", "# columns = ",
+          "# ---")  # the library's fourteen header lines, in order (B4, V2)
+CONFIG = "# Config: "
+QUICKNXS = "# QuickNXS: "
+OVERRIDES = ("_Spath_override", "_BINpath_override", "_NEXUSpathRB_override", "_DBpath_override")
+_SEQUENCE = re.compile(r"REFL_[0-9]+\Z")
 
 
 def _plain(name):
@@ -146,3 +156,108 @@ def put_files(directory, named, overwrite=False):
                                   "not be removed: %s)" % (", ".join(names), ", ".join(left), type(refusal).__name__)) \
                     from refusal
     return placed
+
+
+# ------------------------------------------------------------------------------------------------ save (B2 to B5)
+def _whole(value):
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _checked(result, suffix):
+    """(the settings' Sname, the suffix to write) of a result B2 takes; K2's error for what it refuses."""
+    files, angles, settings = tuple(result.files), tuple(result.angles), result.settings
+    if not files:
+        raise LiqrefError("the result has no files kept: it was reduced without keep_files")
+    if [(kept.position, kept.run) for kept in files] != [(a.position, a.run) for a in angles] + [(None, None)]:
+        raise LiqrefError("the result's files are not one for each angle, in their order and with their positions "
+                          "and runs, and then the combined one")
+    sname = settings.get("Sname")
+    if not isinstance(sname, str) or not _SEQUENCE.match(sname):
+        raise LiqrefError("the settings' Sname is not REFL_<digits>: %r (K4's reader opens no other name)" % (sname,))
+    for angle in angles:
+        if not _whole(angle.run):
+            raise LiqrefError("an angle's run is not a whole number: %r" % (angle.run,))
+    runs = settings.get("RBnum")
+    by_position = {angle.position: angle.run for angle in angles}
+    if not isinstance(runs, list) or any(run is not None and not _whole(run) for run in runs) or \
+            {position: run for position, run in enumerate(runs, 1) if run is not None} != by_position:
+        raise LiqrefError("the settings' RBnum is not the angles' runs at their positions")
+    suffix = settings.get("subname") if suffix is None else suffix
+    if not isinstance(suffix, str) or (suffix and not suffix.startswith("_")) or "/" in suffix or \
+            os.sep in suffix or "\x00" in suffix:
+        raise LiqrefError("the suffix is not empty text or text that starts with _ and holds no separator: %r" %
+                          (suffix,))
+    return sname, suffix
+
+
+def _beams(result, records):
+    """B5's `direct_beams`: one object for each angle; K2's error for records or names it refuses."""
+    from quicknxs.liqref import direct_beam
+
+    angles, names = tuple(result.angles), result.settings.get("DBname")
+    records = tuple(records)
+    if records and len(records) != len(angles):
+        raise LiqrefError("%d records for %d angles: one for each angle, or none" % (len(records), len(angles)))
+    if not isinstance(names, list) or any(angle.position > len(names) for angle in angles):
+        raise LiqrefError("the settings' DBname is not a list that names a direct beam for each angle")
+    beams = []
+    for index, angle in enumerate(angles):
+        name = names[angle.position - 1]
+        direct_beam._plain_name(name)
+        record = records[index] if records else None
+        if record is not None:
+            if record.name != name:
+                raise LiqrefError("the record of the angle at position %d names %r, not %r, the settings' name" % (
+                    angle.position, record.name, name))
+            for field in ("path", "sha1", "db_runs"):
+                if getattr(record, field) is not None and not isinstance(getattr(record, field), str):
+                    raise LiqrefError("a record's %s is neither text nor None" % field)
+            mtime = record.mtime
+            if mtime is not None and (isinstance(mtime, bool) or not isinstance(mtime, (int, float)) or
+                                      not math.isfinite(mtime)):
+                raise LiqrefError("a record's mtime is neither a finite number nor None: %r" % (mtime,))
+        beams.append({"position": angle.position, "name": name,
+                      "path": record.path if record else None, "sha1": record.sha1 if record else None,
+                      "db_runs": record.db_runs if record else None, "mtime": record.mtime if record else None})
+    return beams
+
+
+def _again(content, name, suffix, line):
+    """A kept file's bytes with line 11 written again (B4) and QuickNXS's line after the header (B5)."""
+    lines = content.split(b"\n")
+    count = 0
+    while count < len(lines) and lines[count].startswith(b"#"):
+        count += 1
+    if count != len(STARTS) or any(not lines[n].startswith(start.encode("ascii")) for n, start in enumerate(STARTS)):
+        wrong = next((n + 1 for n, start in enumerate(STARTS)
+                      if n >= count or not lines[n].startswith(start.encode("ascii"))), count)
+        raise LiqrefError("%s: its header is not the library's fourteen lines (line %d)" % (name, wrong))
+    try:
+        settings = json.loads(lines[10][len(CONFIG):].decode("utf-8"))
+    except ValueError as error:
+        raise LiqrefError("%s: line 11 of its header does not hold JSON" % name) from error
+    if not isinstance(settings, dict) or any(key not in settings for key in OVERRIDES + ("subname",)):
+        raise LiqrefError("%s: line 11 of its header is not a JSON object with the four overrides and subname" % name)
+    for key in OVERRIDES:
+        settings[key] = None
+    settings["subname"] = suffix
+    lines[10] = (CONFIG + json.dumps(settings)).encode("utf-8")
+    return b"\n".join(lines[:count] + [line.encode("utf-8")] + lines[count:])
+
+
+def save(result, directory, records=(), suffix=None, overwrite=False):
+    """Write ``result``'s kept files into ``directory`` (B2 to B5), through ``put_files``; return their paths, the
+    angles' files in their order and then the combined file. Raises LiqrefError."""
+    import quicknxs.version
+
+    sname, suffix = _checked(result, suffix)
+    beams = _beams(result, records)
+    line = QUICKNXS + json.dumps({"format": 1, "runs": result.settings["RBnum"], "direct_beams": beams,
+                                  "quicknxs": quicknxs.version.str_version,
+                                  "library": {"version": result.version, "commit": result.commit}})
+    named = []
+    for kept in result.files:
+        name = ("%s_combined%s.dat" % (sname, suffix) if kept.position is None else
+                "%s_%d_%s%s.dat" % (sname, kept.position, kept.run, suffix))
+        named.append((name, _again(kept.content, name, suffix, line)))
+    return put_files(directory, named, overwrite)

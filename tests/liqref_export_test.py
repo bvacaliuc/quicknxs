@@ -635,7 +635,8 @@ def test_the_data_block_is_the_librarys(adapter, tmp_path):
             saved = handle.read()
         library = [line for line in kept.content.split(b"\n") if not line.startswith(b"#")]
         assert [line for line in saved.split(b"\n") if not line.startswith(b"#")] == library
-        assert any(b"3.333333333333333148e-01" in line for line in library)  # a number of more digits than repr's
+    # the fixture holds a number whose text has more digits than a default formatting gives (the first angle's 1/3)
+    assert b"3.333333333333333148e-01" in result.files[0].content
 
 
 @pytest.mark.timeout(120)
