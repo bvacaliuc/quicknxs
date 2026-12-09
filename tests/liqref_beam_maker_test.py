@@ -738,3 +738,207 @@ def test_the_machinery_tells_any_task():
             ("host", "%s: did not end within 600 s, and the directory it was reading %s" % (label, said))
     assert tell(label, "timeout", 600.0, "answers") == ("failed", "%s: did not end within 600 s" % label)
     assert tell(label, "died", -9, None) == ("failed", "%s: its worker died (exit code -9)" % label)
+
+
+# ------------------------------------------------------------------------------------------------ v2
+class _Standing:
+    """A file stood in the place of the one the module writes: the error of the system at its open, its write or
+    its close."""
+
+    def __init__(self, at):
+        self.at = at
+        if at == "open":
+            raise OSError(errno.ENOSPC, "made up: no space left")
+
+    def write(self, data):
+        if self.at == "write":
+            raise OSError(errno.ENOSPC, "made up: no space left")
+        return len(data)
+
+    def close(self):
+        if self.at == "close":
+            raise OSError(errno.EIO, "made up: input/output error")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+        return False
+
+
+COPY_LIMITED = r"""
+import os, resource, signal, sys
+sys.path.insert(0, sys.argv[1])
+import liqref_maker_standin as standin
+from quicknxs.liqref import beam_maker
+from quicknxs.liqref.adapter import LiqrefError
+beam_maker._library = standin.library
+standin.reset({7: 0.75})
+standin.STATE["cd_default"] = sys.argv[3]
+import matplotlib.pyplot  # noqa: F401 -- loaded before the limit, as the module loads it
+signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+resource.setrlimit(resource.RLIMIT_FSIZE, (int(sys.argv[4]), int(sys.argv[4])))
+try:
+    beam_maker.make_direct_beam([7], sys.argv[2])
+    print("made")
+except LiqrefError as error:
+    cause = error.__cause__
+    print("refused |", type(cause).__name__ if cause else None, "|", cause)
+"""
+
+
+@pytest.mark.timeout(120)
+def test_v2_the_copy_of_the_cadmium_data_is_held_to_the_one_error(tmp_path, maker, standin, place, monkeypatch):
+    """T8 (v2; B5, B8, D-9): an error of the system put into the opening, the writing and the closing of the copy
+    (a file stood in the place of the one the module writes): K2's error, the system's its cause, no scratch
+    directory afterwards; the same from the system itself, in a child limited below the cadmium file's size with
+    the signal ignored: K2's error whose cause says the file is too large."""
+    import builtins
+
+    real_open = builtins.open
+    for at in ("open", "write", "close"):
+        _state(standin, place)
+
+        def opened(file, *args, at=at, **named):
+            if not isinstance(file, int) and os.path.basename(os.fspath(file)) == "cadmium-attenuation.dat":
+                return _Standing(at)
+            return real_open(file, *args, **named)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(builtins, "open", opened)
+            error = _refused(lambda: maker.make_direct_beam([7], place["raw"]))
+        assert isinstance(error.__cause__, OSError), (at, error.__cause__)
+        assert os.listdir(place["root"]) == [], (at, os.listdir(place["root"]))
+    large = tmp_path / "large-cd.dat"
+    large.write_bytes(b"lambda mu\n" + b"1.0 2.0\n" * 2048)
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", TMPDIR=place["root"])
+    done = subprocess.run([sys.executable, "-c", COPY_LIMITED, os.path.dirname(standin.__file__), place["raw"],
+                           str(large), "4096"], capture_output=True, text=True, timeout=100, env=env)
+    assert done.stdout.startswith("refused | OSError |") and "too large" in done.stdout, (done.stdout,
+                                                                                         done.stderr[-1500:])
+
+
+SAVE_LIMITED = r"""
+import os, pickle, resource, signal, sys
+with open(sys.argv[1], "rb") as handle:
+    made = pickle.load(handle)
+from quicknxs.liqref import beam_maker
+from quicknxs.liqref.adapter import LiqrefError
+signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+resource.setrlimit(resource.RLIMIT_FSIZE, (int(sys.argv[3]), int(sys.argv[3])))
+try:
+    beam_maker.save_direct_beam(made, sys.argv[2])
+    print("saved")
+except LiqrefError as error:
+    cause = error.__cause__
+    print("refused |", type(cause).__name__ if cause else None, "|", cause)
+"""
+
+
+@pytest.mark.timeout(120)
+def test_v2_a_save_puts_the_whole_file_or_nothing(tmp_path, maker, standin, place, monkeypatch):
+    """T10 (v2; B9, D-5, D-6): a save whose writing fails part way (a child limited below the content's size): K2's
+    error with the system's as its cause, no file of the name and no other new file, then the same save succeeds; a
+    file of the name that appears just before the link: refused, its bytes kept, no made-up name left; a filesystem
+    that refuses the link: K2's error, nothing left; the saved file's mode is that of a file made with Python's
+    `open` there; a beam whose own name holds a directory: refused, nothing written."""
+    import dataclasses
+    import pickle
+
+    _state(standin, place)
+    made = maker.make_direct_beam([7], place["raw"])
+    content = made.beam.content
+    out = tmp_path / "out"
+    out.mkdir()
+    pickled = tmp_path / "made.pickle"
+    pickled.write_bytes(pickle.dumps(made))
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    done = subprocess.run([sys.executable, "-c", SAVE_LIMITED, str(pickled), str(out), str(len(content) // 2)],
+                          capture_output=True, text=True, timeout=100, env=env)
+    assert done.stdout.startswith("refused | OSError |"), (done.stdout, done.stderr[-1500:])
+    assert os.listdir(str(out)) == [], os.listdir(str(out))
+    path = maker.save_direct_beam(made, str(out))
+    assert path == str(out / "DB_7.txt") and _bytes(path) == content and os.listdir(str(out)) == ["DB_7.txt"]
+    reference = out / "made-by-open.txt"
+    with open(str(reference), "wb") as handle:
+        handle.write(b"made up")
+    assert os.stat(path).st_mode == os.stat(str(reference)).st_mode
+    raced = tmp_path / "raced"
+    raced.mkdir()
+    real_link = os.link
+
+    def link_after_another(source, target, *args, **named):
+        with open(target, "wb") as handle:
+            handle.write(b"made up: another file of the name")
+        return real_link(source, target, *args, **named)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "link", link_after_another)
+        _refused(lambda: maker.save_direct_beam(made, str(raced)))
+    assert os.listdir(str(raced)) == ["DB_7.txt"] and _bytes(str(raced / "DB_7.txt")) == \
+        b"made up: another file of the name"
+    refused = tmp_path / "no-links"
+    refused.mkdir()
+
+    def no_link(*args, **named):
+        raise OSError(errno.EPERM, "made up: this filesystem makes no links")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "link", no_link)
+        error = _refused(lambda: maker.save_direct_beam(made, str(refused)))
+    assert isinstance(error.__cause__, OSError) and error.__cause__.errno == errno.EPERM, error.__cause__
+    assert os.listdir(str(refused)) == [], os.listdir(str(refused))
+    nested = tmp_path / "nested"
+    (nested / "sub").mkdir(parents=True)
+    odd = dataclasses.replace(made, beam=dataclasses.replace(
+        made.beam, origin=dataclasses.replace(made.beam.origin, name="sub/b.txt")))
+    _refused(lambda: maker.save_direct_beam(odd, str(nested)), "not a file's name")
+    assert os.listdir(str(nested)) == ["sub"] and os.listdir(str(nested / "sub")) == []
+
+
+@pytest.mark.timeout(60)
+def test_v2_the_angles_flip_the_lock_and_one_open(maker, standin, place, monkeypatch):
+    """T3, T4, T5 (v2; B3, B4, B5): runs given with the largest angle first and the smallest second (refused); 8 then
+    7 at 4.011 and 4.000 (the text in the order given); flip_attenuators false reaches the maker as false; between
+    the last run's logs and the maker, K2's lock is held (another thread does not get it without waiting); the
+    cadmium file opened once."""
+    import builtins
+
+    from quicknxs.liqref import adapter
+
+    raw = place["raw"]
+    _state(standin, place, {7: 0.016, 8: 0.0, 9: 0.008})
+    _refused(lambda: maker.make_direct_beam([7, 8, 9], raw), "run 7 at 0.016, run 8 at 0.000, run 9 at 0.008")
+    _state(standin, place, {7: 4.0, 8: 4.011})
+    error = str(_refused(lambda: maker.make_direct_beam([8, 7], raw), "run 8 at 4.011"))
+    assert error.index("run 8 at 4.011") < error.index("run 7 at 4.000"), error
+    state = _state(standin, place)
+    maker.make_direct_beam([7], raw, flip_attenuators=False)
+    assert state["calls"][0]["flip_atten"] is False
+    taken, real_settings = [], standin.settings
+
+    def settings(time):
+        box = []
+        thread = threading.Thread(target=lambda: box.append(adapter._LOCK.acquire(blocking=False)))
+        thread.start()
+        thread.join(5)
+        if box and box[0]:
+            adapter._LOCK.release()
+        taken.append(box[0] if box else None)
+        return real_settings(time)
+
+    monkeypatch.setattr(standin, "settings", settings)
+    opens, real_open = [], builtins.open
+
+    def counting(file, *args, **named):
+        if not isinstance(file, int) and os.fspath(file) == place["cd"]:
+            opens.append(file)
+        return real_open(file, *args, **named)
+
+    state = _state(standin, place)
+    monkeypatch.setattr(builtins, "open", counting)
+    maker.make_direct_beam([7, 8], raw)
+    monkeypatch.setattr(builtins, "open", real_open)
+    assert taken == [False, False] and len(state["calls"]) == 1, taken
+    assert len(opens) == 1, opens
