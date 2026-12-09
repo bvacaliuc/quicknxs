@@ -9,6 +9,14 @@
 import os
 os.environ["QT_API"] = "pyqt5"
 import sys
+if sys.argv[1:2] == ['--version']:
+  # the version from the command line, before the first import that writes under the home (matplotlib's): the tree's
+  # own package, as below (K13, B4)
+  if os.path.abspath(__file__).endswith('scripts/quicknxs'):
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+  from quicknxs.version import str_version
+  print('QuickNXS %s'%str_version)
+  sys.exit(0)
 import argparse
 import matplotlib
 matplotlib.use("QtAgg")

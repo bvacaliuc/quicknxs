@@ -12,3 +12,5 @@ quicknxs/_version.py
 # pixi creates its environments link and caches under .pixi/; its configuration is tracked
 .pixi/*
 !.pixi/config.toml
+/.cache/
+/INSTALLED.json

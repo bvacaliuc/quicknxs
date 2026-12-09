@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Start QuickNXS from a shared installation made by scripts/install_shared.py.
+#
+#   DIRECTORY/scripts/quicknxs-shared --instrument ref_l [arguments]
+#   DIRECTORY/scripts/quicknxs-shared --version
+#
+# The installation is the parent of this script's directory. A tree that is not an installation (no INSTALLED.json,
+# or no environment's python) is refused. --version prints the version, the commit and the day of the install, and
+# says so where the package's version is not the one recorded at the install. Otherwise the environment is activated
+# from its own files (CONDA_PREFIX, its bin first on the PATH, its etc/conda/activate.d scripts), MPLCONFIGDIR is
+# $HOME/.quicknxs/matplotlib where the caller has not set it, and the environment's python replaces this script,
+# isolated (-I), with the tree's scripts/quicknxs and the arguments as given. It calls no program by its name but the
+# shell's own built-ins, runs neither pixi nor git, opens no network connection, and writes nothing into the tree.
+set -u
+case "$0" in
+  */*) here="${0%/*}" ;;
+  *) here="." ;;
+esac
+tree=$(cd -P -- "$here/.." && pwd -P) || exit 1
+environment="$tree/.pixi/envs/default"
+python="$environment/bin/python"
+if [ ! -f "$tree/INSTALLED.json" ] || [ ! -x "$python" ]; then
+  printf '%s\n' "quicknxs-shared: $tree is not an installation (no INSTALLED.json, or no environment's python)" >&2
+  exit 1
+fi
+if [ "${1-}" = "--version" ]; then
+  exec "$python" -I -c '
+import json, os, sys
+tree = sys.argv[1]
+sys.path.insert(0, tree)
+import quicknxs.version
+with open(os.path.join(tree, "INSTALLED.json"), encoding="utf-8") as handle:
+    record = json.load(handle)
+if record.get("version") != quicknxs.version.str_version:
+    print("QuickNXS: the tree is not as it was installed: its package is version %s, the record says %s"
+          % (quicknxs.version.str_version, record.get("version")))
+    sys.exit(1)
+print("QuickNXS %s (commit %s, installed %s)" % (quicknxs.version.str_version, record["commit"][:12],
+                                                 record["installed"][:10]))
+' "$tree"
+fi
+CONDA_PREFIX="$environment"
+PATH="$environment/bin:$PATH"
+export CONDA_PREFIX PATH
+for activation in "$environment"/etc/conda/activate.d/*.sh; do
+  if [ -f "$activation" ]; then
+    # shellcheck disable=SC1090  # the environment's own activation scripts, named at run time
+    . "$activation"
+  fi
+done
+MPLCONFIGDIR="${MPLCONFIGDIR:-$HOME/.quicknxs/matplotlib}"
+export MPLCONFIGDIR
+exec "$python" -I "$tree/scripts/quicknxs" "$@"
