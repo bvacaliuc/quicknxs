@@ -1872,6 +1872,9 @@ class MainGUI(QtWidgets.QMainWindow):
       for ignore in range(10):
         last_ai=self.refl.ai
         self.nextFile()
+        if self._not_for_liqref('automatic sequence', dataset_only=True):
+          # the walk reached a LIQREF file: the sequence ends before it
+          break
         if self.refl.ai<(last_ai-0.001):
           break
         self.normalizeTotalReflection()
