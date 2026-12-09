@@ -57,35 +57,23 @@ def _recipe(runs=RUNS):
                   experiment=EXPERIMENT, raw_directory="/made/up/raw", direct_beam_directory="/made/up/beams")
 
 
-def _dotted(node):
-    if isinstance(node, ast.Name):
-        return node.id
-    if isinstance(node, ast.Attribute):
-        inner = _dotted(node.value)
-        return None if inner is None else inner + "." + node.attr
-    return None
-
-
 def class_calls(source):
-    """The lines of the calls in ``source`` whose function is qreduce's class ``Reflectivity``, under whatever name it
-    is imported or bound: the class imported from the module (``as`` too); the module imported (``as`` too) and the
-    class reached through it; a name assigned the class, through any of those."""
+    """The lines of the calls in ``source`` of qreduce's class ``Reflectivity`` (v3, B1): a call whose function is
+    (a) the bare name ``Reflectivity``, whatever the source imports; (b) an attribute named ``Reflectivity``, of
+    whatever it is an attribute; (c) a name the source binds to the class, by an import with ``as`` from whatever
+    module, or by an assignment from a name or an attribute that (a), (b) or (c) already knows. A read of an attribute
+    of the class, and a call of something on it, is no call of the class. Not claimed: a name worked out when the
+    program runs (``getattr``, the class handed to another function)."""
     tree = ast.parse(source)
-    classes, modules = set(), set()
+    names = {"Reflectivity"}
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
-            if (node.module or "").split(".")[-1] == "qreduce":
-                classes.update(alias.asname or alias.name for alias in node.names if alias.name == "Reflectivity")
-            else:
-                modules.update(alias.asname or alias.name for alias in node.names if alias.name == "qreduce")
-        elif isinstance(node, ast.Import):
-            modules.update(alias.asname or alias.name for alias in node.names
-                           if alias.name.split(".")[-1] == "qreduce")
+            names.update(alias.asname for alias in node.names if alias.name == "Reflectivity" and alias.asname)
 
     def is_class(node):
         if isinstance(node, ast.Name):
-            return node.id in classes
-        return isinstance(node, ast.Attribute) and node.attr == "Reflectivity" and _dotted(node.value) in modules
+            return node.id in names
+        return isinstance(node, ast.Attribute) and node.attr == "Reflectivity"
 
     grown = True
     while grown:  # names bound to the class by assignment, through names already known
@@ -93,8 +81,8 @@ def class_calls(source):
         for node in ast.walk(tree):
             if isinstance(node, ast.Assign) and is_class(node.value):
                 for target in node.targets:
-                    if isinstance(target, ast.Name) and target.id not in classes:
-                        classes.add(target.id)
+                    if isinstance(target, ast.Name) and target.id not in names:
+                        names.add(target.id)
                         grown = True
     return [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Call) and is_class(node.func)]
 
