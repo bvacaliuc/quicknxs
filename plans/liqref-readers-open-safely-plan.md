@@ -141,7 +141,9 @@ Each mutation is tried once; the suite is red each time. A mutation that leaves 
    `git diff --stat <the first commit of this branch, the merge of K5's branch>..HEAD`.
 3. `git diff` of `tests/liqref_reduced_file_test.py` against the base adds lines and takes none away. In
    `tests/liqref_direct_beam_test.py` the lines taken away are in the three tests of V6, and each is a line
-   that names `builtins.open` or the function put in its place.
+   that names `builtins.open` or the function put in its place. (Amended at the build, 2026-12-09: and the
+   file's import of `builtins`, which the change leaves unused and the lint refuses. The Developer said so at
+   delivery; this criterion had not foreseen it.)
 4. In `quicknxs/liqref/reduced_file.py` and `quicknxs/liqref/direct_beam.py`, `os.open` and Python's `open`
    for reading are called nowhere: `git grep` shows the two calls in `quicknxs/liqref/files.py` only (K5's
    `stage`, which writes, keeps its own).
@@ -203,6 +205,8 @@ ways into K5's module.
 
 ## Revision history
 
+- **Amended at the build (2026-12-09, A-88).** Acceptance 3: the import that the three tests' change leaves
+  unused is taken away too. No behaviour is changed.
 - **v1 — 2026-12-09 (A-80), staged; sealed and dispatched the same day (A-84), attempt 1 of 3.** Written against
   K4's reader at `7521053` (its fourth build, passed) and K5's module at `7e8e8bf` (passed, with the merged base
   in it). Sealed against K4's branch at `7ba3fe9`, which holds the merged base: the reader and its tests are
