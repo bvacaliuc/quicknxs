@@ -311,3 +311,415 @@ def test_the_models_doors(raw):
                  lambda: empty.move_position(1, 2)):
         with pytest.raises(LiqrefError, match="no sequence is open in the model"):
             call()
+
+
+# ------------------------------------------------------------------------------------------------ the window
+import logging  # noqa: E402 -- the window's part of the file
+import os  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+from unittest.mock import patch  # noqa: E402
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MAGREF_FILE = os.path.join(REPO, "tests", "test1_histo.nxs")
+STATE = os.path.join(os.path.expanduser("~/.quicknxs"), "run_state.dat")
+CHANNEL = "x"
+HEADERS = ["Pos", "Run", "Direct beam", "Peak lo", "Peak hi", "Bg 1", "Bg 2", "Bg 3", "Bg 4", "Subtract", "TOF min",
+           "TOF max", "Method", "Offset", "Scale"]
+CLEAR_TIP = "Clear List is not available for a LIQREF sequence: Remove takes an angle out."
+EMPTY_TIP = "Not shown: the sequence's settings hold no value the window takes here."
+
+
+def _lr(run):
+    """A made-up LRDataset as the reader leaves it after K9's turn, of the run ``run``."""
+    import numpy as np
+
+    from quicknxs.qreduce import LRDataset
+
+    dataset = LRDataset()
+    dataset.number = run
+    dataset.origin = ("/made/up/REF_L_%d.nxs.h5" % run, "x")
+    dataset.read_options = {"made_up": True}
+    data = np.ones((304, 256, 5)) + np.arange(304)[:, None, None] % 7
+    dataset.data = data
+    dataset.xydata, dataset.xtofdata = data.sum(axis=2).transpose(), data.sum(axis=1)
+    dataset.tof_edges = np.linspace(12500.0, 22500.0, 6)
+    dataset.proton_charge, dataset.total_counts = 1.0, float(data.sum())
+    return dataset
+
+
+class Container(object):
+    def __init__(self, dataset):
+        self.dataset, self.number = dataset, dataset.number
+        self.lambda_center, self.origin = dataset.lambda_center, dataset.origin
+
+    def __getitem__(self, key):
+        if isinstance(key, (int, slice)):
+            return [self.dataset][key]
+        if key == CHANNEL:
+            return self.dataset
+        raise KeyError(key)
+
+    def __len__(self):
+        return 1
+
+    def keys(self):
+        return [CHANNEL]
+
+
+def _active(gui, dataset):
+    """``dataset`` becomes the active file's channel, and what the window does then for it (fileLoaded's
+    calcReflParams and _applyRoleRegion), and its LIQREF result (calc_refl)."""
+    gui.channels, gui.active_channel, gui.active_data = [CHANNEL], CHANNEL, Container(dataset)
+    gui.calcReflParams()
+    gui._applyRoleRegion()
+
+
+class Said(logging.Handler):
+    def __init__(self):
+        logging.Handler.__init__(self, level=logging.INFO)
+        self.messages = []
+
+    def emit(self, record):
+        self.messages.append(record.getMessage())
+
+
+@pytest.fixture
+def window(monkeypatch, raw):
+    """The window without a display, as K9's tests make it: its delayed trigger answered at once and recorded (a
+    drawing asked for reduces where the model is pending, through calc_refl, as K10's drawing does), the dialogs stood
+    in, its model holding S with a raw directory of the test's (run 10's file there) and a stand-in reduction."""
+    from qtpy.QtWidgets import QApplication, QFileDialog, QMessageBox
+
+    from quicknxs import results
+    from quicknxs.main_gui import MainGUI
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(results, "_held", {})
+    if os.path.exists(STATE):
+        os.remove(STATE)
+    with patch.object(QMessageBox, "warning", return_value=QMessageBox.No):
+        gui = MainGUI([])
+    gui.trigger.stay_alive = False
+    gui.trigger.wait()
+    drawings = []
+
+    def trigger(action, *args):
+        drawings.append(action)
+        if action == "initiateReflectivityPlot":
+            gui.calc_refl()
+
+    gui.trigger = trigger
+    asked = []
+    for name, answer in (("warning", QMessageBox.Ok), ("critical", QMessageBox.Ok), ("question", QMessageBox.No),
+                         ("information", QMessageBox.Ok), ("exec_", 0)):
+        monkeypatch.setattr(QMessageBox, name, lambda *a, _n=name, _r=answer, **k: asked.append(_n) or _r)
+    for name in ("getSaveFileName", "getOpenFileName", "getOpenFileNames", "getExistingDirectory"):
+        monkeypatch.setattr(QFileDialog, name, lambda *a, _n=name, **k: asked.append(_n) or ("", ""))
+    gui.liqref = _model(raw)
+    results.use(gui.liqref)
+    said = Said()
+    logger = logging.getLogger()
+    level = logger.level
+    logger.setLevel(logging.INFO)
+    logger.addHandler(said)
+    try:
+        yield SimpleNamespace(gui=gui, asked=asked, said=said.messages, drawings=drawings, raw=raw)
+    finally:
+        logger.removeHandler(said)
+        logger.setLevel(level)
+        gui.close()
+        app.processEvents()
+        if os.path.exists(STATE):
+            os.remove(STATE)
+
+
+def _texts(table, row):
+    return [table.item(row, column).text() if table.item(row, column) is not None else None
+            for column in range(table.columnCount())]
+
+
+def _headers(table):
+    return [table.horizontalHeaderItem(column).text() for column in range(table.columnCount())]
+
+
+def _bold(table, row):
+    return table.item(row, 0).font().bold() and table.item(row, 1).font().bold()
+
+
+def _typed(gui, row, column, text):
+    gui.ui.reductionTable.item(row, column).setText(text)
+
+
+def _new(win, settings=None, runs=None, looked=8):
+    """The model given ``settings`` (S) afresh, and the run ``looked`` made active with its LIQREF result."""
+    from quicknxs import results
+
+    win.gui.liqref = _model(win.raw, settings, runs)
+    results.use(win.gui.liqref)
+    _active(win.gui, _lr(looked))
+    win.gui.calc_refl()
+    del win.said[:]
+    del win.drawings[:]
+    return win.gui.liqref
+
+
+# ------------------------------------------------------------------------------------------------ T5
+@pytest.mark.timeout(300)
+def test_the_tables_two_contents(window):
+    """T5 (B5): MAGREF's table kept and put back, the same objects; the sequence's shown for a LIQREF dataset with a
+    sequence open; the actions; nothing taken or put while the table stays MAGREF's."""
+    gui, table = window.gui, window.gui.ui.reductionTable
+    gui.fileOpen(MAGREF_FILE, do_plot=False)
+    magref = (gui.active_data, gui.active_channel, list(gui.channels))
+    from qtpy.QtWidgets import QTableWidgetItem
+
+    gui.auto_change_active = True
+    table.setRowCount(2)
+    for row in range(2):
+        for column in range(13):
+            table.setItem(row, column, QTableWidgetItem("r%dc%d" % (row, column)))
+    gui.auto_change_active = False
+    headers, tip11, clear_tip = _headers(table), table.horizontalHeaderItem(11).toolTip(), gui.ui.actionClear.toolTip()
+    for run in (8, 100):
+        _active(gui, _lr(run))
+        assert table.columnCount() == 15 and _headers(table) == HEADERS and table.rowCount() == 3
+        assert not gui.ui.actionClear.isEnabled() and gui.ui.actionClear.toolTip() == CLEAR_TIP
+        assert gui.actionMoveAngleUp.isVisible() and gui.actionMoveAngleDown.isVisible()
+    gui.active_data, gui.active_channel, gui.channels = magref
+    gui.calcReflParams()
+    assert table.columnCount() == 13 and _headers(table) == headers and table.rowCount() == 2
+    assert table.horizontalHeaderItem(11).toolTip() == tip11
+    assert [_texts(table, row) for row in range(2)] == [["r%dc%d" % (row, column) for column in range(13)]
+                                                       for row in range(2)]
+    assert gui.ui.actionClear.isEnabled() and gui.ui.actionClear.toolTip() == clear_tip
+    assert not gui.actionMoveAngleUp.isVisible() and not gui.actionMoveAngleDown.isVisible()
+    items = [table.item(row, column) for row in range(2) for column in range(13)]
+    gui.calcReflParams()
+    assert [table.item(row, column) for row in range(2) for column in range(13)] == items
+    assert all(a is b for a, b in zip(items, [table.item(row, column) for row in range(2) for column in range(13)]))
+    gui.liqref.set_recipe(None)
+    _active(gui, _lr(8))
+    assert table.columnCount() == 13
+
+
+# ------------------------------------------------------------------------------------------------ T6
+@pytest.mark.timeout(300)
+def test_the_sequences_table_filled(window):
+    """T6 (B6): the cells of S with run 8 looked at; the headers and their three tooltips; which cells can be typed;
+    a member not taken; the current cell kept and the bold row following the run looked at."""
+    from qtpy.QtCore import Qt
+
+    gui, table = window.gui, window.gui.ui.reductionTable
+    _new(window)
+    assert _headers(table) == HEADERS
+    assert _texts(table, 0) == ["1", "7", "a.txt", "140", "150", "133", "137", "153", "157", "", "12500", "22500",
+                                "constanttof", "0", "1"]
+    assert table.item(0, 9).checkState() == Qt.Checked and table.item(2, 9).checkState() == Qt.Unchecked
+    assert table.item(1, 14).text() == "0.5" and table.item(2, 14).text() == "2.0"
+    assert _bold(table, 1) and not table.item(0, 0).font().bold() and not table.item(2, 1).font().bold()
+    tips = {name: table.horizontalHeaderItem(HEADERS.index(name)).toolTip() for name in ("Scale", "Method", "Bg 3")}
+    assert tips["Scale"].startswith("The factor asked for this angle (ScaleFactor).")
+    assert tips["Method"] == "One of: meantheta, constantq, constanttof."
+    assert tips["Bg 3"].startswith("The background's four bounds, as the sequence holds them")
+    editable = [bool(table.item(0, column).flags() & Qt.ItemIsEditable) for column in range(15)]
+    assert editable == [False] + [True] * 8 + [False] + [True] * 5
+    assert table.item(0, 9).flags() & Qt.ItemIsUserCheckable
+    _new(window, _with(ScaleFactor=[1, True, 2.0]))
+    cell = table.item(1, 14)
+    assert cell.text() == "" and not cell.flags() & Qt.ItemIsEditable and cell.toolTip() == EMPTY_TIP
+    _new(window)
+    table.setCurrentCell(1, 14)
+    _active(gui, _lr(9))
+    assert (table.currentRow(), table.currentColumn()) == (1, 14) and _bold(table, 2) and not _bold(table, 1)
+
+
+# ------------------------------------------------------------------------------------------------ T7
+@pytest.mark.timeout(300)
+def test_a_cell_changed(window):
+    """T7 (B7): each row of the table of typed cells; after each refusal the model is what it was."""
+    from qtpy.QtCore import Qt
+
+    from quicknxs.liqref.model import _same as same_recipe
+
+    gui, table, said = window.gui, window.gui.ui.reductionTable, window.said
+    model = _new(window)
+    _typed(gui, 1, 14, "2")
+    assert model.angles()[1].scale == 2 and said[-1] == "LIQREF position 2 of 3 (run 8): scale factor 0.5 -> 2."
+    assert window.drawings.count("initiateReflectivityPlot") == 1 and table.item(1, 14).text() == "2"
+    del said[:], window.drawings[:]
+    _typed(gui, 1, 14, "2.0")
+    assert said == [] and window.drawings == [] and table.item(1, 14).text() == "2"
+    for typed, text in (("0", "a scale factor is a number above 0, not 0"), ("abc", "'abc' is not a number")):
+        kept = model.recipe
+        _typed(gui, 1, 14, typed)
+        assert said[-1] == "LIQREF: position 2 is not changed: %s" % text and table.item(1, 14).text() == "2"
+        assert same_recipe(model.recipe, kept) and window.drawings == []
+    _typed(gui, 1, 3, "143")
+    assert model.angles()[1].peak == (143, 152) and (gui.ui.refXPos.value(), gui.ui.refXWidth.value()) == (147.5, 9.0)
+    assert said[-1] == "LIQREF position 2 of 3 (run 8): peak 141 to 152 -> 143 to 152."
+    model = _new(window)
+    kept = model.recipe
+    _typed(gui, 1, 4, "141")
+    assert said[-1] == ("LIQREF: position 2 is not changed: the peak (141, 141) is not two whole pixels within 0 to "
+                        "303, the first below the second") and same_recipe(model.recipe, kept)
+    fields = gui.ui.refXPos.value()
+    _typed(gui, 0, 7, "154")
+    assert model.angles()[0].background == (133, 137, 154, 157) and gui.ui.refXPos.value() == fields
+    settings = _s()
+    settings["BkgROI"][0] = [153, 150, 133, 137]
+    model = _new(window, settings)
+    _typed(gui, 0, 7, "134")
+    assert model.recipe.settings["BkgROI"][0] == [153, 150, 134, 137]
+    model = _new(window)
+    table.item(2, 9).setCheckState(Qt.Checked)
+    assert model.recipe.settings["useBS"] == [1, 1, 1]
+    assert said[-1] == "LIQREF position 3 of 3 (run 9): background subtraction off -> on."
+    _typed(gui, 1, 10, "12000")
+    assert said[-1] == "LIQREF position 2 of 3 (run 8): time-of-flight range 12600 to 22600 -> 12000 to 22600."
+    _typed(gui, 0, 12, "meanTheta")
+    assert model.recipe.settings["method_per_run"] == ["meantheta", "constantTOF", "constantTOF"]
+    assert table.item(0, 12).text() == "meantheta"
+    assert said[-1] == "LIQREF position 1 of 3 (run 7): method constanttof -> meantheta."
+    _typed(gui, 2, 13, "-0.02")
+    assert model.recipe.settings["ThetaShift"] == [0, 0, -0.02]
+    assert said[-1] == "LIQREF position 3 of 3 (run 9): angle offset 0 -> -0.02."
+    _typed(gui, 1, 2, "e.txt")
+    assert said[-1] == "LIQREF position 2 of 3 (run 8): direct beam b.txt -> e.txt."
+    own = gui._own_band_values
+    _typed(gui, 1, 1, "10")
+    assert model.recipe.runs == [7, 10, 9] and said[-1] == "LIQREF position 2 of 3 (run 10): run 8 -> 10."
+    assert gui._band_run is None and gui._band_values() == own
+    assert table.columnCount() == 15 and not any(_bold(table, row) for row in range(3))
+
+
+# ------------------------------------------------------------------------------------------------ T8
+@pytest.mark.timeout(300)
+def test_an_angle_added_removed_moved(window):
+    """T8 (B8): each row of the table of added, removed and moved angles."""
+    from quicknxs.liqref.adapter import raw_file
+    from quicknxs.liqref.model import NOT_AVAILABLE, _same as same_recipe
+
+    gui, table, said = window.gui, window.gui.ui.reductionTable, window.said
+    model = _new(window, looked=10)
+    gui.addRefList(do_plot=False)
+    assert model.recipe.runs == [7, 8, 9, 10] and table.rowCount() == 4 and _bold(table, 3)
+    assert said[-1] == ("LIQREF run 10 added as position 4 of 4: DBname, BkgROI as the sequence held them for that "
+                       "position; RB_Ymin, RB_Ymax, useBS, ScaleFactor, tof_min, tof_max, LambdaMax as position 3's.")
+    assert gui.reduction_list == [] and window.drawings.count("initiateReflectivityPlot") == 1
+    model = _new(window, looked=8)
+    kept = model.recipe
+    gui.addRefList(do_plot=False)
+    assert said[-1] == "LIQREF: run 8 is not added: run 8 is already position 2 of the sequence"
+    assert same_recipe(model.recipe, kept)
+    _new(window, looked=11)
+    gui.addRefList(do_plot=False)
+    assert said[-1] == "LIQREF: run 11 is not added: run 11's file is not there: %s" % raw_file(str(window.raw), 11)
+    gui.liqref.set_recipe(None)
+    gui.addRefList(do_plot=False)
+    assert said[-1] == NOT_AVAILABLE["reduction table"]
+    model = _new(window, looked=10)
+    gui.refl = SimpleNamespace(options={})
+    gui.addRefList(do_plot=False)
+    assert said[-1] == NOT_AVAILABLE["reduction table"] and model.recipe.runs == [7, 8, 9]
+    model = _new(window, looked=7)
+    table.setCurrentCell(2, 14)
+    gui.removeRefList()
+    assert model.recipe.runs == [7, 8] and said[-1] == "LIQREF position 3 (run 9) removed: 2 angles remain."
+    assert table.currentRow() == 1
+    model = _new(window, looked=7)
+    table.setCurrentCell(-1, -1)
+    kept = model.recipe
+    gui.removeRefList()
+    assert said[-1] == "LIQREF: no angle is selected in the table." and same_recipe(model.recipe, kept)
+    model = _new(window, looked=7)
+    table.setCurrentCell(2, 14)
+    gui.actionMoveAngleUp.trigger()
+    assert model.recipe.runs == [7, 9, 8] and (table.currentRow(), table.currentColumn()) == (1, 14)
+    assert said[-1] == "LIQREF run 9 moved from position 3 to position 2 of 3."
+    gui.actionMoveAngleUp.trigger()
+    assert model.recipe.runs == [9, 7, 8] and (table.currentRow(), table.currentColumn()) == (0, 14)
+    gui.actionMoveAngleUp.trigger()
+    assert said[-1] == "LIQREF: position 1 is not moved: 0 is not a position of the sequence (1 to 3)"
+    assert model.recipe.runs == [9, 7, 8]
+    _new(window, runs=[7], looked=7)
+    table.setCurrentCell(0, 1)
+    gui.removeRefList()
+    assert said[-1] == "LIQREF: position 1 is not removed: the sequence's only angle is not removed"
+
+
+# ------------------------------------------------------------------------------------------------ T9
+@pytest.mark.timeout(300)
+def test_what_is_said_and_that_it_stays(window):
+    """T9 (B9): the sentence of a change said again when the drawing it asked for has ended; said once where nothing
+    will be reduced; K20's sentence's new text."""
+    from quicknxs.liqref.model import NOT_AVAILABLE
+
+    gui, said = window.gui, window.said
+    _new(window)
+    _typed(gui, 1, 14, "2")
+    sentence = "LIQREF position 2 of 3 (run 8): scale factor 0.5 -> 2."
+    assert said.count(sentence) == 2 and gui.ui.statusbar.currentMessage() == sentence
+    _new(window, looked=100)
+    _typed(gui, 1, 14, "2")
+    assert said.count(sentence) == 1
+    with gui.busy(u"made up"):
+        pass
+    assert said.count(sentence) == 1
+    assert NOT_AVAILABLE["reduction table"] == ("A LIQREF run is kept in the reduction table as an angle of an open "
+                                                "sequence: open the sequence's reduced file with Load Extraction "
+                                                "first.")
+
+
+# ------------------------------------------------------------------------------------------------ T10
+@pytest.mark.timeout(300)
+def test_magrefs_writers_while_the_sequence_is_shown(window):
+    """T10 (B10): clearRefList, stripOverlap, scaleOnPlot, K9's drag, addRefList for a MAGREF result, and the MAGREF
+    table left alone."""
+    import numpy as np
+
+    from quicknxs.liqref.model import NOT_AVAILABLE
+
+    gui, table, said = window.gui, window.gui.ui.reductionTable, window.said
+    gui.fileOpen(MAGREF_FILE, do_plot=False)
+    magref = (gui.active_data, gui.active_channel, list(gui.channels))
+    _new(window)
+    gui.clearRefList()
+    assert table.columnCount() == 15 and table.rowCount() == 3 and gui.reduction_list == []
+    gui.active_data, gui.active_channel, gui.channels = magref
+    gui.calcReflParams()
+    assert table.columnCount() == 13 and table.rowCount() == 0
+    model = _new(window)
+    cells = [_texts(table, row) for row in range(3)]
+    gui.reduction_list = [SimpleNamespace(Q=np.array([3.0, 2.0, 1.0]), options={"P0": 0, "PN": 0, "scale": 1.0})
+                          for _ in range(2)]
+    gui.stripOverlap()
+    assert model.recipe.settings["RB_Ymin"] == [140, 141, 142] and said[-1] == NOT_AVAILABLE["cut points"]
+    assert [_texts(table, row) for row in range(3)] == cells
+    gui.reduction_list = [SimpleNamespace(Q=np.array([1.0]), options={"PN": 0, "scale": 1.0})]
+    del said[:]
+    gui.scaleOnPlot(SimpleNamespace(step=1, xdata=0.0))
+    assert said == [] and [_texts(table, row) for row in range(3)] == cells
+    gui.reduction_list = []
+    gui.plot_projections()
+    gui.plotPickX(SimpleNamespace(button=1, xdata=146.5, ydata=None))
+    gui.plotPickX(SimpleNamespace(button=1, xdata=147.5, ydata=None))
+    gui.plotRelese(SimpleNamespace(button=None, xdata=147.5, ydata=None))
+    assert (table.item(1, 3).text(), table.item(1, 4).text()) == ("142", "153")
+    gui.fileOpen(MAGREF_FILE, do_plot=True)
+    gui.calc_refl()
+    gui.setNorm(do_plot=False, do_remove=False)
+    gui.calc_refl()
+    magref = (gui.active_data, gui.active_channel, list(gui.channels), gui.refl)
+    _active(gui, _lr(8))
+    assert table.columnCount() == 15
+    gui.active_data, gui.active_channel, gui.channels, gui.refl = magref
+    gui.addRefList(do_plot=False)
+    assert table.columnCount() == 13 and table.rowCount() == 1 and len(gui.reduction_list) == 1
+    assert table.item(0, 0).text() == str(gui.active_data.number)
+    calls = []
+    for name in ("setItem", "takeItem", "setColumnCount"):
+        real = getattr(table, name)
+        setattr(table, name, lambda *args, _name=name, _real=real: calls.append(_name) or _real(*args))
+    for _ in range(5):
+        gui.calcReflParams()
+    assert calls == []

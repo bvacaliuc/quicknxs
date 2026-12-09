@@ -364,6 +364,10 @@ def _each_row_with_liqref(gui, lr, called, asked):
 
             expected = bands.said(lr.number, gui.liqref.position(lr.number), len(gui.liqref.recipe.runs),
                                   gui.liqref.bands(lr.number))
+        if function == "addRefList" and gui.liqref.position(lr.number) is not None:
+            # a LIQREF run looked at, its LIQREF result, a sequence open that holds it: K7's refusal (K7, B8)
+            expected = "LIQREF: run %d is not added: run %d is already position %d of the sequence" % (
+                lr.number, lr.number, gui.liqref.position(lr.number))
         assert gui.ui.statusbar.currentMessage() == expected, function
         assert asked == [] and gui.reduction_list == [] and gui.ref_norm == {}, (function, asked)
         if function != "automaticExtraction":
