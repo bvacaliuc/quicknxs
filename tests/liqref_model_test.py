@@ -140,13 +140,14 @@ def test_the_model_keeps_a_result_until_the_recipe_changes(model, tmp_path):
     # (v2) the recipe's sameness, field by field: each differing alone is another recipe
     import dataclasses
 
-    fields = model.Model(reduce=Reducer())
-    fields.set_recipe(_recipe())
+    fields, current = model.Model(reduce=Reducer()), _recipe()
+    fields.set_recipe(current)
     fields.curve(RUNS[0])
     for number, change in enumerate(({"runs": RUNS[:2] + [86519]}, {"experiment": "IPTS-97592"},
                                      {"raw_directory": "/made/up/raw-2"},
                                      {"direct_beam_directory": "/made/up/beams-2"}), 2):
-        fields.set_recipe(dataclasses.replace(_recipe(), **change))
+        current = dataclasses.replace(current, **change)  # it differs from the kept recipe in that field alone
+        fields.set_recipe(current)
         fields.result()
         assert fields.reductions == number, change
     nothing = model.Model(reduce=Reducer())
