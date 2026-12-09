@@ -219,6 +219,8 @@ def window(monkeypatch):
     gui.trigger.stay_alive = False
     gui.trigger.wait()
     gui.trigger = lambda action, *args: gui.processDelayedTrigger(action, args)
+    for name in ("warning", "critical", "question", "information"):  # a dialog asked for would wait for a click
+        monkeypatch.setattr(QMessageBox, name, lambda *args, **named: QMessageBox.No)
     try:
         yield gui
     finally:
@@ -348,3 +350,63 @@ def test_magrefs_plot_is_what_it_was(window):
     ax = gui.ui.refl.canvas.ax
     assert ax.get_legend_handles_labels()[1] == ["I-%s" % number, "BG-%s" % number]
     assert ax.get_xscale() == "linear"
+
+
+@pytest.mark.timeout(300)
+def test_the_advanced_background_dialog_and_a_liqref_run(window, monkeypatch):
+    """T8 (B8): the dialog opened for the MAGREF file (shown visible, and drawn by the window's signal); a LIQREF run
+    made active and calc_refl() called, the signal emitted: nothing raised in a slot, the dialog not visible, the
+    sentence said; the MAGREF file after, the dialog opened again: it is visible and draws, also after calc_refl()."""
+    import logging
+    import sys
+
+    from quicknxs.advanced_background import BackgroundDialog
+    from quicknxs.liqref.model import NOT_AVAILABLE
+
+    gui = window
+    drawn, raised, said = [], [], []
+    real = BackgroundDialog.drawBG
+
+    def drawing(dialog, *_signal):  # the signal's own argument is not the drawing's
+        drawn.append(dialog)
+        return real(dialog)
+
+    class Said(logging.Handler):
+        def emit(self, record):
+            said.append(record.getMessage())
+
+    monkeypatch.setattr(BackgroundDialog, "drawBG", drawing)
+    monkeypatch.setattr(sys, "excepthook", lambda kind, value, trace: raised.append("%s: %s" % (kind.__name__, value)))
+    logger, handler = logging.getLogger(), Said()
+    level = logger.level
+    logger.setLevel(logging.INFO)
+    logger.addHandler(handler)
+    try:
+        gui.fileOpen(MAGREF_FILE, do_plot=True)
+        gui.open_advanced_background()
+        dialog = gui.background_dialog
+        assert dialog is not None and dialog.isVisible()
+        del drawn[:]
+        gui.initiateReflectivityPlot.emit(False)
+        assert drawn == [dialog]  # the window's signal reaches the dialog's drawing
+        _sequence(monkeypatch, gui, _result())
+        _activate(gui, RUNS[1])
+        del drawn[:], said[:]
+        gui.calc_refl()
+        gui.initiateReflectivityPlot.emit(False)
+        assert raised == [] and drawn == [], (raised, drawn)
+        assert not dialog.isVisible() and gui.background_dialog is None
+        assert NOT_AVAILABLE["advanced background"] in said
+        gui.fileOpen(MAGREF_FILE, do_plot=True)
+        gui.open_advanced_background()
+        again = gui.background_dialog
+        assert again is not None and again.isVisible()
+        del drawn[:]
+        gui.calc_refl()
+        gui.initiateReflectivityPlot.emit(False)
+        assert again.isVisible() and drawn == [again] and raised == [], (drawn, raised)
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(level)
+        if gui.background_dialog is not None:
+            gui.background_dialog.close()
