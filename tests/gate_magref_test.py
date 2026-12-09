@@ -466,6 +466,7 @@ def test_the_hash_of_the_locks_packages():
         assert text != LOCK and _packages(text) != base, what
     last = LOCK.replace(OWN, "") + OWN
     assert _packages(last) == _packages(last.replace("sha256: 3333", "sha256: 5555")) != _whole(last)
+    assert _packages(last) == base  # the entry left out to the end of the file, its last line too
     without = LOCK.replace(OWN, "")
     assert _packages(without) == _whole(without)
     with pytest.raises(ValueError):
@@ -513,10 +514,12 @@ def test_a_record_made_before_is_read_by_its_own_lock(made_up):
               "the baseline was made under other packages than this tree's pixi.lock holds"),
              (older, "9" * 64, "the baseline's record and its commit do not agree"),
              ("0123456789abcdef0123456789abcdef01234567", "9" * 64, "names a commit that is not in this repository"),
-             (none, "9" * 64, "the baseline's commit holds no pixi.lock"))
+             (none, "9" * 64, "the baseline's commit holds no pixi.lock"),
+             (None, "9" * 64, "the baseline's record names no commit"))
     for commit, whole, says in cases:
-        made_up.meta = {key: value for key, value in made_up.meta.items() if key != "lock_packages_sha256"}
-        made_up.write_meta(commit=commit, lock_sha256=whole)
+        made_up.meta = {key: value for key, value in made_up.meta.items() if key not in ("lock_packages_sha256",
+                                                                                         "commit")}
+        made_up.write_meta(lock_sha256=whole, **({} if commit is None else {"commit": commit}))
         del made_up.calls[:]
         status, text = made_up.run()
         if says is None:
