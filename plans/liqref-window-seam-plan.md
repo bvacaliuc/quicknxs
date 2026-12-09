@@ -1,7 +1,7 @@
 # Plan: `liqref-window-seam` — the window makes a result at one place, and for LIQREF that place answers from a model that holds the sequence
 
-**Campaign:** `liqref` · **Leaf:** `liqref-window-seam` (K20; refs `triage/liqref-window-seam-v2`, `feature/liqref-window-seam`, `qa/liqref-window-seam`) ·
-**Status:** v2 dispatched 2026-12-09, attempt 2 of 3. v1 was built at `71217ec`: the gate passed, the seam, the model, the drawing, MAGREF's own way and the new leg hold, and the MAGREF baseline's move was checked by the review; the review gate rejected it on five small items (`todo.md` at `4cc31a1`). v2 continues from `4cc31a1`. Before that: dispatched 2026-12-09, attempt 1 of 3; **amended at step 0 on the same day** (the Developer had stopped there, as the step says; nothing was built; this is not an attempt): see "Amended at step 0"; **and amended at the gate** (the Developer had built it and stopped at the `magref` leg; not an attempt): see "Amended at the gate" ·
+**Campaign:** `liqref` · **Leaf:** `liqref-window-seam` (K20; refs `triage/liqref-window-seam-v3`, `feature/liqref-window-seam`, `qa/liqref-window-seam`) ·
+**Status:** v3 dispatched 2026-12-09, attempt 3 of 3, the last before the cap. v2 was built at `1dce147`: the gate passed, each of v1's five items is mended and shown mended, and the review gate rejected it on one item, in the tests (`todo.md` at `517a248`). v3 continues from `517a248`. Before that: v2 dispatched 2026-12-09, attempt 2 of 3. v1 was built at `71217ec`: the gate passed, the seam, the model, the drawing, MAGREF's own way and the new leg hold, and the MAGREF baseline's move was checked by the review; the review gate rejected it on five small items (`todo.md` at `4cc31a1`). v2 continues from `4cc31a1`. Before that: dispatched 2026-12-09, attempt 1 of 3; **amended at step 0 on the same day** (the Developer had stopped there, as the step says; nothing was built; this is not an attempt): see "Amended at step 0"; **and amended at the gate** (the Developer had built it and stopped at the `magref` leg; not an attempt): see "Amended at the gate" ·
 **Base:** `feature/liqref-readers-open-safely` at `eedfc7d` (K25's passing tip; it holds K2's adapter, K4's reader and K5's module), and K24's passing tip `d7e3353` taken by one regular merge as the branch's first commit: it holds the `magref` leg, the guard of what K20 touches (V15). K20 changes no file of either ·
 **PR:** draft; stacked on K25's request, and it says that it also holds K24's branch; only the human merges ·
 **Requirement:** R6 and R10, their ground · **Review domains:** design (block), test (block), ui (advise) ·
@@ -112,6 +112,17 @@ v2 asks for these five, each with its way. Beside them it takes four things the 
 way too: a sentence said inside a busy scope is said again when the scope ends; an error of another type than
 K2's is kept as well; the recipe's sameness gets a value for each of its fields; the normalized image is
 `plot_overview`'s too. The rest is under "Left as it is in v2".
+
+### What v3 asks
+
+v2's build passes the gate, and each of v1's five items is mended and shown mended. One item blocks, in the
+tests (`todo.md` at `517a248`):
+
+- **B1, M1c: T1's check of the four files misses a call by the class's own name** where the name reached the
+  file by a star import, or by an import from another module than `qreduce`.
+
+v3 is the last attempt before the cap. It asks for this one item, with its way, in the test file alone. It
+takes in nothing else: what the review advises beside it is under "Left as it is in v3".
 
 ## 2. Verified facts (read on 2026-12-09 at `eedfc7d`; `mg` is `quicknxs/main_gui.py`)
 
@@ -442,6 +453,49 @@ Each goes into the pull request's text.
 | B2, an error of another type | `reduce` raises `RuntimeError`: `curve` has no points, and its sentence holds the type's name and the error's text; `result()` raises that same object; `reduce` was called once for the two. `reduce` raises `KeyboardInterrupt`: it passes through `curve`, and asked again `reduce` is called again | T2 | K2's error kept alone: `curve` returns, and `reductions == 1`. Each `BaseException` kept: the interrupt passes through, and the second ask reduces |
 | B2, the recipe's sameness | a recipe that differs from the kept one in its runs alone; in its experiment alone; in its raw directory alone; in its direct-beam directory alone: each is reduced again, `reductions` one more each time | T2 | the comparison without that field, each in turn: `reductions` grew |
 
+### Behaviours made exact in v3
+
+| Row | What it says now |
+|---|---|
+| B1, T1's check of a source | A call is found where its function is: **(a)** the bare name `Reflectivity`, whatever the source imports; **(b)** an attribute named `Reflectivity`, of whatever it is an attribute; **(c)** a name the source binds to the class, by an import with `as` from whatever module, or by an assignment from a name or an attribute that (a), (b) or (c) already knows. A read of an attribute of the class (`Reflectivity.DEFAULT_OPTIONS`, and a call of something on it) is not a call of the class |
+
+The standing sentences this acts with, and what holds for each:
+
+- v2's value for B1, "no call whose function is `qreduce`'s class `Reflectivity`, under whatever name it is
+  imported or bound": holds; (a) to (c) say what the check takes for such a call. The input on which v2's
+  check and this meet: a source that reaches the class by a star import and calls it by its own name. v2's
+  check follows the names an import from `qreduce` binds, and finds nothing there; now (a) finds the call.
+- B1, "The eight places of V1 call it. No file of the four names the class as a call": not touched; the four
+  files are as v2 built them, and v3 changes none of them.
+- Acceptance 4, the `git grep` for a call of the class in the four files: stays as it is, beside T1.
+
+**What T1 does not claim:** a call made through a name that is worked out when the program runs (the class
+taken with `getattr`, or handed to another function that calls it) is not seen by a check of the text.
+
+### Left as it is in v3 (advised by the second review, and not taken at the last attempt)
+
+Each goes into the pull request's text.
+
+- The class reached with `getattr`, or handed to `functools.partial`, is not found by T1 (it says so above).
+- The recipe's sameness: lists compared without their length, and the first recipe's keys alone, pass the
+  tests.
+- The callers of kind (b) have a value for two of the eight; a sentence remembered outside a scope, and the
+  helper saying its sentence by another way than the one function, pass the tests.
+- After a LIQREF sentence the indicator's fading "Complete" is hidden while the sentence is shown.
+- An error of whatever type is kept by the model, so a fault of the program shows as a sentence until the
+  recipe changes; the recipe's five fields are named by hand where they are compared.
+- What "Left as it is in v2" lists.
+
+### Values added in v3 (each belongs to the row named, and is taken by the test named)
+
+| Row | Value | Test | The wrong build it tells apart, and the assertion |
+|---|---|---|---|
+| B1 (a) | a made-up source that has `from .qreduce import *` and calls `Reflectivity(...)`: the call is found | T1 | the bare name followed where an import from `qreduce` names it alone (the build at `1dce147`): one call is found |
+| B1 (a) | a made-up source that imports the class from another module (`from .qio import HeaderParser, Reflectivity`) and calls it: found | T1 | the same wrong build: one call is found |
+| B1 (b) | a made-up source that has `from . import qio` and calls `qio.Reflectivity(...)`: found | T1 | an attribute followed for a module known as `qreduce` alone: one call is found |
+| B1 (c) | a made-up source that binds the class with `as` in an import from another module, and one that assigns it to another name, and calls by that name: each found | T1 | a name bound outside `qreduce`'s own imports not followed: one call is found in each |
+| B1 | a made-up source that reads `Reflectivity.DEFAULT_OPTIONS` and calls `Reflectivity.DEFAULT_OPTIONS.keys()` and nothing else of the class: no call is found. The four files as they are: none in each | T1 | each use of the name taken for a call: none is found in `qio.py`, which has such reads |
+
 ## 4. Files to change
 
 | File | What |
@@ -563,6 +617,11 @@ Each mutation is tried once; the suite is red each time, at the assertion named.
     other. Against the baseline as it was before K20, the four cases of MAGREF still show no difference.
 14. **(v2)** The subject's own tests of the busy scope and of the indicator pass as they are.
 15. **(v2)** The pull request names what is left as it is in v2.
+16. **(v3)** Each wrong build named in the last column of "Values added in v3" leaves the suite red at the
+    assertion named with it; the commit body says which test.
+17. **(v3)** What v3 changes is in `tests/liqref_window_seam_test.py`: `git diff --stat 1dce147..HEAD` names
+    that file and no other. `quicknxs/` is as v2 built it, so the baseline is not recorded again.
+18. **(v3)** The pull request names what is left as it is in v3, and what T1 does not claim.
 
 ## 9. Learnings relied on
 
@@ -777,3 +836,31 @@ rows; acceptance 12 to 15.
 - two recipes: the same; another in a setting's value; in a type alone; in the runs; in the experiment; in
   one of the two directories.
 - a call of the class in a source: by its name; by the module's name; through a name bound by `as`; none.
+
+### v3 — 2026-12-09, dispatched, attempt 3 of 3, the last before the cap: rejected at the review gate on one item, in the tests
+
+**The rejection** (`todo.md` at `517a248`; the gated commit `1dce147`; the gate passed; each of v1's five
+items mended and shown mended, each of v2's values red at its assertion; MAGREF's digests those of the base;
+the baseline's comparison repeated by the review):
+
+1. B1, section 7's M1c: T1's check follows the names an import from `qreduce` binds. A call by the bare name
+   after `from .qreduce import *`, and one after the class is imported from `qio`, pass it.
+
+**What changes in this text.** "What v3 asks"; "Behaviours made exact in v3", one row, with the standing
+sentences it acts with and what T1 does not claim; "Left as it is in v3"; "Values added in v3", five rows;
+acceptance 16 to 18. The declared scope names the same files; v3 changes one of them, a test file.
+
+**Where v2's text fell short.** It named the check by what it should find ("under whatever name it is
+imported or bound") and gave three spellings as its values. The check that was built follows three ways of
+binding, and a fourth and a fifth pass. v3 says which forms of a call the check takes, so that a spelling is
+either in the list or named as not claimed.
+
+**Why nothing else is taken in.** This is the last attempt. What the review advises beside the one item has
+no harm shown; each is named.
+
+**Type domains** (what the changed path acts on):
+
+- a call in a source: by the class's bare name, with the name imported from `qreduce`, from another module,
+  by a star import, or not imported at all; by an attribute of that name, of `qreduce` or of another module;
+  by a name bound with `as` or by an assignment; not a call of the class (a read of its attribute); through a
+  name worked out at run time (not claimed).
