@@ -85,6 +85,29 @@ def test_the_model_says_when_it_will_reduce():
         failing.result()
     assert failing.pending is False and failing.curves() == [] and failing.combined() is None
     assert failing.reductions == 1
+    # (v2) will_reduce(run): true where asking curve(run) now would reduce; it reduces nothing
+    asked = [RUNS[1], 86519, [RUNS[1]], True]
+    held = Model(reduce=Reducer())
+    assert [held.will_reduce(run) for run in asked] == [False] * 4  # no recipe
+    held.set_recipe(_recipe(runs=[1] + RUNS[1:]))  # the run 1 held, for True
+    assert [held.will_reduce(run) for run in asked] == [True, False, False, False] and held.reductions == 0
+    held.result()
+    assert [held.will_reduce(run) for run in asked] == [False] * 4
+    held.forget()
+    assert held.will_reduce(RUNS[1]) is True
+    held.result()
+    held.set_recipe(_recipe(runs=[1] + RUNS[1:], ScaleFactor=[1.0, 2.0, 1.0]))
+    assert held.will_reduce(RUNS[1]) is True and held.reductions == 2
+    failing = Model(reduce=Reducer(raises=LiqrefError("made up: the library refused")))
+    failing.set_recipe(_recipe())
+    failing.curve(RUNS[0])
+    assert failing.will_reduce(RUNS[0]) is False and failing.reductions == 1
+    for run in asked:  # will_reduce and curve agree, each on a model just set
+        agreeing = Model(reduce=Reducer())
+        agreeing.set_recipe(_recipe(runs=[1] + RUNS[1:]))
+        will = agreeing.will_reduce(run)
+        agreeing.curve(run)
+        assert agreeing.reductions == (1 if will else 0), run
 
 
 # ------------------------------------------------------------------------------------------------ T3
@@ -251,6 +274,20 @@ def _entries(gui):
     return [(label, x, y) for _place, label, x, y in sorted(found, key=lambda entry: entry[0])]
 
 
+def _bars(gui, label):
+    """The ends of the error bars of the entry ``label``, read from its container among the axes' containers:
+    sorted (Q, lower, upper); [] where the entry has no bars."""
+    for box in gui.ui.refl.canvas.ax.containers:
+        if box.get_label() == label:
+            found = []
+            for collection in box.lines[2]:
+                for segment in collection.get_segments():
+                    (q, low), (_q, high) = segment[0], segment[-1]
+                    found.append((float(q), float(min(low, high)), float(max(low, high))))
+            return sorted(found)
+    raise AssertionError("no entry %r drawn with errors" % label)
+
+
 def _made(arrays):
     """A made-up Result from ``{run: (Q, R, dR)}`` in position order; the combined curve the first angle's."""
     from quicknxs.liqref.adapter import Angle, Curve, Result
@@ -274,6 +311,9 @@ def test_what_is_drawn_for_a_sequence(window, monkeypatch):
     gui.liqref.opened_curve = Curve(np.array([0.011, 0.021]), np.array([0.9, 0.4]), np.array([0.09, 0.04]),
                                     np.array([0.001, 0.002]))
     _activate(gui, RUNS[1])
+    # (v2) shown first: the model holds the three angles and the opened curve it is drawn from
+    assert [curve.options["number"] for curve in gui.liqref.curves()] == [str(run) for run in RUNS]
+    assert gui.liqref.opened_curve is not None
     gui.plot_refl()
     entries = _entries(gui)
     assert [label for label, _x, _y in entries] == ["opened file", str(RUNS[0]), str(RUNS[2]), "combined", "Active"]
@@ -282,6 +322,11 @@ def test_what_is_drawn_for_a_sequence(window, monkeypatch):
                 (result.angles[1].Q, result.angles[1].R)]
     for (label, x, y), (q, r) in zip(entries, expected):
         assert np.array_equal(x, q) and np.array_equal(y, r), label
+    # (v2) the bars of each entry drawn with errors: R - dR and R + dR at its Q
+    errors = {"opened file": gui.liqref.opened_curve, str(RUNS[0]): result.angles[0], str(RUNS[2]): result.angles[2],
+              "Active": result.angles[1]}
+    for label, curve in errors.items():
+        assert _bars(gui, label) == sorted((q, r - dr, r + dr) for q, r, dr in zip(curve.Q, curve.R, curve.dR)), label
     gui.liqref.opened_curve = None
     gui.plot_refl()
     assert "opened file" not in [label for label, _x, _y in _entries(gui)]
@@ -302,6 +347,8 @@ def test_points_with_an_error_larger_than_their_value_are_marked(window, monkeyp
     gui = window
     result = _made({RUNS[0]: ([0.01, 0.02, 0.03], [1.0, 0.02, 0.5], [0.1, 0.05, 0.01]),
                     RUNS[1]: ([0.04, 0.05, 0.06], [0.2, -0.01, 0.003], [0.02, 0.03, 0.004])})
+    wide = [(q, r) for angle in result.angles for q, r, dr in zip(angle.Q, angle.R, angle.dR) if dr > r]
+    assert len(wide) == 3 and len([point for point in wide if point[1] > 0]) == 2  # (v2) the state, shown first
     _sequence(monkeypatch, gui, result)
     gui.liqref.opened_curve = Curve(np.array([0.015]), np.array([0.001]), np.array([0.5]), np.array([0.001]))
     _activate(gui, RUNS[1])
@@ -350,6 +397,13 @@ def test_magrefs_plot_is_what_it_was(window):
     ax = gui.ui.refl.canvas.ax
     assert ax.get_legend_handles_labels()[1] == ["I-%s" % number, "BG-%s" % number]
     assert ax.get_xscale() == "linear"
+    # (v2) with a direct beam set for it (the branch that draws a normalized curve), as the base gives it
+    gui.calc_refl()
+    gui.setNorm(do_plot=False, do_remove=False)
+    assert gui.getNorm() is not None
+    gui.plot_refl()
+    ax = gui.ui.refl.canvas.ax
+    assert ax.get_legend_handles_labels()[1] == ["Active"] and ax.get_xscale() == "linear"
 
 
 @pytest.mark.timeout(300)

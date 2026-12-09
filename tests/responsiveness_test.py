@@ -233,6 +233,38 @@ class BusyScopeTest(unittest.TestCase):
     self.assertEqual(self.gui._busy_depth, 0)
     self.assertIsNone(QApplication.overrideCursor())
 
+    # (v2) a run the pending sequence does not hold: no scope over three calc_refl, nothing reduced
+    model = self.gui.liqref
+    model.set_recipe(_liqref_recipe())
+    _liqref_active(self.gui, 86519)
+    self.assertTrue(model.pending)
+    del calls[:], seen[:]
+    before = model.reductions  # the window's model counts over the whole test: what these calls add is asked
+    with patch.object(adapter, 'reduce_recipe', reduce_recipe), \
+        patch.object(self.gui, '_activity_begin', wraps=self.gui._activity_begin) as begun:
+      for _tick in range(3):
+        self.gui.calc_refl()
+    self.assertEqual((begun.call_count, model.reductions - before, len(self.gui.refl.Q)), (0, 0, 0))
+    # (v2) a setting changed after a reduction: the next calc_refl for a run of the sequence reduces in the scope
+    _liqref_active(self.gui, _LIQREF_RUNS[1])
+    before = model.reductions
+    with patch.object(adapter, 'reduce_recipe', reduce_recipe):
+      self.gui.calc_refl()
+      recipe = model.recipe
+      recipe.settings['DBname'] = list(recipe.settings['DBname'][::-1])
+      model.set_recipe(recipe)
+      self.gui.calc_refl()
+    self.assertEqual(seen, [(u'Reducing LIQREF sequence...', 1)] * 2)
+    self.assertEqual(model.reductions - before, 2)
+    # (v2) after a reduction that failed: no scope, nothing reduced again
+    model.set_recipe(_liqref_recipe(runs=_LIQREF_RUNS[1:]))
+    with patch.object(adapter, 'reduce_recipe', refusing):
+      self.gui.calc_refl()
+      count = model.reductions
+      with patch.object(self.gui, '_activity_begin', wraps=self.gui._activity_begin) as begun:
+        self.gui.calc_refl()
+    self.assertEqual((begun.call_count, model.reductions), (0, count))
+
 
 # K10's made-up LIQREF sequence for the test above (no file: a made-up LRDataset in a made-up container)
 _LIQREF_RUNS = [86511, 86512, 86513]
