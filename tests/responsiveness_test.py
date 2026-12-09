@@ -220,6 +220,19 @@ class BusyScopeTest(unittest.TestCase):
     self.assertIsNone(QApplication.overrideCursor())
     self.assertTrue(self.gui.refl.said)
 
+    # the model keeps K2's error and any other Exception; only an interrupt leaves the reduction, and the scope is
+    # left for it too
+    def interrupted(recipe):
+      raise KeyboardInterrupt()
+
+    self.gui.liqref.set_recipe(_liqref_recipe(runs=_LIQREF_RUNS[1:]))
+    self.assertTrue(self.gui.liqref.pending)
+    with patch.object(adapter, 'reduce_recipe', interrupted):
+      with self.assertRaises(KeyboardInterrupt):
+        self.gui.calc_refl()
+    self.assertEqual(self.gui._busy_depth, 0)
+    self.assertIsNone(QApplication.overrideCursor())
+
 
 # K10's made-up LIQREF sequence for the test above (no file: a made-up LRDataset in a made-up container)
 _LIQREF_RUNS = [86511, 86512, 86513]
