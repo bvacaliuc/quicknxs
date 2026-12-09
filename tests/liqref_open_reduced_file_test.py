@@ -69,7 +69,9 @@ def test_the_look(tmp_path, monkeypatch):
     monkeypatch.setattr(files, "open_regular", lambda *args, **named: opened.append(args))
     for answer, expected in ((({"experiment_id": "E"}, 0.0), reduced_file.Looked("E")),
                              (({"experiment_id": "E"}, 0.0, None), reduced_file.Looked("E")),
-                             (LiqrefError("made up: refused"), None)):
+                             (LiqrefError("made up: refused"), None),
+                             (ValueError("made up: a NUL character"), None),  # B1: the system cannot take the path
+                             (UnicodeEncodeError("utf-8", "made up", 0, 1, "made up"), None)):
         def header(path, answer=answer):
             calls.append(path)
             if isinstance(answer, Exception):
