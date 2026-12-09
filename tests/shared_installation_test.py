@@ -55,6 +55,10 @@ for number in range(3):
     with open(path, "w") as handle:
         handle.write("{{}}")
     os.chmod(path, 0o600)
+fc_cache = os.path.join(env, "bin", "fc-cache")
+with open(fc_cache, "w") as handle:
+    handle.write("#!/bin/sh\necho built > \"$(dirname \"$0\")/../fc-cache-ran\"\n")
+os.chmod(fc_cache, 0o755)
 tool = os.path.join(env, "bin", "made-up-tool")
 with open(tool, "w") as handle:
     handle.write("#!/bin/sh\n")
@@ -221,6 +225,8 @@ def test_what_the_install_makes(made_up, tmp_path):
     # the environment's site-packages too (G1: a start by the installer wrote the bytecode of packages that ship none)
     made_up_package = env_dir / "lib" / "python3.99" / "site-packages" / "made_up_package" / "__pycache__"
     assert made_up_package.is_dir() and [name for name in os.listdir(str(made_up_package)) if name.endswith(".pyc")]
+    # and fontconfig's cache built by the environment's own fc-cache (G1: a start by the installer wrote it)
+    assert (env_dir / "fc-cache-ran").is_file()
     record = json.loads((target / "INSTALLED.json").read_text())
     mode = os.stat(str(target / "INSTALLED.json")).st_mode
     assert mode & stat.S_IRGRP and not mode & (stat.S_IWGRP | stat.S_IWOTH)
