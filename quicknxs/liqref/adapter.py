@@ -117,6 +117,32 @@ def _library():
     return NR_Reduction, NRReductionConfig, str(getattr(lr_reduction, "__version__", "unknown")), engine.COMMIT
 
 
+def default_directories(experiment):
+    """``(raw_directory, direct_beam_directory)``: the library's own two places for ``experiment``, as text (K11,
+    B2). An experiment that is not one name is refused with K2's error before the library is asked; otherwise a
+    configuration of the library's class is made, its ``experiment_id`` set and nothing else, and the two are its
+    ``NEXUSpathRB`` and ``DBpath``. An Exception raised while the library is imported or asked is raised as K2's
+    error with it as the cause; an interrupt passes through. QuickNXS writes no place of its own."""
+    one_name = isinstance(experiment, str) and experiment not in ("", ".", "..") and \
+        not any(mark and mark in experiment for mark in ("/", os.sep, os.altsep, "\x00"))  # one name, as B2 says
+    if not one_name:
+        raise LiqrefError("the experiment the file names is not one name (%s): no directory is asked for it" %
+                          type(experiment).__name__)
+    try:
+        _class, configuration, _version, _commit = _library()
+        config = configuration()
+        config.experiment_id = experiment
+        return os.fspath(config.NEXUSpathRB), os.fspath(config.DBpath)
+    except Exception as error:  # noqa: BLE001 -- the library's import or its configuration: K2's error, its cause kept
+        raise LiqrefError("the library's own directories for the experiment could not be asked (%s)" %
+                          type(error).__name__) from error
+
+
+def raw_file(raw_directory, run):
+    """The path under which the library reads ``run`` (a whole number) in ``raw_directory`` (K11, B2; V7)."""
+    return os.path.join(os.fspath(raw_directory), "REF_L_%d.nxs.h5" % run)
+
+
 def _same(name, given, wanted):
     if name in ("_NEXUSpathRB_override", "_DBpath_override") and given is not None:
         return os.path.normpath(os.fspath(given)) == os.path.normpath(os.fspath(wanted))
