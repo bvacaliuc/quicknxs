@@ -62,6 +62,10 @@ os.chmod(tool, 0o700)
 shared = os.path.join(env, "share-made-up")
 os.makedirs(shared)
 os.chmod(shared, 0o2775)
+site = os.path.join(env, "lib", "python3.99", "site-packages", "made_up_package")
+os.makedirs(site)
+with open(os.path.join(site, "__init__.py"), "w") as handle:
+    handle.write("MADE_UP = 1\n")
 with open(os.path.join(env, "etc", "conda", "activate.d", "made-up.sh"), "w") as handle:
     handle.write('export MADE_UP_ACTIVATED="$CONDA_PREFIX/made-up"\n')
 os.makedirs(os.path.join(here, ".pixi"), exist_ok=True)
@@ -214,6 +218,9 @@ def test_what_the_install_makes(made_up, tmp_path):
     assert os.stat(str(env_dir / "share-made-up")).st_mode & stat.S_ISGID
     assert os.stat(str(env_dir / "bin" / "made-up-tool")).st_mode & stat.S_IXGRP
     assert [name for name in os.listdir(str(target / "quicknxs" / "__pycache__")) if name.startswith("version.")]
+    # the environment's site-packages too (G1: a start by the installer wrote the bytecode of packages that ship none)
+    made_up_package = env_dir / "lib" / "python3.99" / "site-packages" / "made_up_package" / "__pycache__"
+    assert made_up_package.is_dir() and [name for name in os.listdir(str(made_up_package)) if name.endswith(".pyc")]
     record = json.loads((target / "INSTALLED.json").read_text())
     mode = os.stat(str(target / "INSTALLED.json")).st_mode
     assert mode & stat.S_IRGRP and not mode & (stat.S_IWGRP | stat.S_IWOTH)
