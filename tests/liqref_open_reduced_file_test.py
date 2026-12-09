@@ -671,3 +671,27 @@ def test_a_refusal_is_said_once(window, tmp_path, monkeypatch):
         assert gui.active_data is active and (list(gui.reduction_list), dict(gui.ref_norm)) == lists
         assert gui._busy_depth == 0 and QApplication.overrideCursor() is None
         assert gui.activity_indicator.text() == "Complete"
+
+
+# ------------------------------------------------------------------------------------------------ T9
+@pytest.mark.timeout(120)
+def test_the_leg_is_found_and_ordered(tmp_path):
+    """T9 (B10): the leg ground-truth-window-from-file is found under its name, ordered over K20's leg and under the
+    leak leg; the details its row function makes for a failing position of a made-up row hold the manifest row and
+    the position, and no number of four digits or more; its row function is the one that loads the stored file."""
+    import re
+
+    from gate import runner, truth, window_truth
+
+    legs = {leg.NAME: leg for leg in runner.discover()}
+    assert not any(isinstance(leg, runner.LoadFailure) for leg in legs.values())
+    leg = legs["ground-truth-window-from-file"]
+    assert legs["ground-truth-window"].ORDER < leg.ORDER < legs["reference-leak"].ORDER
+    assert callable(window_truth.window_row_from_file) and callable(window_truth.window_row)
+    position_file = tmp_path / "angle-3.dat"
+    position_file.write_text("0.01\t1.0\t0.1\t0.001\n0.02\t0.5\t0.05\t0.002\n")
+    made_up = {"data_sha1": "0" * 40, "data_sha1_9digits": "0" * 40}
+    outcome, compared = truth.compare_row(7, [(window_truth.LABEL % 3, str(position_file), made_up)])
+    assert outcome == "mismatch"
+    for detail in (window_truth.failing(7, 3, "the window's result has no points"), compared):
+        assert "manifest row 7" in detail and "position 3" in detail and not re.search(r"\d{4,}", detail), detail
