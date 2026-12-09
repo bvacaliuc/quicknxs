@@ -157,3 +157,189 @@ def test_the_opened_files_curve(tmp_path, monkeypatch):
     assert again.opened_curve is None and again.opened_said is None
     held.set_recipe(None)
     assert held.opened_curve is None and held.opened_said is None
+
+
+# ------------------------------------------------------------------------------------------------ the window
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MAGREF_FILE = os.path.join(REPO, "tests", "test1_histo.nxs")
+STATE = os.path.join(os.path.expanduser("~/.quicknxs"), "run_state.dat")
+CHANNEL = "x"
+
+
+class Container(object):
+    """A made-up container of one made-up dataset, indexed as the window indexes NXSData."""
+
+    def __init__(self, dataset):
+        self.dataset, self.number = dataset, dataset.number
+        self.lambda_center, self.origin = dataset.lambda_center, dataset.origin
+
+    def __getitem__(self, key):
+        if isinstance(key, (int, slice)):
+            return [self.dataset][key]
+        if key == CHANNEL:
+            return self.dataset
+        raise KeyError(key)
+
+    def __len__(self):
+        return 1
+
+    def keys(self):
+        return [CHANNEL]
+
+
+def _activate(gui, run):
+    from quicknxs.qreduce import LRDataset
+
+    dataset = LRDataset()
+    dataset.number, dataset.origin, dataset.read_options = run, ("/made/up/REF_L_%d.nxs.h5" % run, "x"), {}
+    gui.channels, gui.active_channel, gui.active_data = [CHANNEL], CHANNEL, Container(dataset)
+    return dataset
+
+
+@pytest.fixture
+def window(monkeypatch):
+    """The window without a display, as tests/main_gui_test.py makes it; the seam's model the window's."""
+    from unittest.mock import patch
+
+    from qtpy.QtWidgets import QApplication, QMessageBox
+
+    from quicknxs import results
+    from quicknxs.main_gui import MainGUI
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(results, "_held", {})
+    if os.path.exists(STATE):
+        os.remove(STATE)
+    with patch.object(QMessageBox, "warning", return_value=QMessageBox.No):
+        gui = MainGUI([])
+    gui.trigger.stay_alive = False
+    gui.trigger.wait()
+    gui.trigger = lambda action, *args: gui.processDelayedTrigger(action, args)
+    try:
+        yield gui
+    finally:
+        gui.close()
+        app.processEvents()
+        if os.path.exists(STATE):
+            os.remove(STATE)
+
+
+def _sequence(monkeypatch, gui, result):
+    """The window's model given a made-up sequence whose reduction is ``result`` (the adapter stood in)."""
+    monkeypatch.setattr("quicknxs.liqref.adapter.reduce_recipe", lambda recipe: result)
+    gui.liqref.set_recipe(_recipe(runs=[angle.run for angle in result.angles]))
+
+
+def _entries(gui):
+    """The plot's entries in the order they were drawn: (label, x, y), each entry's line read from the axes. The
+    axes' own list of legend entries puts `plot`'s lines before `errorbar`'s (matplotlib 3.10), so each entry is
+    placed by its line's place among the axes' lines, which is the drawing order."""
+    ax = gui.ui.refl.canvas.ax
+    handles, labels = ax.get_legend_handles_labels()
+    lines = list(ax.lines)
+    found = []
+    for handle, label in zip(handles, labels):
+        line = handle.lines[0] if hasattr(handle, "lines") else handle
+        found.append((lines.index(line), label, np.asarray(line.get_xdata()), np.asarray(line.get_ydata())))
+    return [(label, x, y) for _place, label, x, y in sorted(found, key=lambda entry: entry[0])]
+
+
+def _made(arrays):
+    """A made-up Result from ``{run: (Q, R, dR)}`` in position order; the combined curve the first angle's."""
+    from quicknxs.liqref.adapter import Angle, Curve, Result
+
+    angles = tuple(Angle(position, run, np.asarray(q, float), np.asarray(r, float), np.asarray(dr, float),
+                         np.asarray(q, float) / 100.0) for position, (run, (q, r, dr)) in enumerate(arrays.items(), 1))
+    first = angles[0]
+    return Result(angles, Curve(first.Q, first.R, first.dR, first.dQ), {}, "made-up", "1" * 40, "")
+
+
+@pytest.mark.timeout(300)
+def test_what_is_drawn_for_a_sequence(window, monkeypatch):
+    """T4 (B4): the entries in the order drawn, the opened file's, the other angles', "combined", "Active", each
+    with its arrays; the active run drawn once; without an opened curve no such entry; one angle: "Active" and
+    "combined"."""
+    from quicknxs.liqref.adapter import Curve
+
+    gui = window
+    result = _result()
+    _sequence(monkeypatch, gui, result)
+    gui.liqref.opened_curve = Curve(np.array([0.011, 0.021]), np.array([0.9, 0.4]), np.array([0.09, 0.04]),
+                                    np.array([0.001, 0.002]))
+    _activate(gui, RUNS[1])
+    gui.plot_refl()
+    entries = _entries(gui)
+    assert [label for label, _x, _y in entries] == ["opened file", str(RUNS[0]), str(RUNS[2]), "combined", "Active"]
+    expected = [(gui.liqref.opened_curve.Q, gui.liqref.opened_curve.R), (result.angles[0].Q, result.angles[0].R),
+                (result.angles[2].Q, result.angles[2].R), (result.combined.Q, result.combined.R),
+                (result.angles[1].Q, result.angles[1].R)]
+    for (label, x, y), (q, r) in zip(entries, expected):
+        assert np.array_equal(x, q) and np.array_equal(y, r), label
+    gui.liqref.opened_curve = None
+    gui.plot_refl()
+    assert "opened file" not in [label for label, _x, _y in _entries(gui)]
+    _sequence(monkeypatch, gui, _result(runs=[RUNS[0]]))
+    _activate(gui, RUNS[0])
+    gui.plot_refl()
+    assert [label for label, _x, _y in _entries(gui)] == ["combined", "Active"]
+
+
+@pytest.mark.timeout(300)
+def test_points_with_an_error_larger_than_their_value_are_marked(window, monkeypatch):
+    """T5 (B5): two points of dR > R with R > 0 and one with R < 0: the mark's data are the two points, its label
+    holds 3; none: no mark, no entry; the opened file's curve is not marked."""
+    import re
+
+    from quicknxs.liqref.adapter import Curve
+
+    gui = window
+    result = _made({RUNS[0]: ([0.01, 0.02, 0.03], [1.0, 0.02, 0.5], [0.1, 0.05, 0.01]),
+                    RUNS[1]: ([0.04, 0.05, 0.06], [0.2, -0.01, 0.003], [0.02, 0.03, 0.004])})
+    _sequence(monkeypatch, gui, result)
+    gui.liqref.opened_curve = Curve(np.array([0.015]), np.array([0.001]), np.array([0.5]), np.array([0.001]))
+    _activate(gui, RUNS[1])
+    gui.plot_refl()
+    marks = [(label, x, y) for label, x, y in _entries(gui) if label not in
+             ("opened file", "combined", "Active", str(RUNS[0]))]
+    assert len(marks) == 1, marks
+    label, x, y = marks[0]
+    assert sorted(zip(x.tolist(), y.tolist())) == [(0.02, 0.02), (0.06, 0.003)]
+    assert re.search(r"(?<!\d)3(?!\d)", label), label
+    plain = _made({RUNS[0]: ([0.01, 0.02], [1.0, 0.5], [0.1, 0.05]), RUNS[1]: ([0.03, 0.04], [0.4, 0.2],
+                                                                                [0.04, 0.02])})
+    _sequence(monkeypatch, gui, plain)
+    _activate(gui, RUNS[1])
+    gui.plot_refl()
+    assert [label for label, _x, _y in _entries(gui)] == [str(RUNS[0]), "combined", "Active"]
+
+
+@pytest.mark.timeout(300)
+def test_the_axes(window, monkeypatch):
+    """T6 (B6): a LIQREF sequence: x logarithmic, y as the checkbox says; then the repository's MAGREF file opened and
+    drawn: x linear."""
+    gui = window
+    _sequence(monkeypatch, gui, _result())
+    _activate(gui, RUNS[1])
+    ax = lambda: gui.ui.refl.canvas.ax  # noqa: E731 -- the window may make its axes again
+    gui.ui.logarithmic_y.setChecked(True)
+    gui.plot_refl()
+    assert (ax().get_xscale(), ax().get_yscale()) == ("log", "log")
+    gui.ui.logarithmic_y.setChecked(False)
+    gui.plot_refl()
+    assert (ax().get_xscale(), ax().get_yscale()) == ("log", "linear")
+    gui.fileOpen(MAGREF_FILE, do_plot=True)
+    gui.plot_refl()
+    assert ax().get_xscale() == "linear"
+
+
+@pytest.mark.timeout(300)
+def test_magrefs_plot_is_what_it_was(window):
+    """T7 (B7): the repository's MAGREF file drawn: the plot's entries and the x scale are those the base (62f3e68)
+    gives for it, written out (the run's number read from the file)."""
+    gui = window
+    gui.fileOpen(MAGREF_FILE, do_plot=True)
+    gui.plot_refl()
+    number = gui.active_data.number
+    ax = gui.ui.refl.canvas.ax
+    assert ax.get_legend_handles_labels()[1] == ["I-%s" % number, "BG-%s" % number]
+    assert ax.get_xscale() == "linear"
