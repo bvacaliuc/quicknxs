@@ -156,6 +156,20 @@ class Model(object):
         reduces (K10, B1). It reduces nothing."""
         return self._recipe is not None and (self._kept is None or not _same(self._kept[0], self._recipe))
 
+    def will_reduce(self, run):
+        """True where asking ``curve(run)`` now would reduce: the model is ``pending`` and ``run`` is a position's run
+        of the sequence, as ``curve`` decides it (``_position``). It reduces nothing (K10 v2, B1)."""
+        return self.pending and self._position(run) is not None
+
+    def _position(self, run):
+        """The first position of the kept recipe's sequence that holds ``run``, or None: no recipe; ``run`` not a
+        whole number (a truth value is none); the sequence does not hold it. ``curve`` and ``will_reduce`` both ask
+        this, so that the two do not decide apart."""
+        if self._recipe is None or isinstance(run, bool) or not isinstance(run, int):
+            return None
+        runs = list(self._recipe.runs)
+        return runs.index(run) + 1 if run in runs else None
+
     @property
     def recipe(self):
         return copy.deepcopy(self._recipe)
@@ -220,10 +234,9 @@ class Model(object):
             return _empty(run, "%r is not a run number" % (run,))
         if self._recipe is None:
             return _empty(run, "no sequence is open in the model for LIQREF run %s" % run)
-        runs = list(self._recipe.runs)
-        if run not in runs:
+        position = self._position(run)
+        if position is None:
             return _empty(run, "run %s is not in the model's sequence" % run)
-        position = runs.index(run) + 1
         try:
             result = self.result()
         except Exception as error:  # noqa: BLE001 -- a kept error, of whichever type: no points and its sentence

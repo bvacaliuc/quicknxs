@@ -1116,8 +1116,9 @@ class MainGUI(QtWidgets.QMainWindow):
         # result: closed, and its own closing takes its drawings off the window's signals (K10, B8)
         self.background_dialog.close()
         self._say_liqref(NOT_AVAILABLE['advanced background'])
-      if results.model().pending:
-        # the sequence will be reduced now: a heavy action, acknowledged at once (K10, B2); a kept result is not
+      if results.model().will_reduce(data.number):
+        # this run's sequence will be reduced now: a heavy action, acknowledged at once (K10, B2); a kept result,
+        # a kept error and a run the sequence does not hold reduce nothing, and open no scope (v2)
         with self.busy(u'Reducing LIQREF sequence...'):
           self.refl=results.reflectivity(data)
       else:
