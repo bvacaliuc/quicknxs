@@ -1,7 +1,7 @@
 # Plan: `liqref-export` — a reduction is saved as the files the library itself wrote, with one line more that lets it be repeated, and nothing is written anywhere else
 
-**Campaign:** `liqref` · **Leaf:** `liqref-export` (K6; refs `triage/liqref-export-v2`, `feature/liqref-export`, `qa/liqref-export`) ·
-**Status:** v2 dispatched 2026-12-09, attempt 2 of 3. v1 was built at `02662ec`: step 0 held, the gate passed, the new leg passed on the 45 rows, and the review found the saving to hold under each of its probes; the review gate rejected it on four small items, one in the code and three in the tests (`todo.md` at `cda8f7a`). v2 continues from `cda8f7a`. Before that: dispatched 2026-12-09, attempt 1 of 3. Staged on 2026-12-07; sealed again on 2026-12-09 against the tip K25 passed with, `eedfc7d`, which holds K4's passing tip `7ba3fe9` and K5's `7e8e8bf` ·
+**Campaign:** `liqref` · **Leaf:** `liqref-export` (K6; refs `triage/liqref-export-v3`, `feature/liqref-export`, `qa/liqref-export`) ·
+**Status:** v3 dispatched 2026-12-09, attempt 3 of 3, the last before the cap. v2 was built at `86074a4`: the gate passed, v1's four items are mended and shown mended, and the review gate rejected it on two items of one line each (`todo.md` at `09c8ca2`). v3 continues from `09c8ca2`. Before that: v2 dispatched 2026-12-09, attempt 2 of 3. v1 was built at `02662ec`: step 0 held, the gate passed, the new leg passed on the 45 rows, and the review found the saving to hold under each of its probes; the review gate rejected it on four small items, one in the code and three in the tests (`todo.md` at `cda8f7a`). v2 continues from `cda8f7a`. Before that: dispatched 2026-12-09, attempt 1 of 3. Staged on 2026-12-07; sealed again on 2026-12-09 against the tip K25 passed with, `eedfc7d`, which holds K4's passing tip `7ba3fe9` and K5's `7e8e8bf` ·
 **Base:** `feature/liqref-readers-open-safely` at `eedfc7d`. K6 changes one file of K2's and one of K4's, as K25 left them, and uses K5's record ·
 **PR:** draft; stacked on K25's request; only the human merges ·
 **Requirement:** R7 · **Review domains:** test (block), security (block), numerical (advise) ·
@@ -91,6 +91,23 @@ where, and how. Four items block, each small (`todo.md` at `cda8f7a`):
 
 v2 asks for these four, each with its way, and for one sentence more in what the module does not claim. What
 the review lists beside them is under "Left as it is in v2".
+
+### What v3 asks
+
+v2's build passes the gate, and v1's four items are mended and shown mended. Two items block, each of one line
+(`todo.md` at `09c8ca2`):
+
+1. **B5 and B9: the sentence `save` builds for a refused `mtime` can itself raise.** It puts the value's own
+   text into the sentence, and Python refuses to write a whole number of more than 4300 digits as text: the
+   interpreter's `ValueError` leaves `save` before K2's error is made. A subclass of `float` whose conversion
+   raises `ValueError` passes the check too.
+2. **M9: "an error of the system let out of `put_files`" stays green at one more step:** the look at the name
+   after a placing the system refused.
+
+Both are of one kind: an exception that is not K2's finds a way out of `save` or `put_files`. The first review
+found one such way, the second two more. **v3 is the last attempt before the cap. It closes the kind, not the
+two instances alone:** one rule at the boundary of the two functions, the two fixes the review asks for, and a
+value for each call of the system in `put_files`. It takes in nothing the review advised beside them.
 
 ## 2. Verified facts (read again on 2026-12-09 at `eedfc7d`; the library's copy at `bb0b41e`, under `quicknxs/liqref_engine/lr_reduction/`)
 
@@ -480,6 +497,66 @@ Each goes into the pull request's text.
 | B7 | while a saved combined file is opened again, the opens of its path are counted with an audit hook on the `open` event, which sees `os.open`, Python's `open`, `io` and `pathlib`; the hook counts while the test's flag is set, and counts an event whose path is the file's: one | T7 | a second open through `os.open`; a second through Python's `open`: the count is 1 |
 | B6 (3), B9 | an error of the system put into `os.lstat` for the second of three names (`PermissionError`; each other call goes through to the system): K2's error, its cause that error; no made-up name in the directory; the directory's listing is what it was | T6 | the look's error let out as it is: the error's type is K2's. The look's error taken as "nothing there": K2's error is raised, and the listing is what it was |
 
+### Behaviours made exact in v3
+
+| Row | What it says now |
+|---|---|
+| B9, the boundary | **K2's error is the only `Exception` that leaves `save` and `put_files`.** An exception of another type raised inside either one, by a check, by the building of a file's content or of a sentence, or by a call of the system, is raised as K2's error with it as its cause. Where it came before the writing, nothing is written. Where it came in the writing or the placing, B6's steps 6 and 7 hold for it as for K2's own: what was put stays and is named, each made-up name is removed, and a made-up file the system refuses to remove is named. K2's own errors pass as they are, each with its sentence and its cause. An interrupt and an exit of the interpreter pass through |
+| B5, the sentence for a refused `mtime` | It names the value's type and, for a whole number, its bit length. It holds no text made from the value |
+| B5 and B7, what a time is | None; or an integer or a float, not a truth value, that `float` turns into a finite float. Where `float` raises for it, `OverflowError`, `ValueError` or `TypeError`, it is not a time |
+| B6 (5), the look after a refused placing | Where the system refuses that look too, the name does not hold the very file as far as this function can tell: K2's error for the placing, with the placing's own error as its cause |
+
+The standing sentences these act with, and what holds for each:
+
+- B9 as dispatched, "K2's `LiqrefError`, for each refusal of B1 to B7 and for an error of the system while a
+  file is written, put under its name or removed", and v2's "The look is named too": hold, each refusal with
+  its own sentence and cause. The boundary adds the cases none of them names. The input on which the old words
+  and the new meet: a value no check names, such as an angle's run that is a whole number of 5000 digits. By
+  the old words nothing says what leaves `save`; now it is K2's error, and nothing is written.
+- T8's value, "an interrupt during the writing passes through as it is, and no made-up name is left": holds.
+- v2's row for `mtime`, "for which `float(mtime)` raises nothing": holds; "raises nothing" names the three
+  errors a conversion can raise.
+- B6 (5), "If the system reports an error for either, the name is looked at ...: where it holds the very file
+  ..., the file counts as put ... Otherwise K2's error": holds; "otherwise" includes a look the system
+  refuses.
+- B2's list of what is refused before anything is written: holds as it stands; no check is added to it.
+- The adapter's B1: not touched; its names are made inside the adapter's own handling.
+
+### Each call of the system in `put_files`, and the value that holds it
+
+M9's row is general. This is its whole list at v3: an error of the system put into that call alone gives K2's
+error with the cause named, and the state named.
+
+| Step | Call | The value | Since |
+|---|---|---|---|
+| 3, the look | `os.lstat` of a name | K2's error, its cause that error; nothing written | v2 |
+| 4, the writing | the exclusive `open`; the write; `os.fsync`; the close | K2's error, its cause that error; no file under a name; no made-up name left | v1 |
+| 4, the writing | `os.fstat` of the made-up file's descriptor | the same | v3 |
+| 5, the placing | `os.link`; `os.replace` | K2's error, its cause that error; the files put before it stay; no made-up name left | v1 |
+| 5, the look after a refused placing | `os.lstat` of the name | K2's error, its cause the placing's error; nothing under that name | v3 |
+| 7, the end | `os.unlink` of a made-up name | K2's error that names the made-up file that stays | v1 |
+
+### Left as it is in v3 (advised by the second review, and not taken at the last attempt)
+
+Each goes into the pull request's text.
+
+- A second open of the file through the directory's descriptor is not counted by T7's hook.
+- A check of the first characters of a header line's start, and a fifteenth line put before the first, pass
+  T4.
+- The infinities and text as an `mtime` are refused by the build and have no value of their own in a test.
+
+### Values added in v3 (each belongs to the row named, and is taken by the test named)
+
+| Row | Value | Test | The wrong build it tells apart, and the assertion |
+|---|---|---|---|
+| B5, B9 | a record whose `mtime` is the whole number `10**5000`: `save` raises K2's error; the directory's listing is what it was | T5 | the value's text put into the sentence (the build at `86074a4`): the error's type is K2's |
+| B5, B9 | a record whose `mtime` is an instance of a subclass of `float` whose `__float__` raises `ValueError`: K2's error; the listing is what it was | T5 | `OverflowError` taken alone where the time is asked: the error's type is K2's |
+| B9, the boundary of `save` | a result with an angle whose run is the whole number `10**5000` (the test shows first that making its text raises `ValueError`): K2's error, its cause that `ValueError`; the listing is what it was | T8 | no handling at `save`'s boundary: the error's type is K2's |
+| B9, the boundary of `put_files` | a name that is `10**5000`; a content that is text; a directory given as bytes: each K2's error whose cause is the interpreter's own error. For the content: no made-up name is left, and no file is under a name; and with the removal of its made-up name refused as well (an error put into `os.unlink` for it), K2's error holds the made-up file's name | T8 | no handling at `put_files`' boundary, or a sentence made from the value: the error's type is K2's. The cause dropped: the cause is the interpreter's error. The clean-up left out: the listing is what it was. The leftover not named where the failure was not K2's: the sentence holds the made-up file's name |
+| B9, the boundary | an interrupt raised while the contents are built (a stand-in for `json.dumps` raises `KeyboardInterrupt`): it passes through `save` as it is | T8 | each `BaseException` taken at the boundary: the error raised is the interrupt |
+| B6 (5), B9 | the link of the second of three names refused with an input/output error, and the look after it refused with another (errors put into `os.link` and `os.lstat` for that name alone; each other call goes through to the system): K2's error whose cause is the link's error, the same object; the first file is under its name; nothing is under the second name; no made-up name is left | T6 | the look's handling narrowed to "nothing there": the cause is the link's error. The look's error taken as "the file is put": K2's error is raised, and nothing is under the second name |
+| B6 (4), B9 | an input/output error put into `os.fstat` for the second made-up file's descriptor: K2's error, its cause that error; no file under a name; no made-up name left | T6 | `os.fstat` outside the handling: the cause is that error, and no made-up name is left |
+
 ## 4. Files to change
 
 | File | What |
@@ -617,6 +694,13 @@ T9, which reads them without calling the library.
 13. **(v2)** `export.py`'s description and the pull request say, in what the module does not claim, the
     sentence on a saved file reduced again that section 3 has now. The pull request names what is left as it
     is in v2.
+14. **(v3)** Each wrong build named in the last column of "Values added in v3" leaves the suite red at the
+    assertion named with it; the commit body says which test.
+15. **(v3)** What v3 changes is in `quicknxs/liqref/export.py`, `quicknxs/liqref/reduced_file.py` and
+    `tests/liqref_export_test.py`: `git diff --stat 86074a4..HEAD` names those three and no other. In
+    `reduced_file.py` the change is the rule for what a time is, and no other line.
+16. **(v3)** The description of `export.py` says B9's sentence on the boundary. The pull request names what is
+    left as it is in v3.
 
 ## 9. Learnings relied on
 
@@ -763,3 +847,38 @@ Each is named, with the work item it goes to.
   from 1 to 14; fifteen with the extra line among them; fifteen with it at the end; thirteen.
 - the opens of a saved file while it is opened again: one; two, through `os.open`, through Python's `open`.
 - the look at a name: nothing there; something there (B6's first table); an error of the system.
+
+### v3 — 2026-12-09, dispatched, attempt 3 of 3, the last before the cap: rejected at the review gate on two items of one line each
+
+**The rejection** (`todo.md` at `09c8ca2`; the gated commit `86074a4`; the gate passed; v1's four items mended
+and shown mended, their plain forms red; the numbers byte for byte as at v1):
+
+1. B5's v2 row and B9: `save` builds its refusal of an `mtime` from the value's own text; for a whole number
+   of more than 4300 digits that raises `ValueError` before K2's error is made. A subclass of `float` whose
+   conversion raises `ValueError` passes `is_time`, which takes `OverflowError` alone.
+2. Section 7, M9: with the handling of the look after a refused placing narrowed to "nothing there", the
+   tests pass; where the link and the look both fail, that build raises the system's error with no cause.
+
+**What changes in this text.** "What v3 asks"; "Behaviours made exact in v3", four rows, and the standing
+sentences they act with; the list of each call of the system in `put_files` with its value; "Left as it is in
+v3"; "Values added in v3", seven rows; acceptance 14 to 16. The declared scope names the same files; v3
+changes three of them.
+
+**Where v2's text fell short.** It mended an instance where the review had shown a kind. v1's item was a
+conversion that raises for a whole number no float holds; v2 gave the rule for the conversion and did not ask
+what else in `save` turns such a number into text. M9 was a general row with one value at v1 and a second at
+v2; v3 writes its whole list.
+
+**Why nothing else is taken in.** This is the last attempt. What the second review advises beside the two
+has no harm shown; each is named and goes into the pull request.
+
+**Type domains** (what each changed path acts on):
+
+- what leaves `save` and `put_files`: a return; K2's error for a refusal; K2's error for an error of the
+  system; K2's error for another exception raised inside; an interrupt.
+- a direct beam's `mtime`: None; a finite float; NaN; an infinity; a whole number a float holds; a whole
+  number of 400 digits; one of 5000 digits; a truth value; text; an instance of a subclass of `float` whose
+  conversion raises.
+- what `put_files` is given: a name that is text, and one that is not; a content that is bytes, and one that
+  is not; a directory that is text, a path object, bytes.
+- the look after a refused placing: the very file; another file; nothing there; refused by the system.
