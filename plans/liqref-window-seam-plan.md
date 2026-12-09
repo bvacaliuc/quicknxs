@@ -1,7 +1,7 @@
 # Plan: `liqref-window-seam` — the window makes a result at one place, and for LIQREF that place answers from a model that holds the sequence
 
 **Campaign:** `liqref` · **Leaf:** `liqref-window-seam` (K20; refs `triage/liqref-window-seam`, `feature/liqref-window-seam`, `qa/liqref-window-seam`) ·
-**Status:** dispatched 2026-12-09, attempt 1 of 3 ·
+**Status:** dispatched 2026-12-09, attempt 1 of 3; **amended at step 0 on the same day** (the Developer had stopped there, as the step says; nothing was built; this is not an attempt): see "Amended at step 0" ·
 **Base:** `feature/liqref-readers-open-safely` at `eedfc7d` (K25's passing tip; it holds K2's adapter, K4's reader and K5's module), and K24's passing tip `d7e3353` taken by one regular merge as the branch's first commit: it holds the `magref` leg, the guard of what K20 touches (V15). K20 changes no file of either ·
 **PR:** draft; stacked on K25's request, and it says that it also holds K24's branch; only the human merges ·
 **Requirement:** R6 and R10, their ground · **Review domains:** design (block), test (block), ui (advise) ·
@@ -21,8 +21,8 @@ Campaign: liqref
    - its three calls of the class `Reflectivity` (in `calc_refl` and in `recalculateReflectivity`) call the seam;
    - the window makes its model when it is made, and gives it to the seam;
    - `calc_refl` and `plot_refl`, for a LIQREF dataset (B4);
-   - one helper, and its call at the top of each function of B5's table; `automaticExtraction`'s stop and
-     `plot_xtof`'s sentence, as that table says.
+   - one helper, and its call at the top of each function of B5's table; `automaticExtraction`'s stop,
+     `plot_xtof`'s sentence and `calcReflParams`' way for a LIQREF dataset, as that table says.
 6. `quicknxs/qio.py`: its three calls of the class call the seam. Nothing else.
 7. `quicknxs/separate_plots.py` and `quicknxs/rawcompare_plots.py`: the one call in each calls the seam.
    Nothing else.
@@ -71,6 +71,13 @@ If the leg cannot run there or does not pass: stop, as below.
 
 The script of the step is kept in the ledger beside those notes.
 
+**Step 0 was run on 2026-12-09, and stopped the build as it says** (the Developer's logbook, D-101). The
+merge gates, the `magref` leg among its legs. The opens took 36 s in all and 0.9 GiB at the peak, and no dialog
+was asked for. But for four of the 113 runs the window raised in a slot while it opened the run: its
+automatic search for the reflected peak (`calcReflParams`, `qcalc.get_xpos`) found no peak, and that function
+then slices with a position that is not an integer. What follows from it is in "Amended at step 0". The step
+is not run again as a gate: G1 opens each run.
+
 ## 1. Request and symptom
 
 The charter's row: "The places where the window makes a result call one function; for a LIQREF file it answers
@@ -101,7 +108,8 @@ window calls it.
 | V11 | **K4's reader:** `open_reduced_file(path, raw_directory, direct_beam_directory, experiment=None)` returns an `Opened` whose `recipe` is K2's | `quicknxs/liqref/reduced_file.py` |
 | V12 | **K1's rows machinery** runs a function of a module for each manifest row, in spawned workers, with a bound on a row | `gate/rows.py` |
 | V13 | **The LIQREF package's description** says that each of its modules "holds no state of its own" | `quicknxs/liqref/__init__.py` |
-| V14 | **Not shown on the Analyst's seat** (no facility data there): that the window's reader opens the manifest rows' runs without a display and without a dialog, and how long it takes. Step 0 shows it | section 0 |
+| V14 | **Shown by step 0 (2026-12-09):** the window's reader opens the manifest rows' runs without a display and without a dialog, 36 s for the 113; for four of them the window's automatic search for the peak raises in a slot (V16) | section 0; the campaign's ledger |
+| V16 | **The old engine's peak search raises where it finds no peak.** `qcalc.get_xpos`, with no peak found, takes a position that is not an integer (the expected pixel, or half the projection's length) and slices with it: `TypeError`. `calcReflParams` calls it for each opened file while the action "automatic X peak" is checked, from a signal. It is code of the base that MAGREF runs through too | `quicknxs/qcalc.py`, `get_xpos`; `mg`, `calcReflParams` |
 | V15 | **The guard of MAGREF is not on K25's tip.** K3's leg `magref` (ordered 30) holds what QuickNXS exports for MAGREF to the seat's baseline; it is on K24's passing tip `d7e3353` and not on `eedfc7d`. The two merge without a conflict (`git merge-tree --write-tree eedfc7d d7e3353` gives a tree; one file, `tests/gate_test.py`, is changed on both sides). The leg's description says who may move the baseline: a work item that changes the environment, or one that had to change MAGREF so that LIQREF works | `gate/legs/magref.py` at `d7e3353` |
 
 ## 3. Design — behaviours
@@ -177,13 +185,13 @@ were.
 - Each of `ai`, `lamda`, `I`, `dI`, `BG`, `dBG`, `Rraw`, `Iraw`, `BGraw`, when it is read, raises
   `model.NotAvailable`, an `AttributeError`, whose text is the sentence of the list for "inner arrays".
 
-`model.NOT_AVAILABLE` is the closed list of sentences, by key: the eleven keys of B5's table and "inner
+`model.NOT_AVAILABLE` is the closed list of sentences, by key: the twelve keys of B5's table and "inner
 arrays". Each sentence names its feature and holds the words "not available for LIQREF".
 
 **Values (T3).** Each of the nine names raises `NotAvailable` with the sentence; `hasattr` is false for each.
 `options` holds the 26 keys, and the five values named. A change of one curve's `options`, and of its `Q`,
 changes neither a second curve of the same run nor the kept `Result` (the test shows first that the window's
-own code changes `options` in place: V4). The keys of `NOT_AVAILABLE` are the twelve, and each sentence holds
+own code changes `options` in place: V4). The keys of `NOT_AVAILABLE` are the thirteen, and each sentence holds
 the words.
 
 ### B4 — in the window, a LIQREF run's result comes through the seam, and is drawn
@@ -226,13 +234,17 @@ dialog) and the caller returns at once. For a MAGREF result and dataset it is fa
 | `open_rawdata_dialog` | raw comparison | the old engine's inner arrays | no one, until it is asked for |
 | `plot_gisans` | GISANS | out of this campaign's scope; the plots are cleared as they are without a direct beam | no one |
 | `plot_xtof`, where the normalized image is asked for | normalized image | it reads the direct beam's raw spectrum; the image is drawn without the normalization, as it is without a direct beam | no one, until it is asked for |
+| `calcReflParams` **(added at step 0)** | automatic regions | the old engine's search for the peak and for the regions runs along the detector axis LIQREF does not resolve along, and it raises where it finds no peak (V16). For a LIQREF dataset the function calls none of `get_xpos`, `get_xregion`, `get_yregion`; it leaves the band widgets and the kept peak finder as they are, and sets its background level to 0, as it does where the automatic limits are off | the band widgets (D-1) |
 
 For each of the first nine: the sentence is in the status bar, and no dialog and no file dialog was asked
 for. For each of them but `automaticExtraction`, whose row says what it changes: `reduction_list`, `ref_norm`,
 and the values of `rangeStart` and `rangeEnd` are what they were.
 
 **Values (T5).** Each row of the table, with a LIQREF active dataset and its result (`automaticExtraction`
-with `fileOpen` stood in, so that a file of its list becomes the made-up LIQREF dataset). `setNorm` and
+with `fileOpen` stood in, so that a file of its list becomes the made-up LIQREF dataset). For `calcReflParams`:
+the three functions of `qcalc` it calls are stood in to raise, and none is called (the test shows first that
+with the repository's MAGREF file the first of them is called); the values of the six band widgets are what
+they were; the sentence is said. `setNorm` and
 `addRefList` also with a MAGREF active dataset and `self.refl` a LIQREF result (what loading a reduced file of
 LIQREF runs sets up: V5). Each of the first nine also with the repository's MAGREF file as the active data:
 the helper is false, and no sentence of the list is said (the functions that would then open a dialog are
@@ -245,7 +257,8 @@ alone. The functions of the window that work on those two lists, or on files of 
 not changed and need no row in the table: `clearRefList`, `removeRefList`, `reductionTableChanged`,
 `changeActiveChannel`, `stripOverlap`, `scaleOnPlot`, `reduceDatasets`, `quickReduce`, `updateStateFile`,
 `open_reduction_preview`, `open_compare_window`, `open_filter_dialog`, `plot_offspec`. The functions that read
-the dataset alone are not changed either: the image, the projections, `calcReflParams`, the logs.
+the dataset alone are not changed either: the image, the projections, the logs. (`calcReflParams` stood in
+this list before step 0; it is in B5's table now.)
 
 **Values (T6).** After each row of T5: both lists are empty. After `setNorm(do_plot=False, do_remove=False)`
 and `addRefList(do_plot=False)` called for three LIQREF results in turn, as `loadExtraction` calls them (V5):
@@ -333,7 +346,7 @@ so no number of K20 depends on which way the window shows the detector.
 | 6 | the recipe changes in one value | common, from the settings' panel on | reduced again, once | B2; T2 |
 | 7 | the reduction fails | edge | no points and the error's sentence; not reduced again until the recipe changes or `forget()` | B2; T2 |
 | 8 | code of the window that K20 did not guard reads an inner array of a LIQREF result | pathological | `NotAvailable`, with the sentence: it fails loudly, and no wrong number is shown | B3; T3 |
-| 9 | the window's reader does not open a row's run without a display, or asks a dialog | not known before step 0 | step 0 stops the build | section 0; V14 |
+| 9 | the window opens a LIQREF run in which the old engine's search finds no peak | edge: four of the 113 runs at step 0 | the search is not run for a LIQREF dataset; a sentence; the run opens | B5 (`calcReflParams`); T5; G1 |
 | 10 | a dataset that is a sum of LIQREF runs | edge | no points, a sentence | B2; T2 |
 
 ## 6. Red-Green seed
@@ -354,8 +367,11 @@ in how they make the window and how they clean the state file up.
 | T7 `test_magref_is_what_it_was` | B7: the repository's MAGREF file opened in the window with its plot: `type(gui.refl) is Reflectivity`, and its `Q`, `R`, `dR` equal those of the class called with the same dataset and the result's own options |
 | T8 `test_the_leg_is_found_and_ordered` | B8: found under its name, ordered after 30 and before 40; the detail the row function makes for a failing position of a made-up row holds the manifest row and the position, and no number of four digits or more |
 
-On the facility: **G0** is step 0. **G1:** each manifest row passes, each position held to its hashes, each
-row reduced once. **G2:** the leg is shown to compare and to count (M8).
+On the facility: **G0** is step 0. **G1:** each manifest row passes, each position held to its hashes, each row
+reduced once. **G2:** the leg is shown to compare and to count (M8). **G3 (reported, and fails nothing):** step
+0's script is run once more on the built branch with `fileOpen(path, do_plot=True)`; what the window's drawing
+raises for a LIQREF run, if anything, goes into the campaign's ledger for the work item of the first reduction
+seen.
 
 ## 7. Mutate-once gate
 
@@ -377,13 +393,14 @@ Each mutation is tried once; the suite is red each time, at the assertion named.
 | M3a | B3 | T3 | an inner array given as None, or as an empty array | reading each of the nine raises `NotAvailable` |
 | M3b | B3 | T3 | `options` or the arrays shared between two curves or with the kept result | after a change of one, the other and the kept `Result` are what they were |
 | M3c | B3 | T3 | the result made a subclass of `Reflectivity` | `isinstance(curve, Reflectivity)` is false |
-| M3d | B3 | T3 | a key of `NOT_AVAILABLE` missing; a sentence without its words | the keys are the twelve; each sentence holds "not available for LIQREF" |
+| M3d | B3 | T3 | a key of `NOT_AVAILABLE` missing; a sentence without its words | the keys are the thirteen; each sentence holds "not available for LIQREF" |
 | M4a | B4 | T4 | `calc_refl` takes the old way for a LIQREF dataset | `gui.refl` is a `LiqrefReflectivity` and its arrays are the stand-in's |
 | M4b | B4 | T4 | the two labels read from the result | the labels show the dash (a read of `ai` or `Iraw` raises) |
 | M4c | B4 | T4 | the plot cut by `rangeStart` | the drawn line holds each point of the result |
 | M4d | B4, B5 | T4, T5 | a sentence said through `warning` | the stood-in `QMessageBox` was not asked for |
 | M4e | B4 | T4 | the window does not give its model to the seam | `results.model() is gui.liqref` |
 | M5a | B5 | T5 | the helper's call left out of one function of the table (each in turn) | that row: the status bar holds its sentence, and the lists and the two widgets are what they were |
+| M5d | B5 | T5 | `calcReflParams` runs the old engine's search for a LIQREF dataset | the stood-in `get_xpos` was not called |
 | M5b | B5 | T5 | the helper looks at the dataset alone | `setNorm` and `addRefList` with a MAGREF dataset and a LIQREF result: the sentence, and the lists empty |
 | M5c | B5 | T5, the window's own tests | the helper true for MAGREF | with the MAGREF file no sentence of the list is said; the existing tests of the window |
 | M6 | B6 | T6 | `addRefList` or `setNorm` lets a LIQREF result in | both lists are empty |
@@ -391,9 +408,9 @@ Each mutation is tried once; the suite is red each time, at the assertion named.
 
 ## 8. Acceptance criteria
 
-1. Step 0's numbers are written with the verdict. Then, from the repository root on the facility, with the
-   charter's exports: `pixi run gate` returns zero, with each leg of the base and the new one, each with its
-   wall time; G1 and G2 are written with the verdict.
+1. Step 0's numbers (the campaign's ledger, D-101) are written with the verdict. Then, from the repository
+   root on the facility, with the charter's exports: `pixi run gate` returns zero, with each leg of the base
+   and the new one, each with its wall time; G1, G2 and what G3 reported are written with the verdict.
 2. With `M` the branch's first commit, the merge of `d7e3353` into `eedfc7d`: `git diff --stat M..HEAD` names
    the six new files and the five changed ones, and no other.
 3. `git diff M..HEAD -- quicknxs/qio.py quicknxs/separate_plots.py quicknxs/rawcompare_plots.py` shows,
@@ -456,6 +473,11 @@ review of the window: it keeps recipes and makes results again, so who owns the 
   rows differ in the number of their angles and in their settings, and a failure of the window's own reader
   on one of them is better met here than by a scientist.
 - **D-10 — a sentence at INFO, not a warning.** A warning opens a dialog that stops the window (V7).
+- **D-12 — the old engine's search is not run for a LIQREF dataset** (added at step 0). It searches along the
+  axis LIQREF does not resolve along, its result goes to band widgets that feed no LIQREF recipe yet, and at
+  step 0 it raised for four runs. Not running it is B5's rule applied once more; mending `qcalc.get_xpos`
+  itself is the base's shared code and is filed for the work item of the band widgets, which turns the
+  dataset and needs the search to work.
 - **D-11 — the branch takes K24's tip before anything is built.** K20 is the first work item that changes
   code MAGREF runs through. The `magref` leg is the guard the charter names for that, and it is on a branch
   beside this one's base, not under it.
@@ -469,7 +491,7 @@ review of the window: it keeps recipes and makes results again, so who owns the 
 | the model keeps a result until its recipe changes | B2 | T2 | M2a to M2g |
 | the LIQREF result: the curve, and a refusal for an inner array | B3 | T3 | M3a to M3d |
 | in the window a LIQREF run's result comes through the seam and is drawn | B4 | T4 | M4a to M4e |
-| what is not available says so and changes nothing | B5 | T5 | M5a to M5c |
+| what is not available says so and changes nothing | B5 | T5 | M5a to M5d |
 | no LIQREF result enters the two lists | B6 | T6 | M6 |
 | MAGREF is what it was | B7 | T7, the existing tests, the `magref` leg | M1a, M5c |
 | the leg: each row through the window, reduced once | B8 | T8, G1, G2 | M8 |
@@ -485,9 +507,40 @@ review of the window: it keeps recipes and makes results again, so who owns the 
 - for the helper, `self.refl` and the active dataset: both MAGREF's; both LIQREF's; a LIQREF result with a
   MAGREF dataset; no result yet.
 
+## Amended at step 0 (2026-12-09; the Developer had stopped; nothing was built; not an attempt)
+
+**What step 0 showed** (V14, V16): the window's reader opens the rows' runs fast and without a dialog; for four
+of the 113, the window's automatic search for the peak raises while the run is opened.
+
+**What changes in this text, and no more:**
+
+- B5's table has a twelfth row, `calcReflParams`: for a LIQREF dataset the old engine's search is not run.
+  T5 takes it; M5d names its wrong build; D-12 says why.
+- `NOT_AVAILABLE` has thirteen keys.
+- G3 is new, and fails nothing: what the window's drawing raises for a LIQREF run is written down for the
+  next work item.
+- Section 0 says what the step gave; V14 and the failure matrix's row 9 say what is known now.
+
+**The standing sentences this acts with, and what holds for each:**
+
+- B6, "The functions that read the dataset alone are not changed either: the image, the projections,
+  `calcReflParams`, the logs": holds but for `calcReflParams`, which is in B5's table now. The input on which
+  the two meet: a LIQREF dataset opened with the action "automatic X peak" checked. Before: the search ran,
+  and raised for a run without a peak. Now: it is not run, and a sentence is said. For a MAGREF dataset the
+  function is what it was (T5 shows that the search is called there).
+- B5, "For each of the first nine ...": holds; the new row is the twelfth, and its own cell says what the
+  function leaves as it is.
+- B8, the leg: holds as written, each manifest row; with the new row the four runs open.
+- D-9, "the leg takes every manifest row, if step 0's times allow it": they allow it.
+- The Declared scope: `quicknxs/qcalc.py` stays out. The fault in `get_xpos` is in code MAGREF runs through;
+  it is filed in the campaign's ledger and is not mended here.
+
 ## Revision history
 
 - **Dispatched — 2026-12-09 (A-98), attempt 1 of 3.** The Analyst's notes of the same day (in the campaign's
   ledger) hold what was read, in which order, and what was left open on the way. Found while sealing: K25's
   tip does not hold the `magref` leg, so the branch takes K24's tip first (V15), and the new leg is ordered 32,
   not 30.
+- **Amended at step 0 — 2026-12-09 (A-101); not an attempt.** Step 0 stopped the build: four runs raise in
+  the old engine's search for the peak while the window opens them. One row is added to B5's table
+  (`calcReflParams`); the rest is as dispatched. The section above says what changed and what holds.
