@@ -1,8 +1,8 @@
 # Plan: `liqref-direct-beam-from-runs` — a direct beam is made from one run or from several runs of one angle by the scientists' maker, in memory, and written only where the caller says
 
-**Campaign:** `liqref` · **Leaf:** `liqref-direct-beam-from-runs` (K14; refs `triage/liqref-direct-beam-from-runs-v2`, `feature/liqref-direct-beam-from-runs`, `qa/liqref-direct-beam-from-runs`) ·
-**Status:** v2 dispatched 2026-12-09, attempt 2 of 3. v1 was built at `948a92d`: the gate passed, the making, the numbers, the tests and the machinery's change hold, and the review gate rejected it on two items, both in writing a file (`todo.md` at `2f2f034`) ·
-**Base:** K5's branch at `7e8e8bf`: K5's passing tip `a1cfd0d` with K2's merged branch in it, which holds K1's branch and the base with K22 and K23. The feature branch is cut from that commit; v2 continues it from `2f2f034`, the first review's commit. Written against K5 at `b2203bf`; each file this plan cites is the same at `7e8e8bf`. This work item needs K5's object and its staging, K2's error type and lock, and K1's gate ·
+**Campaign:** `liqref` · **Leaf:** `liqref-direct-beam-from-runs` (K14; refs `triage/liqref-direct-beam-from-runs-v3`, `feature/liqref-direct-beam-from-runs`, `qa/liqref-direct-beam-from-runs`) ·
+**Status:** v3 dispatched 2026-12-09, attempt 3 of 3, the last before the cap. v2 was built at `3ab5de9`: the gate passed, v1's two items are mended and shown mended, and the review gate rejected it on three small items: one in the save's clean-up, two in the tests (`todo.md` at `43b9677`). Before that: v2 dispatched 2026-12-09, attempt 2 of 3. v1 was built at `948a92d`: the gate passed, the making, the numbers, the tests and the machinery's change hold, and the review gate rejected it on two items, both in writing a file (`todo.md` at `2f2f034`) ·
+**Base:** K5's branch at `7e8e8bf`: K5's passing tip `a1cfd0d` with K2's merged branch in it, which holds K1's branch and the base with K22 and K23. The feature branch is cut from that commit; v2 continued it from `2f2f034`, the first review's commit; v3 continues it from `43b9677`, the second review's. Written against K5 at `b2203bf`; each file this plan cites is the same at `7e8e8bf`. This work item needs K5's object and its staging, K2's error type and lock, and K1's gate ·
 **PR:** draft; stacked on K5's request; only the human merges ·
 **Requirement:** R11, its half without a window (the panel that shows a series, "Add direct beam" and "Save as spectrum file" in the window are K18) · **Review domains:** numerical (block), test (block), design (advise) ·
 **Gate:** `pixi run gate` from the repository root.
@@ -67,6 +67,23 @@ writing a file (`todo.md` at `2f2f034`):
 v2 asks for these two, each with its way; for one line on the same path as the second (the name that is used
 is checked, also when it is the beam's own); for one sentence of a description; and for four test values that
 the review found missing. What the review lists beside them is named under "Left as it is in v2".
+
+### What v3 asks
+
+v2's build passes the gate. Both of v1's items are mended and shown mended: the copy of the cadmium data is held
+to the one error type, and a save puts the whole file under the name or nothing, in each way the review tried.
+Three items block, each small (`todo.md` at `43b9677`):
+
+1. **D-9: the clean-up of the made-up name lets the system's error out as it is.** Where the file is already
+   under the name, a save that has worked is reported as an error of another type. Where the link was refused,
+   K2's error is replaced by the clean-up's.
+2. **T4: "the lock let go between the reading and the making" stays green** when the lock is let go and taken
+   again at another place than the one the test looks at.
+3. **T5: "the cadmium file read a second time" stays green** when the second read does not go through Python's
+   `open`.
+
+v3 is the last attempt before the cap. It asks for these three, each with its way, and for one sentence of a
+description. It takes in nothing else: what the same review lists beside them is under "Left as it is in v3".
 
 ## 2. Verified facts (2026-12-07; K5's branch at `b2203bf`, the same at `7e8e8bf` in every file cited; the library's copy at `bb0b41e`)
 
@@ -180,6 +197,48 @@ Each is a refusal or a wording, not a wrong number; they go into the pull reques
 | B4 | after the last run's logs are read and before the maker is called, K2's lock is held: a thread that tries to take it without waiting does not get it | T4 | the lock let go between the reading and the making |
 | B5 | the cadmium file is opened once: the opens of its path are counted | T5 | the file read a second time for its hash |
 
+### Behaviours made exact in v3
+
+| Row | What it says now |
+|---|---|
+| B9 (step 5), D-9 | **Removing the made-up name never raises the system's error as it is.** A made-up name that is not there any more at the removal is no error, as in v2. Where the system refuses to remove it for another reason: (a) if the save was failing already, K2's error for that failure is the one raised, as it would be without the refusal, and its text also says that the made-up file stays, by its name; (b) if the file had been put under the name, K2's error is raised whose text says that the direct beam is saved under its name and that the made-up file beside it stays, by its name, with the system's error as its cause |
+
+The standing sentences this acts with, and what holds for each:
+
+- v2's step (5), "the made-up name is removed, when the save ends and when it raises": holds where the system
+  removes it; where it does not, (a) or (b) says so.
+- v2, "An error of the system at (3) or (4) is K2's error with it as the cause; no file of the name is left by
+  it, and a second try succeeds once the cause is gone": holds; in case (a) the made-up file stays as well, and
+  the error names it.
+- B9, "returns the path of the file": holds for a save after which nothing is left but the file. In case (b)
+  the file is saved and an error is raised; its text says first that the file is saved. A second try is then
+  refused, rightly: the name is there.
+- D-9, "one error type": this row is what makes it hold at the clean-up.
+- v2's rows for the copy of the cadmium data, the name, the mode and the link: not touched.
+
+### Left as it is in v3 (asked or advised by the second review, and not taken at the last attempt)
+
+Each goes into the pull request's text, and into the campaign's ledger for the work item that next writes a
+file (the saving of a reduced file), where the writing can be done once for both.
+
+- On a network filesystem the system can report an error for a link that it has made. The save then says that
+  a file of the name is there, though it is its own (inferred for a real mount, not shown). Comparing the two
+  files' identity before the error is given would settle it.
+- Nothing is forced to the disk before the link; after a crash of the host some filesystems can leave a short
+  file under the name.
+- Three points of the tests: the mask is not set inside the test of the mode; the child of T8 keeps the home
+  it inherits; the made-up file's directory is not pinned.
+
+### Values added in v3 (each belongs to the row named, and is taken by the test named)
+
+| Row | Value | Test | The wrong build it tells apart |
+|---|---|---|---|
+| B9 (step 5), D-9 | the file put under the name, and then the removal of the made-up name refused (an input/output error put into `os.unlink` for the made-up name alone): K2's error; its text says that the direct beam is saved under its name, and holds the made-up file's name; the system's error is its cause; the name holds the whole content; the made-up file is still there | T10 | the removal's error raised as it is (this branch at `3ab5de9`); the refusal passed over without a word |
+| B9 (step 5), D-9 | the link refused because a file of the name is there, and then the removal refused in the same way: K2's error that nothing is written over, with the text it has without the refusal, and after it the made-up file's name; the other file's bytes are what they were | T10 | K2's error replaced by the removal's (this branch at `3ab5de9`) |
+| B9 (step 5) | the made-up name gone before the removal (the test removes it from inside a function stood in the place of `os.link`, after the real link): the save returns the path, and the file's bytes are the content | T10 | "not there" at the removal raised as an error |
+| B4 | a recording object stood in the place where the module finds K2's lock (`adapter._LOCK`), for one making of two runs with a stand-in library that records too. The record is kept in order. In it the lock is taken once and let go once, and between the two stand every reading of a run's logs, every call of the settings, the maker's construction and the maker's call; none of these stands before the lock is taken or after it is let go. No thread is used | T4 | two holds of the lock, with the gap at each of the three places the review tried: right after the logs; around the check of the angles; right before the maker is called |
+| B5 | the opens of the cadmium file's path during one making are counted with an audit hook on the `open` event, which sees Python's `open`, `io`, `os` and `pathlib`; the hook counts only while the test's flag is set. One open | T5 | a second read for the hash through `pathlib`; through `io.open`; through Python's `open` |
+
 ## 4. Files to change
 
 | File | What |
@@ -290,6 +349,14 @@ For every value named in section 3, the guard is broken for that value alone and
 12. **(v2)** The description of `outcome_of` says what the function does with a result's text: a passing
     outcome's text is returned as it is, as `run` returned it before.
 13. **(v2)** The pull request names what is left as it is (the five of "Left as it is in v2"), beside v1's list.
+14. **(v3)** The builds named in the last column of "Values added in v3" each leave the suite red, each of the
+    three places of the lock's gap and each of the three second reads among them; the commit body says which
+    test. What v3 changes is in `quicknxs/liqref/beam_maker.py` and `tests/liqref_beam_maker_test.py`:
+    `git diff --stat 3ab5de9..HEAD` names those two and no other. In the module the change is in
+    `save_direct_beam`: its clean-up and its description.
+15. **(v3)** The description of `save_direct_beam` says of the made-up name what B9 says: it is removed when the
+    save ends and when it raises; it can stay if the process is ended during a save, or if the system refuses
+    to remove it, and then K2's error names it. The pull request names what is left as it is in v3.
 
 ## 9. Learnings relied on
 
@@ -386,3 +453,38 @@ lift it out.
 - the runs and their angles: given in rising order, with the extremes not at the ends, in falling run number;
 - `flip_attenuators`: true, false;
 - K2's lock: before the logs are read, between the reading and the making, after the making.
+
+### v3 — 2026-12-09, dispatched, attempt 3 of 3, the last before the cap: rejected at the review gate on three small items
+
+**The rejection** (`todo.md` at `43b9677`; the gated commit `3ab5de9`; the gate passed, the new leg 2 identical;
+v1's two items mended and shown mended; 13 of the Integrator's 16 mutations red, the three left none of them a
+value of the plan):
+
+1. D-9: the clean-up of the made-up name passes over "not there" and lets any other error of the system out
+   as it is: a finished save reported as the system's error, or K2's error replaced by it.
+2. "Values added in v2", B4, T4: two holds of the lock stay green when the gap is not at the settings call,
+   the one place the test looks at.
+3. "Values added in v2", B5, T5: a second read of the cadmium file stays green when it goes through `pathlib`
+   or `io.open`, because the test counts by replacing Python's `open`.
+
+**What changes in this text.** "What v3 asks"; "Behaviours made exact in v3", one row, and the standing
+sentences it acts with; "Left as it is in v3"; "Values added in v3", five rows; acceptance 14 and 15. The
+declared scope names the same files; v3 changes two of them.
+
+**Where v2's text fell short.** Its step (5) said that the made-up name "is removed", and gave the removal no
+way to fail. Its values for the lock and for the one open each named a wrong build and left the test's way of
+seeing it open: a probe at one place, a count of one way of opening. v3 gives each test its way: the whole
+order recorded; the system's own event counted.
+
+**Why nothing else is taken in.** This is the last attempt. What the review asks beside the three is not
+shown on a real mount or is a point of the tests; each is named, and goes to the work item that next writes a
+file.
+
+**Type domains** (what each changed path acts on):
+
+- the removal of the made-up name: done; "not there"; refused by the system, after a link that was made, after
+  a link that was refused;
+- K2's lock during one making: one hold; two holds, with the gap right after the logs, around the check of
+  the angles, right before the maker is called;
+- the cadmium file during one making: one open; a second through Python's `open`, through `io`, through
+  `pathlib`.
