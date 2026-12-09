@@ -301,30 +301,35 @@ def run(ctx, reduce, probe_fn=probe, bound=None):
         shutil.rmtree(scratch, ignore_errors=True)
     outcomes = []
     for row, (status, payload, _pid, state) in zip(rows, results):
-        label = "manifest row %d" % row.number
-        if status == "ok":
-            outcome, detail = payload
-            if outcome not in PASSING and detail is not None:
-                detail = redacted(detail)
-            outcomes.append((row.number, outcome, detail))
-        elif status == "raised":
-            kind = classify(payload, state)
-            numbers = [link["errno"] for link in payload["chain"] if link["errno"] is not None]
-            reason = "%s%s" % (payload["type"], " (%s)" % ", ".join(errno.errorcode.get(number, str(number))
-                                                                  for number in numbers) if numbers else "")
-            if kind == "host" and not numbers:
-                reason += ", and the directory it was reading %s" % _said(state)
-            outcomes.append((row.number, kind, "%s: %s: %s" % (label, reason, redacted(payload["message"]))
-                             if kind == "failed" else "%s: %s" % (label, reason)))
-        elif status == "timeout":
-            if state == "answers":
-                outcomes.append((row.number, "failed", "%s: did not end within %.0f s" % (label, payload)))
-            else:
-                outcomes.append((row.number, "host", "%s: did not end within %.0f s, and the directory it was "
-                                                      "reading %s" % (label, payload, _said(state))))
-        else:
-            outcomes.append((row.number, "failed", "%s: its worker died (exit code %s)" % (label, payload)))
+        outcomes.append((row.number,) + outcome_of("manifest row %d" % row.number, status, payload, state))
     return mount, outcomes
+
+
+def outcome_of(label, status, payload, state):
+    """(outcome, detail) of one task, as ``map_bounded`` returned it (B11 of K14): a result as the task gave it, its
+    text with numbers of four digits or more and experiments left out; a raised error read with ``classify`` (the host's
+    or a failure) and told by its type, the names of the numbers in its chain and, for a failure, its message, left out
+    as above; a timeout, and a worker that died. ``label`` names the task (a manifest row, a set of runs)."""
+    if status == "ok":
+        outcome, detail = payload
+        if outcome not in PASSING and detail is not None:
+            detail = redacted(detail)
+        return outcome, detail
+    if status == "raised":
+        kind = classify(payload, state)
+        numbers = [link["errno"] for link in payload["chain"] if link["errno"] is not None]
+        reason = "%s%s" % (payload["type"], " (%s)" % ", ".join(errno.errorcode.get(number, str(number))
+                                                              for number in numbers) if numbers else "")
+        if kind == "host" and not numbers:
+            reason += ", and the directory it was reading %s" % _said(state)
+        return kind, ("%s: %s: %s" % (label, reason, redacted(payload["message"])) if kind == "failed" else
+                      "%s: %s" % (label, reason))
+    if status == "timeout":
+        if state == "answers":
+            return "failed", "%s: did not end within %.0f s" % (label, payload)
+        return "host", "%s: did not end within %.0f s, and the directory it was reading %s" % (label, payload,
+                                                                                              _said(state))
+    return "failed", "%s: its worker died (exit code %s)" % (label, payload)
 
 
 def _said(state):
