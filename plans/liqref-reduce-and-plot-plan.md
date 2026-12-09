@@ -1,7 +1,7 @@
 # Plan: `liqref-reduce-and-plot` — the first LIQREF reduction seen in the window, acknowledged at once
 
-**Campaign:** `liqref` · **Leaf:** `liqref-reduce-and-plot` (K10; refs `triage/liqref-reduce-and-plot`, `feature/liqref-reduce-and-plot`, `qa/liqref-reduce-and-plot`) ·
-**Status:** dispatched 2026-12-09, attempt 1 of 3. Staged the same day against K20's first build; sealed against the tip K20 passed with, `62f3e68` ·
+**Campaign:** `liqref` · **Leaf:** `liqref-reduce-and-plot` (K10; refs `triage/liqref-reduce-and-plot-v2`, `feature/liqref-reduce-and-plot`, `qa/liqref-reduce-and-plot`) ·
+**Status:** v2 dispatched 2026-12-09, attempt 2 of 3. v1 was built at `e458e75`: the gate passed, each of the 45 reference rows was drawn over its stored file, and the drawing, the marks, the axes, the dialog's closing and MAGREF's own way hold; the review gate rejected it on three small items (`todo.md` at `1c4ca58`). v2 continues from `1c4ca58`. Before that: dispatched 2026-12-09, attempt 1 of 3. Staged the same day against K20's first build; sealed against the tip K20 passed with, `62f3e68` ·
 **Base:** `feature/liqref-window-seam` at `62f3e68` (K20's passing tip; it holds K25's line and K24's, the `magref` leg among them) ·
 **PR:** draft; stacked on K20's request; only the human merges ·
 **Requirement:** R6, R10 · **Review domains:** ui (block), design (block), test (advise) ·
@@ -45,6 +45,23 @@ reduction".
 
 After K20 the window draws one curve, the active run's, and the reduction of a sequence runs inside
 `calc_refl` with nothing said while it runs. The opened file's own curve is not read at all.
+
+### What v2 asks
+
+v1's build passes the gate, and the review drew each of the 45 reference rows itself. Three items block, each
+small (`todo.md` at `1c4ca58`):
+
+1. **D-2: the busy scope is opened where nothing is reduced.** `calc_refl` opens it where the model is
+   pending. For a LIQREF run that the model's sequence does not hold, the model reduces nothing and stays
+   pending, so each `calc_refl`, each tick of a drag, shows "Reducing LIQREF sequence..." and a "Complete".
+2. **B4: the error bars are held by no test.** T4 reads each curve's points and not its bars: a curve drawn
+   without its errors, and one whose bars come from `dQ`, pass.
+3. **M7: an entry added to MAGREF's plot stays green** where the MAGREF file has a direct beam: T7 draws it
+   without one.
+
+v2 asks for these three, each with its way. Beside them it takes two points the review advised, each with its
+way: the scope after a change of the recipe, and T4's and T5's own first look at the state they build. The
+rest is under "Left as it is in v2".
 
 ## 2. Verified facts (read on 2026-12-09 at `62f3e68`, the tip K20 passed with)
 
@@ -202,6 +219,54 @@ MAGREF file after that, the dialog opened again: it draws as before.
   each heavy action of the program (V1).
 - The per-angle files' own stored curves are not drawn; the opened file is the combined one.
 
+### Behaviours made exact in v2
+
+| Row | What it says now |
+|---|---|
+| B1, the model | `Model.will_reduce(run)`: true where asking `curve(run)` now would call `reduce`: a recipe is kept, neither a result nor an error is kept for it, and `run` is a whole number, not a truth value, that the sequence holds. False otherwise. It reduces nothing. `pending` stays as it is |
+| B2, the window | In `calc_refl`, for a LIQREF dataset: where `self.liqref.will_reduce` is true for the dataset's run, the seam's call runs inside `with self.busy(u'Reducing LIQREF sequence...')`. Otherwise no busy scope is opened |
+
+The standing sentences these act with, and what holds for each:
+
+- B2 as dispatched, "where the model is pending, the seam's call runs inside `with self.busy(...)`. Where it is
+  not pending, no busy scope is opened": holds for a run the sequence holds. The input on which the old words
+  and the new meet: a pending model and a LIQREF run its sequence does not hold. By the old words a scope is
+  opened at each call, and nothing is reduced; now none is opened.
+- D-2, "the scope is opened where a reduction will run, and nowhere else": holds; the row above is what makes
+  it hold.
+- B1, `pending`: holds as it is; `will_reduce` stands beside it and is the one the window asks.
+- K20's, of `curve`: "It does not raise for a run: with no recipe, with a run the sequence does not hold, with
+  a `run` that is not an integer, and with a reduction that failed, it gives a result with no points": holds;
+  `will_reduce` is false in each of the four.
+- B4, "with its errors", and B7: not touched; they get the values below.
+
+### Left as it is in v2 (advised by the review, and not taken)
+
+Each goes into the pull request's text.
+
+- B5: a point whose error equals its value has no test value; the marker's shape and colour are held by none.
+- B3: the bound of the read is held by no value. B1: `curves()` without its ordering passes, as the stand-in
+  gives the angles in order. B4: the combined curve drawn with markers passes.
+- The two reads of the opened file, the reader's and the model's, are not tied to one another: a file put in
+  its place between them gives one file's recipe and another's curve. It goes to the work item that opens a
+  reduced file from the window.
+- Wording of two commit bodies and of one description ("read once"; "only an interrupt passes through").
+- Carried from K20: after a LIQREF sentence the indicator's "Complete" is set and not painted while the
+  sentence is shown.
+
+### Values added in v2 (each belongs to the row named, and is taken by the test named)
+
+| Row | Value | Test | The wrong build it tells apart, and the assertion |
+|---|---|---|---|
+| B1 | for a model with a sequence of three runs, just set: `will_reduce` of a run it holds is true; of a run it does not hold, of a list, and of `True` where the sequence holds the run 1: false. After `result()`: false for each. After a failed reduction: false. After `forget()`, and after a setting changed: true for a run it holds. With no recipe: false. Asking it leaves `reductions` as it was | T1 | `will_reduce` reducing: `reductions` is what it was. True for each run while pending (v1's condition): false for the run not held |
+| B1 | `will_reduce` and `curve` agree: for each of the four runs above, on a model just set, `reductions` grows by one over `curve(run)` where `will_reduce(run)` was true, and stays where it was false (the model is set again before each) | T1 | the two decided apart: for one of the four they differ |
+| B2 | a pending model and a made-up LIQREF dataset whose run the sequence does not hold: over three `calc_refl`, no busy scope is opened (the calls of the window's `_activity_begin` are none), `reductions` is 0, and the result has no points | T2 | the scope opened where the model is pending (the build at `e458e75`): the calls of `_activity_begin` are none |
+| B2 | after a reduction, a setting of the model's recipe is changed: the next `calc_refl` for a run of the sequence runs inside the scope again (inside the spy the indicator's text is the message), and `reductions` is 2 | T2 | the scope opened at the first reduction alone (`reductions == 0` asked in the place of the model): inside the spy, at the second reduction, the text is the message |
+| B2 | after a reduction that failed: the next `calc_refl` opens no busy scope, and `reductions` stays 1 | T2 | a failed reduction taken as still to be done: the calls of `_activity_begin` are none |
+| B4 | for each entry drawn with errors (the opened file's curve, each other angle, the active run): the ends of its bars, read from its container among the axes' containers, are `R - dR` and `R + dR` at its `Q`. T4 shows first that the model holds the three angles and the opened curve it drew from | T4 | a curve drawn without its errors (each of the three kinds in turn): its bars are there and at `R ± dR`. The bars taken from `dQ`: the same assertion |
+| B5 | T5 shows first that its made-up result holds the three points with `dR > R` it asks about, two of them with `R > 0` | T5 | — (the state the test builds, shown) |
+| B7 | the repository's MAGREF file with a direct beam set for it (the test shows first that `getNorm()` is not None), drawn at this tip: the labels of the plot's entries and the x scale are those the base gives (written out from `62f3e68`) | T7 | an entry added in the branch that draws a normalized curve: the labels are the list written out. The x axis left logarithmic there: x is linear |
+
 ## 4. Files to change
 
 | File | What |
@@ -285,6 +350,12 @@ drawing is written down. A script in the campaign's ledger, not a leg of the gat
    is checked by the command that would falsify it, or marked as inferred.
 8. The pull request says what R6 asks that is not done here (seen by a scientist), D-1, and the list of "does
    not claim".
+9. **(v2)** Each wrong build named in the last column of "Values added in v2" leaves the suite red at the
+   assertion named with it; the commit body says which test.
+10. **(v2)** What v2 changes is in `quicknxs/liqref/model.py` (`will_reduce`), `quicknxs/main_gui.py`
+    (`calc_refl`'s condition for the scope) and the two test files: `git diff --stat e458e75..HEAD` names
+    those four and no other.
+11. **(v2)** The pull request names what is left as it is in v2.
 
 ## 9. Decisions
 
@@ -330,3 +401,29 @@ drawing is written down. A script in the campaign's ledger, not a leg of the gat
   Developer before building: the legend's list of entries does not keep the order of drawing (it puts lines
   before curves with errors). B4's order is the order of drawing; T4 reads it from the axes' own lines. No
   clause of B4 changes.
+
+### v2 — 2026-12-09, dispatched, attempt 2 of 3: rejected at the review gate on three small items
+
+**The rejection** (`todo.md` at `1c4ca58`; the gated commit `e458e75`; the gate passed; G1 by the review on the
+facility: 45 of 45 rows drawn; the drawing, the marks, the axes, the acknowledgement for a run of the sequence,
+the dialog's closing and MAGREF's own way hold):
+
+1. D-2 and its standing sentence: the scope is opened where the model is pending; for a run the sequence does
+   not hold nothing is reduced, the model stays pending, and each `calc_refl` opens the scope.
+2. B4's values: the curves' points are read and their error bars are not.
+3. Section 7, M7: T7 draws MAGREF's plot without a direct beam; an entry added in the other branch passes.
+
+**What changes in this text.** "What v2 asks"; "Behaviours made exact in v2", two rows, and the standing
+sentences they act with; "Left as it is in v2"; "Values added in v2", eight rows; acceptance 9 to 11.
+
+**Where v1's text fell short.** B2 asked the model whether it would reduce, and the model's own `curve`
+decides by the run as well: two answers to one question, in two places. B4's value said "each curve's data
+equal to its arrays" and did not say that the errors are data. M7 named one wrong build and T7 drew one of
+the plot's two branches for MAGREF.
+
+**Type domains** (what each changed path acts on):
+
+- the run asked of `will_reduce`: held by the sequence; not held; a list; a truth value. The model: no recipe;
+  just set; a result kept; an error kept; forgotten; its recipe changed.
+- an entry of the plot drawn with errors: the opened file's curve; another angle; the active run.
+- MAGREF's plot: without a direct beam; with one.
