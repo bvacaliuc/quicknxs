@@ -6,7 +6,7 @@
 from numpy import *
 from qtpy.QtWidgets import QDialog
 from .rawcompare_dialog import Ui_RawDat
-from .qreduce import Reflectivity
+from . import results
 
 class RawCompare(QDialog):
   state_colors=[['#ff0000', '#00ff00', '#0000ff', '#aa00aa'],
@@ -50,7 +50,7 @@ class RawCompare(QDialog):
     if self.ui.showActive.isChecked():
       if self.ui.showAll.isChecked():
         for i, (channel, data) in enumerate(gui.active_data.items()):
-          refl=Reflectivity(data, **gui.refl.options)
+          refl=results.reflectivity(data, **gui.refl.options)
           imax=max(imax, refl.I.max())
           imin=min(imin, refl.I[refl.I>0].min())
           plot.errorbar(refl.lamda, refl.I, refl.dI, color=self.state_colors[0][i],

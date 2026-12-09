@@ -20,6 +20,7 @@ from .qreduce import NXSData, NXSMultiData, MRDataset, Reflectivity, OffSpecular
 from .version import str_version
 
 from . import genx_data
+from . import results
 # make sure importing and changing genx templates do only use our
 # build in dummy module
 sys.modules['genx.data']=genx_data
@@ -610,7 +611,7 @@ class HeaderParser(object):
         if 'Advanced Background Options' not in self.section_data:
           raise ValueError('No "Advanced Background Options" section defined but BG_ID is set')
         calc_opts.update(self._bg_options[int(db['BG_ID'])-1])
-      norm=Reflectivity(data[0], **calc_opts)
+      norm=results.reflectivity(data[0], **calc_opts)
       # Free large 3D/2D arrays from each channel's MRDataset.
       # Only scalar metadata (.number, .lambda_center) is needed downstream
       # by loadExtraction → setNorm().  Each compressed blob is ~25 MB,
@@ -641,7 +642,7 @@ class HeaderParser(object):
           raise ValueError('No "Advanced Background Options" section defined but BG_ID is set')
         calc_opts.update(self._bg_options[int(db['BG_ID'])-1])
       calc_opts['normalization']=self.norms[int(db['DB_ID'])-1]
-      refl=Reflectivity(data[0], **calc_opts)
+      refl=results.reflectivity(data[0], **calc_opts)
       self.refls.append(refl)
       # NXSData not stored; explicit del helps refcount GC free ~89 MB/channel
       del data
@@ -723,7 +724,7 @@ class Exporter(object):
       index=opts['number']
       fdata=self.raw_data[index]
       for channel in self.channels:
-        res=Reflectivity(fdata[channel], **opts)
+        res=results.reflectivity(fdata[channel], **opts)
         Qz, R, dR, dQz=res.Q, res.R, res.dR, res.dQ
         P0=len(Qz)-opts['P0']
         PN=opts['PN']

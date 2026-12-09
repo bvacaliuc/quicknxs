@@ -8,7 +8,8 @@ from qtpy.QtWidgets import QDialog, QVBoxLayout
 from numpy import array, argsort, arange
 from matplotlib.gridspec import GridSpec
 from .mplwidget import MPLWidget
-from .qreduce import NXSData, NXSMultiData, Reflectivity
+from .qreduce import NXSData, NXSMultiData
+from . import results
 
 class ReductionPreviewDialog(QDialog):
   '''
@@ -56,7 +57,7 @@ class ReductionPreviewDialog(QDialog):
         if c==achannel:
           reflj=refli
         else:
-          reflj=Reflectivity(data[j], **refli.options)
+          reflj=results.reflectivity(data[j], **refli.options)
         Qj=reflj.Q[PNi:P0i]
         yj=reflj.R[PNi:P0i]
         dyj=reflj.dR[PNi:P0i]

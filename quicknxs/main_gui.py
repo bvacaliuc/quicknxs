@@ -19,6 +19,7 @@ except ImportError:
   QtWebKit=None
 
 #from logging import info, debug
+from . import results
 from .activity_status import ActivityIndicator
 from .advanced_background import BackgroundDialog
 from .compare_plots import CompareDialog
@@ -33,7 +34,7 @@ from .point_picker import PointPicker
 from .polarization_gui import PolarizationDialog
 from .qcalc import get_total_reflection, get_scaling, get_xpos, get_yregion, get_xregion
 from .qio import HeaderParser, HeaderCreator
-from .qreduce import NXSData, NXSMultiData, Reflectivity, OffSpecular, time_from_header, \
+from .qreduce import NXSData, NXSMultiData, OffSpecular, time_from_header, \
                      GISANS, XMLData, locate_file, MANTID_OFFSPEC_FLUX_FLOOR
 from .rawcompare_plots import RawCompare
 from .separate_plots import ReductionPreviewDialog
@@ -1123,7 +1124,7 @@ class MainGUI(QtWidgets.QMainWindow):
                 normalization=normalization,
                   )
 
-    self.refl=Reflectivity(data, **options)
+    self.refl=results.reflectivity(data, **options)
     self.ui.datasetAi.setText(u"%.3f°"%(self.refl.ai*180./pi))
     self.ui.datasetROI.setText(u"%.4g"%(self.refl.Iraw.sum()))
     if normalization is not None:
@@ -2886,9 +2887,9 @@ class MainGUI(QtWidgets.QMainWindow):
       filename, _channel=old_object.origin
       data=NXSData(filename, **old_object.read_options)[self.active_channel]
     if overwrite_options:
-      refl=Reflectivity(data, **overwrite_options)
+      refl=results.reflectivity(data, **overwrite_options)
     else:
-      refl=Reflectivity(data, **old_object.options)
+      refl=results.reflectivity(data, **old_object.options)
     return refl
 
 ###### Window initialization and exit
