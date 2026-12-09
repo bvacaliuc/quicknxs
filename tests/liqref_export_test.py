@@ -426,6 +426,47 @@ def test_files_are_put_whole_through_errors(tmp_path, monkeypatch):
             patch.setattr(os, placing, another_then_reported)
             _refused(lambda other=other, placing=placing: _put_three(export, str(other), placing == "replace"))
         assert _state_of(str(other))[NAMES[0]] == b"made up: another file", _state_of(str(other))
+    # (v3) the link of the second name refused, and the look after it refused too: K2's error, its cause the link's
+    out = tmp_path / "placing-and-look-refused"
+    out.mkdir()
+    second, linked = str(out / NAMES[1]), []
+    real_link_v3, real_lstat = os.link, os.lstat
+
+    def link_refused(source, target, *args, **named):
+        if os.fspath(target) == second:
+            linked.append(OSError(errno.EIO, "made up: the link"))
+            raise linked[-1]
+        return real_link_v3(source, target, *args, **named)
+
+    def look_refused(path, *args, **named):
+        if os.fspath(path) == second and linked:
+            raise OSError(errno.EACCES, "made up: the look")
+        return real_lstat(path, *args, **named)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "link", link_refused)
+        patch.setattr(os, "lstat", look_refused)
+        error = _refused(lambda: _put_three(export, str(out)))
+    assert len(linked) == 1 and error.__cause__ is linked[0], error.__cause__
+    assert _state_of(str(out)) == {NAMES[0]: CONTENTS[0]} and _made_up(str(out)) == []
+    # (v3) os.fstat of the second made-up file's descriptor
+    out = tmp_path / "fstat-refused"
+    out.mkdir()
+    real_fstat, stats, raised = os.fstat, [], []
+
+    def fstat_refused(fd, *args, **named):
+        if os.path.basename(os.readlink("/proc/self/fd/%d" % fd)).startswith(".quicknxs-saving-"):
+            stats.append(fd)
+            if len(stats) == 2:
+                raised.append(OSError(errno.EIO, "made up: fstat"))
+                raise raised[-1]
+        return real_fstat(fd, *args, **named)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fstat", fstat_refused)
+        error = _refused(lambda: _put_three(export, str(out)))
+    assert raised and error.__cause__ is raised[0], error.__cause__
+    assert os.listdir(str(out)) == []
     real_unlink, real_link = os.unlink, os.link
 
     def unlink_refused(path, *args, **named):
@@ -725,6 +766,13 @@ def test_the_header_is_the_librarys_but_for_five_settings(adapter, tmp_path):
     assert os.listdir(str(out)) == []
 
 
+class Unconverted(float):
+    """A float whose conversion to a float raises ValueError (v3: what a time is)."""
+
+    def __float__(self):
+        raise ValueError("made up: no conversion")
+
+
 @pytest.mark.timeout(120)
 def test_quicknxs_own_line(adapter, tmp_path):
     """T5 (B5): three angles with three records (all five fields; a name and a hash; a name alone) and without
@@ -776,6 +824,8 @@ def test_quicknxs_own_line(adapter, tmp_path):
                (result, (dataclasses.replace(records[0], mtime=True),) + records[1:]),
                (result, (dataclasses.replace(records[0], mtime=float("nan")),) + records[1:]),
                (result, (dataclasses.replace(records[0], mtime=10 ** 400),) + records[1:]),  # (v2) no float holds it
+               (result, (dataclasses.replace(records[0], mtime=10 ** 5000),) + records[1:]),  # (v3) no text holds it
+               (result, (dataclasses.replace(records[0], mtime=Unconverted(1.5)),) + records[1:]),  # (v3)
                (result, (dataclasses.replace(records[0], path=7),) + records[1:])]
     for number, (bad, given) in enumerate(refused):
         out = tmp_path / ("refused-records-%d" % number)
@@ -866,6 +916,53 @@ def test_one_error_type(adapter, tmp_path, monkeypatch):
             assert isinstance(error.__cause__, PermissionError), error.__cause__
         finally:
             os.chmod(str(locked), 0o755)
+    # (v3) the boundary of save: a run no text holds
+    with pytest.raises(ValueError):
+        str(10 ** 5000)  # the interpreter refuses to make its text
+    out = tmp_path / "boundary-save"
+    out.mkdir()
+    runs = [10 ** 5000] + list(result.settings["RBnum"][1:])  # the settings name the same runs as the angles
+    huge = _replace_files(dataclasses.replace(result, settings=dict(result.settings, RBnum=runs),
+                                              angles=(dataclasses.replace(result.angles[0], run=10 ** 5000),)
+                                              + tuple(result.angles[1:])),
+                          lambda f: [type(f[0])(f[0].position, 10 ** 5000, f[0].content)] + f[1:])
+    error = _refused(lambda: export.save(huge, str(out)))
+    assert isinstance(error.__cause__, ValueError) and os.listdir(str(out)) == [], error.__cause__
+    # (v3) the boundary of put_files: a name no text holds; a content that is text; a directory given as bytes
+    out = tmp_path / "boundary-put"
+    out.mkdir()
+    error = _refused(lambda: export.put_files(str(out), [(10 ** 5000, b"x")]))
+    assert isinstance(error.__cause__, ValueError) and os.listdir(str(out)) == [], error.__cause__
+    error = _refused(lambda: export.put_files(str(out), [("a.dat", b"x"), ("b.dat", "made up: text")]))
+    assert isinstance(error.__cause__, TypeError) and os.listdir(str(out)) == [], error.__cause__
+    error = _refused(lambda: export.put_files(os.fsencode(str(out)), [("a.dat", b"x")]))
+    assert isinstance(error.__cause__, TypeError) and os.listdir(str(out)) == [], error.__cause__
+    real_unlink = os.unlink
+
+    def unlink_refused(path, *args, **named):
+        if os.path.basename(os.fspath(path)).startswith(".quicknxs-saving-"):
+            raise OSError(5, "made up")
+        return real_unlink(path, *args, **named)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "unlink", unlink_refused)
+        error = _refused(lambda: export.put_files(str(out), [("a.dat", b"x"), ("b.dat", "made up: text")]))
+    left = _made_up(str(out))
+    assert left and all(name in str(error) for name in left) and isinstance(error.__cause__, TypeError), str(error)
+    for name in left:
+        os.unlink(os.path.join(str(out), name))
+    # (v3) an interrupt while the contents are built passes through save as it is
+    out = tmp_path / "interrupted-building"
+    out.mkdir()
+
+    def dumps_interrupted(*args, **named):
+        raise KeyboardInterrupt()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(export.json, "dumps", dumps_interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            export.save(result, str(out))
+    assert os.listdir(str(out)) == []
     out = tmp_path / "interrupted"
     out.mkdir()
 
