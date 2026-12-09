@@ -121,6 +121,34 @@ def test_the_model_keeps_a_result_until_the_recipe_changes(model, tmp_path):
     with pytest.raises(LiqrefError):
         failing.result()
     assert failing.reductions == 2
+    # (v2) an error of another type than K2's is kept as well; an interrupt passes through and nothing is kept
+    other = RuntimeError("made up: another failure")
+    kept_other = model.Model(reduce=Reducer(raises=other))
+    kept_other.set_recipe(_recipe())
+    empty = kept_other.curve(RUNS[0])
+    assert len(empty.Q) == 0 and "RuntimeError" in empty.said and "made up: another failure" in empty.said
+    with pytest.raises(RuntimeError) as raised:
+        kept_other.result()
+    assert raised.value is other and kept_other.reductions == 1
+    interrupted = model.Model(reduce=Reducer(raises=KeyboardInterrupt()))
+    interrupted.set_recipe(_recipe())
+    with pytest.raises(KeyboardInterrupt):
+        interrupted.curve(RUNS[0])
+    with pytest.raises(KeyboardInterrupt):
+        interrupted.curve(RUNS[0])
+    assert interrupted.reductions == 2  # asked again, it reduces again
+    # (v2) the recipe's sameness, field by field: each differing alone is another recipe
+    import dataclasses
+
+    fields = model.Model(reduce=Reducer())
+    fields.set_recipe(_recipe())
+    fields.curve(RUNS[0])
+    for number, change in enumerate(({"runs": RUNS[:2] + [86519]}, {"experiment": "IPTS-97592"},
+                                     {"raw_directory": "/made/up/raw-2"},
+                                     {"direct_beam_directory": "/made/up/beams-2"}), 2):
+        fields.set_recipe(dataclasses.replace(_recipe(), **change))
+        fields.result()
+        assert fields.reductions == number, change
     nothing = model.Model(reduce=Reducer())
     assert len(nothing.curve(7).Q) == 0 and "no sequence" in nothing.curve(7).said
     with pytest.raises(LiqrefError):
