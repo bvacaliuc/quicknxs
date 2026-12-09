@@ -146,6 +146,38 @@ def _sha256(path):
     return digest.hexdigest()
 
 
+LOCK_FORMAT = b"version: 6"  # the one format of pixi.lock the gate reads (the maintainer's decision of 2026-12-07)
+OWN_ENTRY = b"- pypi: ./"  # the first line of the project's own entry among the lock's packages
+
+
+def lock_packages_sha256(content):
+    """The SHA-256 of a pixi.lock's bytes without the project's own entry (K24, B1): without the lines from the
+    top-level line ``- pypi: ./`` up to, and not with, the next line that begins ``- `` in the first column, or up to
+    the end. A lock without such an entry is hashed whole. Raises ValueError for a lock whose first line is not
+    ``version: 6`` (the format named) and for one with more than one such entry."""
+    lines = content.splitlines(keepends=True)
+    first = lines[0].rstrip(b"\r\n") if lines else b""
+    if first != LOCK_FORMAT:
+        raise ValueError("the lock is not of format 6: its first line is %r" % first.decode("utf-8", "replace"))
+    starts = [index for index, line in enumerate(lines) if line.rstrip(b"\r\n") == OWN_ENTRY]
+    if len(starts) > 1:
+        raise ValueError("the lock holds %d entries of the project's own (%s), not one" % (
+            len(starts), OWN_ENTRY.decode()))
+    if starts:
+        start = starts[0]
+        end = next((index for index in range(start + 1, len(lines)) if lines[index].startswith(b"- ")), len(lines))
+        lines = lines[:start] + lines[end:]
+    return hashlib.sha256(b"".join(lines)).hexdigest()
+
+
+def _packages_of(lock):
+    try:
+        with open(lock, "rb") as handle:
+            return lock_packages_sha256(handle.read())
+    except ValueError as error:
+        return "refused: %s" % error
+
+
 def provenance():
     import numpy
     import quicknxs
@@ -157,6 +189,7 @@ def provenance():
         "quicknxs_tree_modified": _git("status", "--porcelain", "--", "quicknxs") != "",
         "quicknxs_imported_from": os.path.dirname(os.path.abspath(quicknxs.__file__)),
         "lock_sha256": _sha256(lock) if os.path.isfile(lock) else "no lock file",
+        "lock_packages_sha256": _packages_of(lock) if os.path.isfile(lock) else "no lock file",
         "python": platform.python_version(),
         "numpy": numpy.__version__,
         "host": socket.gethostname(),

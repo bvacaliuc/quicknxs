@@ -19,6 +19,8 @@ except ImportError:
   QtWebKit=None
 
 #from logging import info, debug
+from . import results
+from .liqref.model import NOT_AVAILABLE, LiqrefReflectivity, Model as LiqrefModel
 from .activity_status import ActivityIndicator
 from .advanced_background import BackgroundDialog
 from .compare_plots import CompareDialog
@@ -33,7 +35,7 @@ from .point_picker import PointPicker
 from .polarization_gui import PolarizationDialog
 from .qcalc import get_total_reflection, get_scaling, get_xpos, get_yregion, get_xregion
 from .qio import HeaderParser, HeaderCreator
-from .qreduce import NXSData, NXSMultiData, Reflectivity, OffSpecular, time_from_header, \
+from .qreduce import NXSData, NXSMultiData, OffSpecular, time_from_header, \
                      GISANS, XMLData, locate_file, MANTID_OFFSPEC_FLUX_FLOOR
 from .rawcompare_plots import RawCompare
 from .separate_plots import ReductionPreviewDialog
@@ -195,6 +197,10 @@ class MainGUI(QtWidgets.QMainWindow):
     self.ui=Ui_MainWindow()
     self.ui.setupUi(self)
     install_gui_handler(self)
+    # the LIQREF sequence the window shows; results.reflectivity answers a LIQREF dataset from it
+    self.liqref=LiqrefModel()
+    results.use(self.liqref)
+    self._liqref_sentence=None # the last LIQREF sentence said inside a busy scope (_say_liqref)
     self.setWindowTitle(u'QuickNXS   %s'%str_version)
     self._updateInstrumentLabels()
 
@@ -488,6 +494,10 @@ class MainGUI(QtWidgets.QMainWindow):
         self._cursor_active=False
       if done:
         self.activity_indicator.show_complete(done)
+      # the indicator cleared the status bar: a LIQREF sentence said inside the scope is said once more
+      sentence, self._liqref_sentence=self._liqref_sentence, None
+      if sentence:
+        info(sentence)
 
   @contextmanager
   def busy(self, message, done=u'Complete', show_cursor=True):
@@ -772,6 +782,8 @@ class MainGUI(QtWidgets.QMainWindow):
     xy=data.xydata
     xtof=data.xtofdata
     ref_norm=self.getNorm()
+    if self.ui.normalizeXTof.isChecked() and self._not_for_liqref('normalized image', dataset_only=True):
+      ref_norm=None
     if self.ui.normalizeXTof.isChecked() and ref_norm is not None:
       ref_norm=ref_norm.Rraw
       # normalize ToF dataset for wavelength distribution
@@ -929,6 +941,8 @@ class MainGUI(QtWidgets.QMainWindow):
     imax=1e-20
     xtofnormed=[]
     ref_norm=self.getNorm()
+    if self.ui.normalizeXTof.isChecked() and self._not_for_liqref('normalized image', dataset_only=True):
+      ref_norm=None
     if ref_norm is not None:
       ref_norm=ref_norm.Rraw
       ref_norm=where(ref_norm>0, ref_norm, 1.)
@@ -1065,11 +1079,42 @@ class MainGUI(QtWidgets.QMainWindow):
     self.ui.x_project.draw()
     self.ui.y_project.draw()
 
+  def _not_for_liqref(self, feature, dataset_only=False):
+    '''
+    True where a feature of the window is not available for LIQREF: the active dataset is LIQREF's, or the window's
+    result is a LIQREF result. The feature's sentence (``liqref.model.NOT_AVAILABLE``) is then said at INFO, in the
+    status bar and without a dialog, and the caller returns. ``dataset_only`` is for the callers that run, for a newly
+    opened file, before ``calc_refl`` has made its result (the ``fileLoaded`` signal, ``automaticExtraction``): there
+    ``self.refl`` is still the last file's. The dataset looked at is the file's first channel: every channel of a
+    file is of its instrument, and ``loadExtraction`` sets ``active_data`` without a channel of it being active.
+    '''
+    data=self.active_data[0] if self.active_data is not None and len(self.active_data)>0 else None
+    if not (results.is_liqref(data) or (not dataset_only and isinstance(self.refl, LiqrefReflectivity))):
+      return False
+    self._say_liqref(NOT_AVAILABLE[feature])
+    return True
+
+  def _say_liqref(self, sentence):
+    '''
+    Say a LIQREF sentence (one of ``liqref.model.NOT_AVAILABLE``, or a LIQREF result's own) at INFO: the status bar,
+    no dialog. Inside a busy scope it is remembered (the last one), because the indicator clears the status bar when
+    the outermost scope ends; ``_activity_end`` says it once more then. Outside a scope nothing is remembered.
+    '''
+    info(sentence)
+    if self._busy_depth>0:
+      self._liqref_sentence=sentence
+
   @log_call
   def calc_refl(self):
     if self.active_data is None:
       return False
     data=self.active_data[self.active_channel]
+    if results.is_liqref(data):
+      # the model's curve for the run; nothing of the old engine's numbers (no angle, no counts in the region)
+      self.refl=results.reflectivity(data)
+      self.ui.datasetAi.setText(u'-')
+      self.ui.datasetROI.setText(u'-')
+      return True
     if self.ui.directPixelOverwrite.value()>=0:
       dpix=self.ui.directPixelOverwrite.value()
     else:
@@ -1123,7 +1168,7 @@ class MainGUI(QtWidgets.QMainWindow):
                 normalization=normalization,
                   )
 
-    self.refl=Reflectivity(data, **options)
+    self.refl=results.reflectivity(data, **options)
     self.ui.datasetAi.setText(u"%.3f°"%(self.refl.ai*180./pi))
     self.ui.datasetROI.setText(u"%.4g"%(self.refl.Iraw.sum()))
     if normalization is not None:
@@ -1143,8 +1188,16 @@ class MainGUI(QtWidgets.QMainWindow):
     if not self.calc_refl():
       return
     options=self.refl.options
-    P0=len(self.refl.Q)-self.ui.rangeStart.value()
-    PN=self.ui.rangeEnd.value()
+    liqref=isinstance(self.refl, LiqrefReflectivity)
+    if liqref:
+      # the library trims the curve by its own settings: drawn whole, through the normalized branch
+      P0=len(self.refl.Q)
+      PN=0
+      if self.refl.said:
+        self._say_liqref(self.refl.said)
+    else:
+      P0=len(self.refl.Q)-self.ui.rangeStart.value()
+      PN=self.ui.rangeEnd.value()
 
     if len(self.ui.refl.toolbar._nav_stack)>0:
       nav_state=self.ui.refl.toolbar._nav_stack()
@@ -1152,7 +1205,7 @@ class MainGUI(QtWidgets.QMainWindow):
       nav_state=None
 
     self.ui.refl.clear()
-    if self.active_data[self.active_channel].total_counts==0:
+    if not liqref and self.active_data[self.active_channel].total_counts==0:
       self.ui.refl.canvas.ax.text(0.5, 0.5,
                                   u'No points to show\nin active dataset!',
                                   horizontalalignment='center',
@@ -1213,7 +1266,9 @@ class MainGUI(QtWidgets.QMainWindow):
       self.ui.refl.set_yscale('log')
     else:
       self.ui.refl.set_yscale('linear')
-    self.ui.refl.legend()
+    if not liqref or self.ui.refl.canvas.ax.get_legend_handles_labels()[0]:
+      # a LIQREF result without points, alone on the plot, has nothing to put in a legend
+      self.ui.refl.legend()
     if nav_state is not None:
       self.ui.refl.toolbar.push_current()
       self.ui.refl.toolbar._nav_stack.push(nav_state)
@@ -1438,11 +1493,15 @@ class MainGUI(QtWidgets.QMainWindow):
     '''
     plots=[self.ui.gisans_pp, self.ui.gisans_mm, self.ui.gisans_pm, self.ui.gisans_mp]
     norm=self.getNorm()
-    if norm is None:
+    if self._not_for_liqref('GISANS', dataset_only=True) or norm is None:
       for plot in plots:
         plot.clear()
         plot.draw()
       return
+    if isinstance(self.refl, LiqrefReflectivity):
+      # a file just opened, its result not made yet: the one on screen is the last file's, a LIQREF result, whose
+      # options no GISANS calculation is given
+      self.calc_refl()
     for i, plot in enumerate(plots):
       if i>=len(self.active_data):
         if plot.cplot is not None:
@@ -1758,6 +1817,8 @@ class MainGUI(QtWidgets.QMainWindow):
 
   @log_input
   def cutPoints(self):
+    if self._not_for_liqref('cut points'):
+      return
     norm=self.getNorm()
     if norm is None:
       return
@@ -1777,6 +1838,7 @@ class MainGUI(QtWidgets.QMainWindow):
     The result is shown in the table and can be modified by the user.
     '''
     last_file=''
+    stopped=False
     self.clearRefList(do_plot=False)
     for filename in sorted(filenames):
       # read files data and extract reflectivity
@@ -1786,6 +1848,9 @@ class MainGUI(QtWidgets.QMainWindow):
         if not self.openByNumber(filename, do_plot=False):
           continue
       last_file=filename
+      if self._not_for_liqref('automatic extraction', dataset_only=True):
+        stopped=True
+        break
       self.calc_refl()
       if (self.refl.ai*180./pi)<0.05:
         self.setNorm(do_plot=False, do_remove=False)
@@ -1811,6 +1876,9 @@ class MainGUI(QtWidgets.QMainWindow):
       self.fileOpen(last_file, do_plot=True)
     else:
       self.openByNumber(last_file, do_plot=True)
+    if stopped:
+      # said again after the last open, which clears the status bar: it is what the window shows when this returns
+      self._say_liqref(NOT_AVAILABLE['automatic extraction'])
 
   @log_call
   def autoRef(self):
@@ -1818,6 +1886,8 @@ class MainGUI(QtWidgets.QMainWindow):
     Starting of the active dataset continue to add all subsequent datasets until the incident
     angle get smaller again. Quick method to create a full reflectivity automatically.
     '''
+    if self._not_for_liqref('automatic sequence'):
+      return
     if self.getNorm() is None:
       warning('Can only use Auto Reflectivity on normalized total reflection dataset')
       return
@@ -1828,6 +1898,9 @@ class MainGUI(QtWidgets.QMainWindow):
       for ignore in range(10):
         last_ai=self.refl.ai
         self.nextFile()
+        if self._not_for_liqref('automatic sequence', dataset_only=True):
+          # the walk reached a LIQREF file: the sequence ends before it
+          break
         if self.refl.ai<(last_ai-0.001):
           break
         self.normalizeTotalReflection()
@@ -2058,6 +2131,8 @@ class MainGUI(QtWidgets.QMainWindow):
     '''
     Add dataset to the available normalizations or clear the normalization list.
     '''
+    if self._not_for_liqref('direct beam from a run'):
+      return
     if self.refl is None:
       return
     if str(self.active_data.number) not in self.ref_norm:
@@ -2179,6 +2254,8 @@ class MainGUI(QtWidgets.QMainWindow):
     '''
     Extract the scaling factor from the reflectivity curve.
     '''
+    if self._not_for_liqref('total reflection'):
+      return
     if self.refl is None or not self.refl.options['normalization']:
       warning('Please select a dataset with total reflection plateau\nand normalization.',
               extra={'title': 'Select other dataset'})
@@ -2213,6 +2290,8 @@ class MainGUI(QtWidgets.QMainWindow):
     Collect information about the current extraction settings and store them
     in the list of reduction items.
     '''
+    if self._not_for_liqref('reduction table'):
+      return
     if self.refl is None:
       return
     if self.refl.options['normalization'] is None:
@@ -2473,6 +2552,8 @@ class MainGUI(QtWidgets.QMainWindow):
     '''
     Save the intensity of the current dataset into an ASXII file.
     '''
+    if self._not_for_liqref('raw export'):
+      return
     if self.refl is None:
       return
     name=QtWidgets.QFileDialog.getSaveFileName(parent=self, caption=u'Select export file name',
@@ -2822,6 +2903,10 @@ class MainGUI(QtWidgets.QMainWindow):
     classified keep their stored region (refl-stitching workflow
     unchanged).
     '''
+    if self._not_for_liqref('automatic regions', dataset_only=True):
+      # the band widgets and the kept peak finder are left as they are
+      self.y_bg=0.
+      return
     data=self.active_data[self.active_channel]
     fresh_file=not self._active_file_is_known()
     self.auto_change_active=True
@@ -2886,9 +2971,9 @@ class MainGUI(QtWidgets.QMainWindow):
       filename, _channel=old_object.origin
       data=NXSData(filename, **old_object.read_options)[self.active_channel]
     if overwrite_options:
-      refl=Reflectivity(data, **overwrite_options)
+      refl=results.reflectivity(data, **overwrite_options)
     else:
-      refl=Reflectivity(data, **old_object.options)
+      refl=results.reflectivity(data, **old_object.options)
     return refl
 
 ###### Window initialization and exit
@@ -3015,6 +3100,8 @@ Do you want to try to restore the working reduction list?""",
     '''
     Show a dialog to enter additional options for the background calculation.
     '''
+    if self._not_for_liqref('advanced background'):
+      return
     with self.busy(u'Opening advanced background...'):
       if self.background_dialog:
         self.background_dialog.show()
@@ -3044,6 +3131,8 @@ Do you want to try to restore the working reduction list?""",
 
   @log_call
   def open_rawdata_dialog(self):
+    if self._not_for_liqref('raw comparison'):
+      return
     with self.busy(u'Opening raw data comparison...'):
       dia=RawCompare(self)
       dia.show()
