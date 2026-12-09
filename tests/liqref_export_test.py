@@ -834,3 +834,113 @@ def test_one_error_type(adapter, tmp_path, monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         export.save(result, str(out))
     assert os.listdir(str(out)) == []
+
+
+# ------------------------------------------------------------------------------------------------ cycle 4: T7
+def _saved(adapter, tmp_path, where, runs=RUNS, records=()):
+    result = _made(adapter, tmp_path, runs=runs)
+    out = tmp_path / where
+    out.mkdir()
+    return result, _export().save(result, str(out), records=records)
+
+
+def _with_last_line(path, line):
+    """The combined file at ``path`` with its header's last line replaced by ``line`` (None: taken out)."""
+    with open(path, "rb") as handle:
+        lines = handle.read().split(b"\n")
+    last = max(index for index, text in enumerate(lines) if text.startswith(b"#") and
+               all(t.startswith(b"#") for t in lines[:index]))
+    lines[last:last + 1] = [] if line is None else [line.encode("utf-8")]
+    with open(path, "wb") as handle:
+        handle.write(b"\n".join(lines))
+
+
+@pytest.mark.timeout(120)
+def test_a_saved_file_opens_again(adapter, tmp_path):
+    """T7 (B7): a saved file opens with its runs, records and both versions; a position without a run (K4's reader
+    refuses the same files without the line); the per-angle files beside it as saved, one renamed, one removed, all
+    removed, one more; the line not taken, each with its note; the line in the middle of the header; two lines, the
+    second last; a file of the library's own."""
+    import json
+    import shutil
+
+    from quicknxs.liqref import reduced_file
+    from quicknxs.liqref.direct_beam import Record
+
+    places = (str(tmp_path / "raw"), str(tmp_path / "beams"))
+    records = (Record("DB_made_up_1.txt", sha1="2" * 40, mtime=1.5e9), Record("DB_made_up_2.txt"),
+               Record("DB_made_up_3.txt", path="/made/up/DB_made_up_3.txt"))
+    result, paths = _saved(adapter, tmp_path, "saved", records=records)
+    opened = reduced_file.open_reduced_file(paths[-1], *places)
+    assert opened.recipe.runs == RUNS and opened.records == records, (opened.recipe.runs, opened.records)
+    assert opened.written_by == reduced_file.Writer(__import__("quicknxs.version").version.str_version,
+                                                    "0.0.0-made-up", "1" * 40)
+    kinds = [note.kind for note in opened.notes]
+    assert "runs from QuickNXS's line" in kinds and "the writer stated" in kinds
+    assert "the writer not stated" not in kinds
+    assert all(kind in reduced_file.KINDS + reduced_file.KINDS_SAVED for kind in kinds)
+    assert "per-angle files that differ from QuickNXS's line" not in kinds and len(reduced_file.KINDS) == 9
+    _gap, gap_paths = _saved(adapter, tmp_path, "gap", runs=[RUNS[0], None, RUNS[2]])
+    assert reduced_file.open_reduced_file(gap_paths[-1], *places).recipe.runs == [RUNS[0], None, RUNS[2]]
+    _with_last_line(gap_paths[-1], None)
+    _refused(lambda: reduced_file.open_reduced_file(gap_paths[-1], *places), "per-angle files")
+    for change in ("renamed", "removed", "all removed", "one more"):
+        _r, changed = _saved(adapter, tmp_path, "per-angle-" + change.replace(" ", "-"))
+        if change == "renamed":
+            os.rename(changed[1], changed[1].replace("_%d" % RUNS[1], "_86519"))
+        elif change == "removed":
+            os.remove(changed[1])
+        elif change == "all removed":
+            for path in changed[:-1]:
+                os.remove(path)
+        else:
+            shutil.copyfile(changed[0], changed[0].replace("_1_%d" % RUNS[0], "_4_86519"))
+        again = reduced_file.open_reduced_file(changed[-1], *places)
+        assert again.recipe.runs == RUNS, change
+        assert "per-angle files that differ from QuickNXS's line" in [n.kind for n in again.notes], change
+    good = json.loads(open(paths[-1], encoding="utf-8").read().split("\n")[14][len("# QuickNXS: "):])
+
+    def variant(**change):
+        line = dict(good, **change)
+        return "# QuickNXS: " + json.dumps(line)
+
+    beams = good["direct_beams"]
+    bad = {"not JSON": "# QuickNXS: {", "a list": "# QuickNXS: []",
+           "a key missing": "# QuickNXS: " + json.dumps({k: v for k, v in good.items() if k != "library"}),
+           "a key more": variant(made_up=1), "format 2": variant(format=2), "format true": variant(format=True),
+           "runs empty": variant(runs=[]), "a run that is text": variant(runs=["86511"] + RUNS[1:]),
+           "a negative run": variant(runs=[-1] + RUNS[1:]),
+           "a name with a separator": variant(direct_beams=[dict(beams[0], name="a/b.txt")] + beams[1:]),
+           "nested deeper": "# QuickNXS: " + "[" * 100000 + "]" * 100000}
+    for what, line in bad.items():
+        _r, variant_paths = _saved(adapter, tmp_path, "bad-" + what.replace(" ", "-"))
+        _with_last_line(variant_paths[-1], line)
+        again = reduced_file.open_reduced_file(variant_paths[-1], *places)
+        kinds = [n.kind for n in again.notes]
+        assert "QuickNXS's line not taken" in kinds and again.written_by is None and again.records == (), what
+        assert "the writer not stated" in kinds and again.recipe.runs == RUNS, what
+    _r, middle = _saved(adapter, tmp_path, "middle")
+    with open(middle[-1], "rb") as handle:
+        lines = handle.read().split(b"\n")
+    lines.insert(3, lines[14])
+    lines.pop(15)
+    with open(middle[-1], "wb") as handle:
+        handle.write(b"\n".join(lines))
+    again = reduced_file.open_reduced_file(middle[-1], *places)
+    assert again.written_by is None and "QuickNXS's line not taken" not in [n.kind for n in again.notes]
+    _r, twice = _saved(adapter, tmp_path, "twice", records=records)
+    with open(twice[-1], "rb") as handle:
+        lines = handle.read().split(b"\n")
+    first = dict(good, direct_beams=[dict(beam, sha1="4" * 40) for beam in beams])
+    lines.insert(14, ("# QuickNXS: " + json.dumps(first)).encode("utf-8"))
+    with open(twice[-1], "wb") as handle:
+        handle.write(b"\n".join(lines))
+    assert reduced_file.open_reduced_file(twice[-1], *places).records == records
+    own = tmp_path / "own"
+    own.mkdir()
+    for kept, name in zip(result.files, _saved_names(result)):
+        (own / name).write_bytes(kept.content)
+    library = reduced_file.open_reduced_file(str(own / _saved_names(result)[-1]), *places)
+    assert library.records == () and library.written_by is None
+    assert all(note.kind in reduced_file.KINDS for note in library.notes)
+    assert "the writer not stated" in [note.kind for note in library.notes]
