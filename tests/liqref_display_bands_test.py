@@ -465,11 +465,11 @@ def test_sequence_mode_entered_and_left(window):
     first = gui.liqref.recipe
     four = (ui.refXPos, ui.refXWidth, ui.refYPos, ui.refYWidth)
     _active(gui, _lr(RUNS[0]))
+    assert _same(gui.liqref.recipe, first) and gui.liqref.reductions == 1 and not gui.liqref.pending
     assert _fields(gui) == (145.0, 10.0, 125.0, 150.0, 30.0, 8.0) and ui.bgActive.isChecked()
     assert not ui.bgCenter.isEnabled() and not ui.bgWidth.isEnabled()
     assert (ui.bgCenter.toolTip(), ui.bgWidth.toolTip()) == (BOUNDS_TIP, BOUNDS_TIP)
     assert not any(field.keyboardTracking() for field in four)
-    assert _same(gui.liqref.recipe, first) and gui.liqref.reductions == 1 and not gui.liqref.pending
     _active(gui, _lr(RUNS[1]))
     assert _fields(gui)[:2] == (146.5, 11.0)
     _active(gui, _lr(RUNS[2] + 100))
