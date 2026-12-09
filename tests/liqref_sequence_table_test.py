@@ -195,6 +195,7 @@ def test_the_sequences_shape():
                                                        (12700, 22700), "constanttof", 0, 2.0)
     three = _with(BkgROI=_s()["BkgROI"][:3])
     runs, settings, own, copied = call(sequence.added, 10, settings=three)
+    assert settings["BkgROI"][3] == settings["BkgROI"][2] and settings["BkgROI"][3] is not settings["BkgROI"][2]
     runs, settings, _wrote = sequence.changed(runs, settings, 4, "background", (130, 134, 150, 154))
     assert settings["BkgROI"][3] == [130, 134, 150, 154] and settings["BkgROI"][2] == [135, 139, 155, 159]
     runs, settings, own, copied = call(sequence.added, 8, runs=[7], settings=_with(method_per_run=["constantTOF"]))
