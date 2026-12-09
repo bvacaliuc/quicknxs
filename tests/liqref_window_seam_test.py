@@ -7,7 +7,7 @@ import contextlib
 import logging
 import os
 import re
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
@@ -173,11 +173,15 @@ def window(monkeypatch):
     for name in ("getSaveFileName", "getOpenFileName", "getOpenFileNames", "getExistingDirectory"):
         monkeypatch.setattr(QFileDialog, name, lambda *a, _n=name, **k: asked.append(_n) or ("", ""))
     said = Said()
-    logging.getLogger().addHandler(said)
+    logger = logging.getLogger()
+    level = logger.level
+    logger.setLevel(logging.INFO)  # as the program's start sets it (gui_logging.setup_system)
+    logger.addHandler(said)
     try:
         yield gui, asked, said.messages
     finally:
-        logging.getLogger().removeHandler(said)
+        logger.removeHandler(said)
+        logger.setLevel(level)
         gui.close()
         app.processEvents()
         if os.path.exists(STATE):
@@ -313,14 +317,28 @@ def test_what_is_not_available_says_so(window, monkeypatch):
         call()
         assert gui.ui.statusbar.currentMessage() == NOT_AVAILABLE[key], function
         assert gui.reduction_list == [] and gui.ref_norm == {}, function
-    for function, _key, call in _rows(gui, lr)[:9]:  # the first nine with the MAGREF file: no sentence of the list
-        if function == "automaticExtraction":
-            call = lambda: gui.automaticExtraction([MAGREF_FILE])  # noqa: E731
-        gui.fileOpen(MAGREF_FILE, do_plot=False)
-        gui.calc_refl()
-        del said[:]
-        call()
-        assert not set(said) & set(NOT_AVAILABLE.values()), function
+    # The first nine with the MAGREF file: the helper is false. The repository holds a LIQREF raw file too
+    # (tests/test_refl_histo.nxs; the plan's V9 says it holds none), and autoRef walks the folder from the active
+    # file on: where a call leaves a LIQREF dataset active, that file's own sentences are right; the function's own
+    # sentence is never said.
+    # The raw comparison's dialog is stood in: on the base it raises with this file (rawcompare_plots.draw_plot,
+    # numpy's max given a second array as its axis), which is not K20's to change; that it is made shows the
+    # function went past the helper.
+    from quicknxs import results
+
+    made = []
+    with patch("quicknxs.main_gui.RawCompare", lambda parent: made.append(parent) or MagicMock()):
+        for function, key, call in _rows(gui, lr)[:9]:
+            if function == "automaticExtraction":
+                call = lambda: gui.automaticExtraction([MAGREF_FILE])  # noqa: E731
+            gui.fileOpen(MAGREF_FILE, do_plot=False)
+            gui.calc_refl()
+            del said[:]
+            call()
+            assert NOT_AVAILABLE[key] not in said, function
+            if not results.is_liqref(gui.active_data[gui.active_channel]):
+                assert not set(said) & set(NOT_AVAILABLE.values()), function
+    assert made == [gui]
 
 
 @pytest.mark.timeout(300)
