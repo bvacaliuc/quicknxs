@@ -499,6 +499,60 @@ def test_sequence_mode_entered_and_left(window):
     assert ui.bgCenter.toolTip() == "LIQREF's background is not shown for this run."
 
 
+@pytest.mark.timeout(300)
+def test_leaving_draws_only_at_the_leaving(window):
+    """T6, T10 (B6 left, v2): in the window's own mode, deciding the mode asks for no drawing: the repository's MAGREF
+    file, five calcReflParams, none of the four band plots drawn; one more fileOpen of it, each drawn once (the base's
+    counts); a LIQREF dataset of no sequence, likewise none. Leaving the sequence's mode draws each once, and the two
+    lines more are then not visible; the next calcReflParams draws none."""
+    gui, ui = window.gui, window.gui.ui
+    names = ("x_project", "y_project", "xy_overview", "xtof_overview")
+    counts = dict.fromkeys(names, 0)
+    for name in names:
+        plot = getattr(ui, name)
+
+        def counting(*args, _name=name, _real=plot.draw, **named):
+            counts[_name] += 1
+            return _real(*args, **named)
+
+        plot.draw = counting
+
+    def drawn():
+        got = dict(counts)
+        counts.update(dict.fromkeys(names, 0))
+        return got
+
+    none, once = dict.fromkeys(names, 0), dict.fromkeys(names, 1)
+    gui.fileOpen(MAGREF_FILE)
+    magref = (gui.active_data, gui.active_channel, list(gui.channels))
+    assert gui._band_run is None  # the window's own mode
+    drawn()
+    for _ in range(5):
+        gui.calcReflParams()
+    assert drawn() == none
+    gui.fileOpen(MAGREF_FILE)
+    assert drawn() == once
+    magref = (gui.active_data, gui.active_channel, list(gui.channels))
+    _active(gui, _lr(RUNS[2] + 100))
+    drawn()
+    for _ in range(5):
+        gui.calcReflParams()
+    assert drawn() == none
+    gui.active_data, gui.active_channel, gui.channels = magref
+    gui.calcReflParams()
+    gui.plot_projections()
+    gui.liqref.set_recipe(_recipe(_sequence_settings()))
+    _active(gui, _lr(RUNS[0]))
+    gui.plot_projections()
+    assert len(_visible_lines(ui.x_project, True)) == 7  # the two lines more, visible
+    gui.active_data, gui.active_channel, gui.channels = magref
+    drawn()
+    gui.calcReflParams()
+    assert drawn() == once and len(_visible_lines(ui.x_project, True)) == 5
+    gui.calcReflParams()
+    assert drawn() == none
+
+
 # ------------------------------------------------------------------------------------------------ T7
 def _set_bands_spy(model):
     calls = []
@@ -673,6 +727,52 @@ def test_the_mouse_in_sequence_mode(window):
     ui.refXPos.setValue(146.0)
     assert sorted(set(_visible_lines(ui.xtof_overview, False))) == [136.0, 141.0, 151.0, 153.0]
     assert model.recipe.settings["BkgROI"][0] == [136, 153, 0, 0]
+
+
+def _send(plot, name, place, button=None, **named):
+    """A mouse event at the data place ``place`` on ``plot``'s axes, made and sent through matplotlib's own processing
+    (``MouseEvent(...)._process()``, as the canvas's own handlers send it): matplotlib fills in what the window gets."""
+    from matplotlib.backend_bases import MouseEvent
+
+    ax = plot.canvas.ax
+    low, high = ax.get_ylim()
+    x, y = ax.transData.transform((place, (low + high) / 2.0))
+    MouseEvent(name, plot.canvas, x, y, button=button, **named)._process()
+
+
+@pytest.mark.timeout(300)
+def test_the_mouse_through_matplotlib(window):
+    """T8 (B8 (b), v2): events through matplotlib's own processing. A motion with no button held after a press, the
+    release lost, arrives with the last press's button and an empty set of buttons: it ends the drag as the release
+    does, once, and takes nothing after; a motion sent without `buttons` is given the empty set."""
+    from matplotlib.backend_bases import MouseButton
+
+    gui, ui = window.gui, window.gui.ui
+    model = _in_sequence(window)
+    gui.plot_projections()
+    gui.plot_overview()
+    calls = _set_bands_spy(model)
+    plot, seen = ui.x_project, []
+    plot.canvas.mpl_connect("motion_notify_event", lambda event: seen.append((event.button, event.buttons)))
+    window.drawings.clear()
+    _send(plot, "button_press_event", 146.0, button=MouseButton.LEFT)
+    _send(plot, "motion_notify_event", 147.2, buttons={MouseButton.LEFT})
+    assert _fields(gui)[:2] == (147.0, 10.0) and calls == []
+    _send(plot, "motion_notify_event", 150.0, buttons=set())
+    assert seen[-1][0] == 1 and seen[-1][1] == frozenset(), seen[-1]  # what the handler received
+    assert calls == [(RUNS[0], {"peak": (142, 152)})], calls
+    assert window.drawings.count("initiateReflectivityPlot") == 1
+    _send(plot, "motion_notify_event", 152.0, buttons=set())
+    assert len(calls) == 1 and _visible_lines(plot, True) == [133.0, 137.0, 142.0, 147.0, 152.0, 153.0, 157.0]
+    _send(plot, "motion_notify_event", 152.4, buttons=set())
+    assert len(calls) == 1
+    model.set_bands(RUNS[0], peak=(140, 150))
+    _active(gui, _lr(RUNS[0]))
+    del calls[:]
+    _send(plot, "button_press_event", 145.0, button=MouseButton.LEFT)
+    _send(plot, "motion_notify_event", 147.2)  # sent without `buttons`
+    assert seen[-1][1] == frozenset(), seen[-1]
+    assert _fields(gui)[:2] == (145.0, 10.0) and calls == []
 
 
 # ------------------------------------------------------------------------------------------------ T9
