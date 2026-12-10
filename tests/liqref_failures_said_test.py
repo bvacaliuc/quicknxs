@@ -49,7 +49,9 @@ class Library(Reducer):
     position ``p`` with Q ``[0.01p, 0.012p]`` and R ``[1/p, 0.5/p]``; it counts its calls and keeps each recipe it is
     given. ``fail``: the runs it refuses while the recipe holds them, in the recipe's order. ``first``: position 1's R,
     on Q ``[0.01, 0.012, 0.02]`` cut to its length. ``negative``: K2's error of the library's last figure while
-    ``Normalize`` is True. ``every``: every call fails, numbered. ``raises``: that object raised."""
+    ``Normalize`` is True. ``every``: every call fails, numbered. ``raises``: that object raised. Before anything
+    else it refuses, as K2's adapter does, a recipe whose settings hold ``RBnum`` that is not a list or a tuple equal to
+    its runs (the amendment, A-155)."""
 
     def __init__(self, fail=(), first=None, negative=False, every=False, raises=None):
         Reducer.__init__(self)
@@ -64,6 +66,9 @@ class Library(Reducer):
         self.calls += 1
         self.given = copy.deepcopy(recipe)
         self.recipes.append(copy.deepcopy(recipe))
+        held = recipe.settings.get("RBnum", _MISSING)
+        if held is not _MISSING and not (isinstance(held, (list, tuple)) and list(held) == list(recipe.runs)):
+            raise LiqrefError(RBNUM)
         if self.raising is not None:
             raise self.raising
         if self.every:
@@ -85,6 +90,9 @@ class Library(Reducer):
             angles.append(Angle(position, run, Q, R, np.full(len(R), 0.1), np.full(len(R), 0.001)))
         return Result(tuple(angles), Curve(np.array([0.01]), np.array([1.0]), np.array([0.1]), np.array([0.001])),
                       {"ScaleFactor": list(self.factors)}, "made-up", "1" * 40, "")
+
+
+RBNUM = "the recipe's settings give RBnum another value than the adapter sets (it is the recipe's own runs)"
 
 
 def _refused(run):
@@ -230,6 +238,29 @@ def test_the_reduction_of_what_reduces():
     outcome = _outcome(library, _background(third=[22, 32, 0, 0]))
     assert _calls(library) == [[7, 8, None], [None, 8, None]] and _positions(outcome) == [2]
     assert [left.position for left in outcome.left] == [1, 3]
+
+    library = Library(fail=(8,))
+    settings = _f(RBnum=[7, 8, 9])
+    outcome = _outcome(library, settings)
+    assert library.calls == 2 and library.recipes[1].runs == [7, None, 9]
+    assert library.recipes[1].settings["RBnum"] == [7, None, 9] and _positions(outcome) == [1, 3]
+    assert [left.position for left in outcome.left] == [2] and settings["RBnum"] == [7, 8, 9]
+
+    library = Library(fail=(8,))
+    outcome = _outcome(library, _f(RBnum=(7, 8, 9)))
+    assert library.calls == 2 and library.recipes[1].settings["RBnum"] == [7, None, 9]
+    assert type(library.recipes[1].settings["RBnum"]) is list and _positions(outcome) == [1, 3]
+
+    library = Library()
+    outcome = _outcome(library, _background(second=[21, 31, 0, 0], RBnum=[7, 8, 9]))
+    assert library.calls == 1 and library.recipes[0].runs == [7, None, 9]
+    assert library.recipes[0].settings["RBnum"] == [7, None, 9] and _positions(outcome) == [1, 3]
+    assert [left.position for left in outcome.left] == [2]
+
+    library = Library(fail=(8,))
+    outcome = _outcome(library, _f(RBnum=[7]))
+    assert library.calls == 1 and outcome.result is None and str(outcome.error) == RBNUM
+    assert outcome.error.run is None and outcome.left == () and library.recipes[0].settings["RBnum"] == [7]
 
     library = Library(fail=(9,))
     outcome = _outcome(library, _background([20, 30, 0, 0], made_up_setting=1), unknown=("made_up_setting",))
