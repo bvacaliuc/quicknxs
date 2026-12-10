@@ -40,8 +40,7 @@ class SettingsPanel(QtWidgets.QWidget):
         self.labels = {}
         for member, label in LABELS:
             if member in COMBOS:
-                widget = QtWidgets.QComboBox(self)
-                widget.addItems(list(settings.choices(member)))
+                widget = QtWidgets.QComboBox(self)  # its entries at the first fill (K12, B7)
                 widget.activated.connect(lambda index, member=member, widget=widget:
                                          self.asked.emit(member, widget.itemText(index)))
             elif member in CHECKS:
@@ -85,6 +84,10 @@ class SettingsPanel(QtWidgets.QWidget):
             self.factors.setText(u"")
             return
         self.state.setText(u"LIQREF sequence of %d %s." % (angles, u"angle" if angles == 1 else u"angles"))
+        for member in COMBOS:
+            widget = getattr(self, member)
+            if not widget.count():  # the library's lists, read at the first fill and not when the panel is made (D-9)
+                widget.addItems(list(settings.choices(member)))
         for member in settings.MEMBERS:
             value = getattr(read, member)
             widget = getattr(self, member)
