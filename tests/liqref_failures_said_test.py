@@ -299,6 +299,9 @@ def test_the_cause_of_a_failure_under_normalization():
     assert asked(library, limit=None).cause is None and library.calls == 1
     library = Library(fail=(7, 8, 9))
     assert asked(library).cause is None and library.calls == 3
+    library = Library(fail=(7,))  # a run's failure with position 1 held: not asked again (B3; shows M3d)
+    outcome = asked(library, runs=[7])
+    assert library.calls == 1 and outcome.cause is None and outcome.error.run == 7
     library = Library(negative=True, fail=(7,))
     outcome = asked(library)
     assert _calls(library) == [RUNS, [None, 8, 9]] and outcome.cause is None and outcome.result is None
@@ -616,6 +619,13 @@ def test_the_leg(window, tmp_path, monkeypatch):  # noqa: F811 -- K8's fixture, 
         patched.setattr(adapter, "unknown_settings", lambda settings: ())
         problems = walk()
     assert any(problem.startswith("manifest row 7, step 3, ") for problem in problems), problems
+    every += problems
+    from quicknxs.liqref.model import Model
+
+    with monkeypatch.context() as patched:  # a model whose dropped() says nothing, its sentence still said (M8c)
+        patched.setattr(Model, "dropped", lambda self: ())
+        problems = walk()
+    assert problems and all(problem.startswith("manifest row 7, step 3, ") for problem in problems), problems
     every += problems
     library = Library(fail=(1,))
 
