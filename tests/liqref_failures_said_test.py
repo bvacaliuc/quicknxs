@@ -1,0 +1,341 @@
+"""A LIQREF angle that fails is left out, named with its reason, and the other angles reduce; a setting the library
+does not know is not given to it; no dialog (K12): a background that is not given to the library, the reduction of what
+reduces, the cause of a failure under normalization and the sentences (B1 to B4, quicknxs/liqref/failures.py); what
+the library does not know (B5); the model and the window (B6, B7); the gate's leg (B8). What reduces is stood in; K8's
+window fixture and stand-ins are imported from K8's test module, not copied. No number here is of four digits or more.
+"""
+import copy
+
+import pytest
+
+from tests.liqref_settings_panel_test import Reducer
+
+RUNS = [7, 8, 9]
+_MISSING = object()
+
+
+def _f(**changed):
+    """The plan's made-up sequence F; ``changed`` names settings to replace (``_MISSING``: to take out)."""
+    settings = {"DBname": ["a.txt", "b.txt", "c.txt"], "useCalcTheta": False, "Normalize": False, "Qnorm": 0.012,
+                "AutoScale": False, "dqbin": 0.024, "qmin": 0.002, "qmax": 0.4, "DetResFn": "gaussian",
+                "DetSigma": 0.7, "tof_bin": 40, "RB_Ymin": [40, 41, 42], "RB_Ymax": [46, 47, 48], "useBS": [1, 1, 1],
+                "BkgROI": [[20, 30, 55, 65], [21, 31, 56, 66], [22, 32, 57, 67]]}
+    for name, value in changed.items():
+        if value is _MISSING:
+            settings.pop(name, None)
+        else:
+            settings[name] = value
+    return settings
+
+
+def _background(first=None, second=None, third=None, **changed):
+    """F with the given backgrounds at positions 1, 2 and 3 (None: as F holds it)."""
+    settings = _f(**changed)
+    for index, entry in enumerate((first, second, third)):
+        if entry is not None:
+            settings["BkgROI"][index] = entry
+    return settings
+
+
+def _recipe(settings=None, runs=None):
+    from quicknxs.liqref.adapter import Recipe
+
+    return Recipe(runs=list(RUNS if runs is None else runs), settings=_f() if settings is None else settings,
+                  experiment="made-up", raw_directory="/made/up/raw", direct_beam_directory="/made/up/beams")
+
+
+class Library(Reducer):
+    """The plan's stand-in reduction, on K8's (its factors kept): for each run that is not None, an angle at its
+    position ``p`` with Q ``[0.01p, 0.012p]`` and R ``[1/p, 0.5/p]``; it counts its calls and keeps each recipe it is
+    given. ``fail``: the runs it refuses while the recipe holds them, in the recipe's order. ``first``: position 1's R,
+    on Q ``[0.01, 0.012, 0.02]`` cut to its length. ``negative``: K2's error of the library's last figure while
+    ``Normalize`` is True. ``every``: every call fails, numbered. ``raises``: that object raised."""
+
+    def __init__(self, fail=(), first=None, negative=False, every=False, raises=None):
+        Reducer.__init__(self)
+        self.fail, self.r_first, self.negative, self.every, self.raising = tuple(fail), first, negative, every, raises
+        self.recipes = []
+
+    def __call__(self, recipe):
+        import numpy as np
+
+        from quicknxs.liqref.adapter import Angle, Curve, LiqrefError, Result
+
+        self.calls += 1
+        self.given = copy.deepcopy(recipe)
+        self.recipes.append(copy.deepcopy(recipe))
+        if self.raising is not None:
+            raise self.raising
+        if self.every:
+            raise LiqrefError("made up: the library refused, call %d" % self.calls)
+        for run in recipe.runs:
+            if run is not None and run in self.fail:
+                raise LiqrefError("ValueError: made up: the library refused run %d" % run, run=run)
+        if self.negative and recipe.settings.get("Normalize") is True:
+            raise LiqrefError("ValueError: 'yerr' must not contain negative values")
+        angles = []
+        for position, run in enumerate(recipe.runs, 1):
+            if run is None:
+                continue
+            if position == 1 and self.r_first is not None:
+                R = np.array(self.r_first, dtype=float)
+                Q = np.array([0.01, 0.012, 0.02][:len(R)])
+            else:
+                Q, R = np.array([0.01, 0.012]) * position, np.array([1.0, 0.5]) / position
+            angles.append(Angle(position, run, Q, R, np.full(len(R), 0.1), np.full(len(R), 0.001)))
+        return Result(tuple(angles), Curve(np.array([0.01]), np.array([1.0]), np.array([0.1]), np.array([0.001])),
+                      {"ScaleFactor": list(self.factors)}, "made-up", "1" * 40, "")
+
+
+def _refused(run):
+    return "ValueError: made up: the library refused run %d" % run
+
+
+def _band(low, high, peak):
+    return ("its background is one band, %s to %s, that does not reach beyond the peak (%s to %s) on both sides: the "
+            "library would take pixels of the peak as background" % (low, high, peak[0], peak[1]))
+
+
+def _zeros(count):
+    return "its background holds %d zero%s, and the library takes a background with no zero or with two" % (
+        count, "" if count == 1 else "s")
+
+
+# ------------------------------------------------------------------------------------------------ T1
+@pytest.mark.timeout(60)
+def test_a_background_that_is_not_given_to_the_library():
+    """T1 (B1): each row of B1's table; the settings equal a copy kept before."""
+    from quicknxs.liqref.failures import background_refusal
+
+    def given(entry, position=1, **changed):
+        settings = _f(**changed)
+        if entry is not _MISSING:
+            settings["BkgROI"][position - 1] = entry
+        kept = copy.deepcopy(settings)
+        found = background_refusal(settings, position)
+        assert settings == kept and repr(settings) == repr(kept), "the settings given are changed"
+        return found
+
+    for entry in ([20, 30, 55, 65], [20, 65, 0, 0], [0, 0, 20, 65], [39, 47, 0, 0]):
+        assert given(entry) is None, entry
+    assert given([20, 30, 0, 0]) == _band(20, 30, (40, 46))
+    for entry, band in (([55, 65, 0, 0], "55 to 65"), ([40, 65, 0, 0], "40 to 65"), ([20, 46, 0, 0], "20 to 46"),
+                        ([42, 44, 0, 0], "42 to 44"), ([20.0, 30.5, 0, 0], "20.0 to 30.5")):
+        assert given(entry) == _band(*band.split(" to "), (40, 46)), entry
+    assert given([0, 30, 55, 65]) == _zeros(1)
+    assert given([0, 0, 0, 65]) == _zeros(3) and given([0, 0, 0, 0]) == _zeros(4)
+    assert _zeros(1) == "its background holds 1 zero, and the library takes a background with no zero or with two"
+    for entry in ([20, 30, 55], "x", [20, 30, 0, True]):
+        assert given(entry) is None, entry
+    assert given([20, 30, 0, 0], useBS=[0, 1, 1]) is None
+    assert given([20, 30, 0, 0], RB_Ymin=["x", 41, 42]) is None
+    settings = _f(BkgROI=[])
+    assert background_refusal(settings, 1) is None and settings == _f(BkgROI=[])
+    assert given([20, 30, 0, 0], useBS=_MISSING) == _band(20, 30, (40, 46))
+    assert given([22, 32, 0, 0], position=3) == _band(22, 32, (42, 48))
+    assert given([20, 30, 0, 0], RB_Ymin=[46, 41, 42]) is None  # the peak's first not below its second
+
+
+# ------------------------------------------------------------------------------------------------ T2
+def _outcome(library, settings=None, runs=None, unknown=(), limit=None):
+    from quicknxs.liqref.failures import reduce_what_reduces
+
+    recipe = _recipe(settings, runs)
+    kept = copy.deepcopy(recipe)
+    outcome = reduce_what_reduces(library, recipe, unknown, limit)
+    assert recipe == kept, "the recipe given is changed"
+    return outcome
+
+
+def _calls(library):
+    return [list(recipe.runs) for recipe in library.recipes]
+
+
+def _positions(outcome):
+    return [angle.position for angle in outcome.result.angles] if outcome.result is not None else None
+
+
+@pytest.mark.timeout(60)
+def test_the_reduction_of_what_reduces():
+    """T2 (B2): each row of B2's table: the calls' count, what each call was given, the outcome; the recipe given equal
+    to a copy kept before."""
+    from quicknxs.liqref.adapter import LiqrefError
+    from quicknxs.liqref.failures import Left, Outcome
+
+    library = Library()
+    outcome = _outcome(library)
+    assert _calls(library) == [RUNS] and library.recipes[0].settings == _f()
+    assert isinstance(outcome, Outcome) and _positions(outcome) == [1, 2, 3]
+    assert (outcome.error, outcome.left, outcome.dropped, outcome.cause) == (None, (), (), None)
+
+    library = Library(fail=(8,))
+    outcome = _outcome(library)
+    assert _calls(library) == [RUNS, [7, None, 9]] and all(recipe.settings == _f() for recipe in library.recipes)
+    assert _positions(outcome) == [1, 3] and outcome.error is None
+    assert outcome.left == (Left(2, 8, _refused(8)),)
+    assert outcome.left[0].reason == "ValueError: made up: the library refused run 8"
+
+    library = Library(fail=(7, 9))
+    outcome = _outcome(library)
+    assert _calls(library) == [RUNS, [None, 8, 9], [None, 8, None]]
+    assert _positions(outcome) == [2] and [left.position for left in outcome.left] == [1, 3]
+
+    library = Library(fail=(7, 8, 9))
+    outcome = _outcome(library)
+    assert library.calls == 3 and outcome.result is None and isinstance(outcome.error, LiqrefError)
+    assert outcome.error.run == 9 and [left.position for left in outcome.left] == [1, 2]
+
+    library = Library(fail=(7,))
+    outcome = _outcome(library, runs=[7])
+    assert library.calls == 1 and outcome.result is None and outcome.error.run == 7 and outcome.left == ()
+
+    for error in (LiqrefError("made up: the library refused"), RuntimeError("made up: another failure"),
+                  LiqrefError("made up", run=5)):
+        library = Library(raises=error)
+        outcome = _outcome(library)
+        assert library.calls == 1 and outcome.error is error and outcome.left == () and outcome.result is None
+
+    library = Library(fail=(7,))
+    outcome = _outcome(library, runs=[7, 8, 7])
+    assert library.calls == 1 and outcome.error.run == 7 and outcome.left == ()
+
+    library = Library(fail=(9,))
+    outcome = _outcome(library, runs=[7, None, 9])
+    assert library.calls == 2 and _positions(outcome) == [1] and [left.position for left in outcome.left] == [3]
+
+    library = Library(raises=KeyboardInterrupt())
+    with pytest.raises(KeyboardInterrupt):
+        _outcome(library)
+    assert library.calls == 1
+
+    library = Library()
+    settings = _f(made_up_setting=1, another=[2])
+    outcome = _outcome(library, settings, unknown=("made_up_setting", "another", "not_held"))
+    assert library.calls == 1 and library.recipes[0].settings == _f()
+    assert outcome.dropped == ("made_up_setting", "another") and settings["made_up_setting"] == 1
+    assert settings["another"] == [2]
+
+    library = Library()
+    outcome = _outcome(library, _background(second=[21, 31, 0, 0]))
+    assert _calls(library) == [[7, None, 9]] and library.recipes[0].settings["BkgROI"][1] == [21, 31, 0, 0]
+    assert _positions(outcome) == [1, 3] and outcome.left == (Left(2, 8, _band(21, 31, (41, 47))),)
+
+    library = Library()
+    outcome = _outcome(library, _background([20, 30, 0, 0], [21, 31, 0, 0], [0, 32, 57, 67]))
+    assert library.calls == 0 and outcome.result is None and isinstance(outcome.error, LiqrefError)
+    assert str(outcome.error) == "no angle is left to reduce" and outcome.error.run is None
+    assert [left.position for left in outcome.left] == [1, 2, 3]
+
+    library = Library(fail=(7,))
+    outcome = _outcome(library, _background(third=[22, 32, 0, 0]))
+    assert _calls(library) == [[7, 8, None], [None, 8, None]] and _positions(outcome) == [2]
+    assert [left.position for left in outcome.left] == [1, 3]
+
+    library = Library(fail=(9,))
+    outcome = _outcome(library, _background([20, 30, 0, 0], made_up_setting=1), unknown=("made_up_setting",))
+    assert _calls(library) == [[None, 8, 9], [None, 8, None]] and _positions(outcome) == [2]
+    assert [left.position for left in outcome.left] == [1, 3] and outcome.dropped == ("made_up_setting",)
+    assert all("made_up_setting" not in recipe.settings for recipe in library.recipes)
+
+
+# ------------------------------------------------------------------------------------------------ T3
+@pytest.mark.timeout(60)
+def test_the_cause_of_a_failure_under_normalization():
+    """T3 (B3): each row of B3's table."""
+    from quicknxs.liqref.adapter import LiqrefError
+
+    def asked(library, limit=0.012, normalize=True, runs=None):
+        return _outcome(library, _f(Normalize=normalize), runs, limit=limit)
+
+    library = Library(negative=True, first=[-2.0, -1.0, 4.0])
+    outcome = asked(library)
+    assert library.calls == 2 and [recipe.settings["Normalize"] for recipe in library.recipes] == [True, False]
+    assert outcome.cause == (0.012, -1.5) and outcome.result is None
+    assert str(outcome.error) == "ValueError: 'yerr' must not contain negative values"
+    library = Library(negative=True, first=[-1.0, 1.0, 4.0])
+    assert asked(library).cause == (0.012, 0.0) and library.calls == 2
+    library = Library(negative=True, first=[2.0, 1.0, 4.0])
+    assert asked(library).cause is None and library.calls == 2
+    library = Library(negative=True, first=[-2.0, -1.0, 4.0])
+    assert asked(library, limit=0.005).cause is None and library.calls == 2
+    library = Library(every=True)
+    outcome = asked(library)
+    assert library.calls == 2 and outcome.cause is None and str(outcome.error) == "made up: the library refused, call 1"
+    for normalize in (1, False):
+        library = Library(raises=LiqrefError("made up: the library refused"))
+        assert asked(library, normalize=normalize).cause is None and library.calls == 1, normalize
+    library = Library(negative=True, first=[-2.0, -1.0])
+    assert asked(library, limit=None).cause is None and library.calls == 1
+    library = Library(fail=(7, 8, 9))
+    assert asked(library).cause is None and library.calls == 3
+    library = Library(negative=True, fail=(7,))
+    outcome = asked(library)
+    assert _calls(library) == [RUNS, [None, 8, 9]] and outcome.cause is None and outcome.result is None
+    assert [left.position for left in outcome.left] == [1]
+
+
+# ------------------------------------------------------------------------------------------------ T4
+@pytest.mark.timeout(60)
+def test_the_sentences():
+    """T4 (B4): each row of B4's table, the whole text; and a cause of (0.012, -1.4999999) says ``is -1.5,``."""
+    from quicknxs.liqref.adapter import LiqrefError
+    from quicknxs.liqref.failures import Outcome, said_dropped, said_failed, said_left_out, said_reduced
+
+    assert said_dropped(("a",)) == "the setting a is not a setting of this library and was not given to it"
+    assert said_dropped(("a", "b")) == "the settings a and b are not settings of this library and were not given to it"
+    assert said_dropped(("a", "b", "c")) == \
+        "the settings a, b and c are not settings of this library and were not given to it"
+    assert said_dropped(()) is None
+    left_8 = "left out of the reduction: position 2 (run 8): " + _refused(8)
+    outcome = _outcome(Library(fail=(8,)))
+    assert said_left_out(outcome, 2, 3) == "run 8 (position 2 of 3) is left out of the reduction: " + _refused(8)
+    assert said_reduced(outcome, _f()) == left_8
+    assert said_reduced(outcome, _f(AutoScale=True)) == left_8 + "; scaling between angles skips what is left out"
+    assert said_reduced(outcome, _f(Normalize=True)) == left_8
+    outcome = _outcome(Library(fail=(9,)))
+    assert said_reduced(outcome, _f(AutoScale=True)) == "left out of the reduction: position 3 (run 9): " + _refused(9)
+    outcome = _outcome(Library(fail=(7,)))
+    assert said_reduced(outcome, _f(AutoScale=True, Normalize=True)) == (
+        "left out of the reduction: position 1 (run 7): " + _refused(7) + "; scaling between angles skips what is "
+        "left out; nothing is normalized, as normalization acts on position 1")
+    assert said_reduced(outcome, _f(AutoScale=1, Normalize=1)) == "left out of the reduction: position 1 (run 7): " + \
+        _refused(7)
+    outcome = _outcome(Library(), _f(made_up_setting=1), unknown=("made_up_setting",))
+    assert said_reduced(outcome, _f(made_up_setting=1)) == \
+        "the setting made_up_setting is not a setting of this library and was not given to it"
+    assert said_reduced(_outcome(Library()), _f()) is None
+    settings = _background([20, 30, 0, 0], made_up_setting=1)
+    outcome = _outcome(Library(fail=(9,)), settings, unknown=("made_up_setting",))
+    assert said_reduced(outcome, settings) == (
+        "left out of the reduction: position 1 (run 7): " + _band(20, 30, (40, 46)) + "; position 3 (run 9): " +
+        _refused(9) + "; the setting made_up_setting is not a setting of this library and was not given to it")
+    assert said_left_out(outcome, 1, 3) == (
+        "run 7 (position 1 of 3) is left out of the reduction: " + _band(20, 30, (40, 46)) + "; the setting "
+        "made_up_setting is not a setting of this library and was not given to it")
+    assert said_failed(_outcome(Library(raises=LiqrefError("made up: the library refused")))) == \
+        "the reduction of the sequence failed: LiqrefError: made up: the library refused"
+    assert said_failed(_outcome(Library(raises=RuntimeError("made up: another failure")))) == \
+        "the reduction of the sequence failed: RuntimeError: made up: another failure"
+    assert said_failed(_outcome(Library(fail=(7, 8, 9)))) == (
+        "the reduction of the sequence failed: LiqrefError: run 9: " + _refused(9) + "; left out before it: position 1 "
+        "(run 7): " + _refused(7) + "; position 2 (run 8): " + _refused(8))
+    text = said_failed(_outcome(Library(), _background([20, 30, 0, 0], [21, 31, 0, 0], [0, 32, 57, 67])))
+    assert text.startswith("the reduction of the sequence failed: LiqrefError: no angle is left to reduce; left out "
+                           "before it: position 1 (run 7): its background is one band, 20 to 30,"), text
+    assert text.endswith("position 3 (run 9): its background holds 1 zero, and the library takes a background with no "
+                         "zero or with two"), text
+    outcome = _outcome(Library(negative=True, first=[-2.0, -1.0, 4.0]), _f(Normalize=True), limit=0.012)
+    assert said_failed(outcome) == (
+        "the reduction of the sequence failed: with normalization on, the mean of the first angle at and below the "
+        "normalization limit 0.012 is -1.5, not above 0, and normalization divides by it (the library's message: "
+        "LiqrefError: ValueError: 'yerr' must not contain negative values)")
+    near = Outcome(None, outcome.error, (), (), (0.012, -1.4999999))
+    assert "limit 0.012 is -1.5, not above 0," in said_failed(near), said_failed(near)
+    outcome = _outcome(Library())
+    assert said_reduced(outcome, _f(), (0.012, 0.02)) == (
+        "with normalization on, the first angle's curve is not a number: the normalization limit is 0.012 and the "
+        "angle's lowest Q is 0.02 (normalization divides by the mean of the points at and below the limit)")
+    assert said_reduced(outcome, _f(), (None, 0.0123456)) == (
+        "with normalization on, the first angle's curve is not a number: the normalization limit is not a number above "
+        "0 and the angle's lowest Q is 0.01235 (normalization divides by the mean of the points at and below the "
+        "limit)")
