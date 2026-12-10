@@ -3,7 +3,9 @@
 **Campaign:** `liqref` · **Leaf:** `liqref-failures-said` (K12; refs `triage/liqref-failures-said`, `feature/liqref-failures-said`, `qa/liqref-failures-said`) ·
 **Status:** dispatched 2026-12-10, attempt 1 of 3. Written and sealed against K8's passing tip `6419601`.
 Its rules were run before it was written (a reference implementation with every value below; the same
-rules written into a scratch copy of the base, whose whole suite was then run).
+rules written into a scratch copy of the base, whose whole suite was then run). **Amended at the build
+2026-12-10 on the Developer's stop at step 0 (not an attempt):** where a recipe's settings hold `RBnum`, a
+run that is left out is None there too (B2), and the leg writes a run in both places (B8, V15).
 **Base:** `feature/liqref-settings-panel` at `6419601` (K8's passing tip; it holds K7's line, K9's, K11's, K10's, K20's, K25's and K24's) ·
 **PR:** draft; stacked on K8's request; only the human merges ·
 **Requirement:** R9 · **Review domains:** ui, test (block) ·
@@ -156,6 +158,13 @@ sentence says so.
   of every result before K8. K12's results of an angle that has a curve say something whenever another is
   left out or a setting is dropped, so K12's leg decides by the points (`len(result.Q)`) and writes with
   `program_truth.write_block`. The legs that stand meet no such result on the reference's rows.
+- **V15. A recipe's settings may hold the runs as well** (found by the Developer at step 0). K2's adapter
+  takes `RBnum` in a recipe's settings only where it equals the recipe's runs, and refuses the recipe
+  otherwise, before the library is called and with no run: `the recipe's settings give RBnum another value
+  than the adapter sets (it is the recipe's own runs)`. K4's reader leaves the seven names the adapter sets
+  out of an opened file's settings, so a sequence a user opens holds none. The gate's recipes hold it: K1's
+  `recipe_of` keeps the reference's, and K7's harness gives that recipe to the window's model. Every leg
+  reduces such recipes on every row, the two equal.
 
 ## Step 0 — before building, on the facility
 
@@ -201,6 +210,25 @@ not, (c) is below 45, the second part of (d) does not reduce on a row, or (e) do
 run. Write the counts and what the rows that differ have in common. The rules below rest on (a) and (b);
 this seat amends the plan.
 
+**Amended at the build.** The first run stopped: (a) 0 of 45 and (b) 0 of 35. The premises were not what
+failed. The gate's recipes hold `RBnum` in their settings (V15), the script changed the runs alone, as this
+text told it to, and K2's adapter refused each recipe in its own words. On the same rows made as K4's
+reader makes a recipe, without the names the adapter sets, the record gives:
+
+- (a) 45 of 45: K2's error carries run 1, its cause the library's `FileNotFoundError`; the longest call 2 s.
+- (b) 35 of 35 reduce, and twice to the same bytes. The 52 angles held to the reference are identical. Of
+  the 19 angles after `k` in rows that scale, 18 differ from the reference: scaling goes across the gap.
+- (c) 45 of 45.
+- (d) One band beside the peak: the library reduces all 45 rows; on 39 the angle's mean is below a tenth of
+  the reference's, and on all 45 the angle holds a value below 0. One band around the peak: 42 rows, all
+  reduce; on 39 the ratio of means lies between 0.8 and 1.2.
+- (e) The refused set's stored file opens, and the library's error carries a run. With that run None the
+  other run fails the same way: in G1 both angles fail, and the sentence is the one of every angle failing.
+
+B2 and B8 are amended to a recipe whose settings hold the runs. Step 0 is not run again: a recipe whose
+`RBnum` equals its runs is reduced by every leg on every row, and the adapter sets the library's `RBnum`
+itself from the runs, whatever the settings held.
+
 ## 3. Design — behaviours
 
 Two made-up sequences are used. Neither is in the reference; the pixel numbers lie where no row of the
@@ -224,7 +252,10 @@ Told to fail a run, it raises `LiqrefError("ValueError: made up: the library ref
 while the recipe holds that run. Told `first`, position 1's `R` is that list, on `Q` `[0.01, 0.012, 0.02]`
 cut to its length. Told `negative`, it raises `LiqrefError("ValueError: 'yerr' must not contain negative
 values")` while the recipe's `Normalize` is `True`, as the library does at its last figure. Told to fail
-every call, it raises `LiqrefError("made up: the library refused, call <n>")`, `n` the call's number.
+every call, it raises `LiqrefError("made up: the library refused, call <n>")`, `n` the call's number. And
+before anything else it refuses, as K2's adapter does, a recipe whose settings hold `RBnum` that is not a
+list or a tuple equal to its runs: `LiqrefError("the recipe's settings give RBnum another value than the
+adapter sets (it is the recipe's own runs)")`, with no run.
 
 ### B1 — a background that is not given to the library
 
@@ -269,13 +300,17 @@ recipe, K2's `reduce_recipe` or a stand-in. In this order:
 2. Each name of `unknown` that the copy's settings hold is taken out of them. `dropped` is those names, in
    `unknown`'s order.
 3. For each position that holds a run, in the positions' order: where B1 gives a reason, the position is
-   left out, `Left(position, run, reason)`, and its run is None in the copy.
+   left out, `Left(position, run, reason)`, and its run is None in the copy. **None in the copy means two
+   places:** the copy's runs, and its settings' `RBnum` where they hold it as a list or a tuple with an
+   entry at that position (the entry made None, a tuple made a list). An `RBnum` of another shape is left as
+   it is.
 4. Where step 3 left out at least one position and the copy holds no run: `reduce` is not called, and the
    error is `LiqrefError("no angle is left to reduce")`.
 5. Otherwise `reduce` is called with a deep copy of the copy. A result ends it. An `Exception` (an interrupt
    or an exit passes through): where it is K2's error and carries a run, **exactly one** position of the copy
    holds that run, and the copy holds **more than one** run, that position is left out,
-   `Left(position, run, error.message)`, its run is None in the copy, and `reduce` is called again.
+   `Left(position, run, error.message)`, its run is None in the copy (the two places of step 3), and
+   `reduce` is called again.
    Otherwise the error ends it, kept as it is (the same object).
 6. B3.
 7. `left` is in the positions' order; `result` is the last call's, or None with an `error`.
@@ -300,6 +335,10 @@ So `reduce` is called at most once for each run the recipe holds, and once more 
 | nothing fails; position 2's background `[21, 31, 0, 0]` | 1: runs `[7, None, 9]`; the settings still hold `[21, 31, 0, 0]` | angles 1 and 3; `left` `(Left(2, 8, "its background is one band, 21 to 31, that does not reach beyond the peak (41 to 47) on both sides: the library would take pixels of the peak as background"),)` |
 | nothing fails; backgrounds `[20, 30, 0, 0]`, `[21, 31, 0, 0]`, `[0, 32, 57, 67]` | 0 | no result; the error's text `no angle is left to reduce`; `left` positions 1, 2, 3 |
 | run 7 fails; position 3's background `[22, 32, 0, 0]` | 2: `[7, 8, None]`, `[None, 8, None]` | angle 2; `left` positions 1 then 3: the positions' order, not the order found |
+| run 8 fails; the settings hold `RBnum` `[7, 8, 9]` | 2: the second with runs `[7, None, 9]` and `RBnum` `[7, None, 9]` | angles 1 and 3; `left` position 2; the recipe given still holds `RBnum` `[7, 8, 9]` |
+| the same with `RBnum` `(7, 8, 9)` | 2: the second's `RBnum` the list `[7, None, 9]` | angles 1 and 3 |
+| nothing fails; `RBnum` `[7, 8, 9]`; position 2's background `[21, 31, 0, 0]` | 1: runs `[7, None, 9]`, `RBnum` `[7, None, 9]` | angles 1 and 3; `left` position 2 |
+| run 8 fails; `RBnum` `[7]` | 1 | no result; the stand-in's refusal of the recipe as it was given (no run); `left` `()` |
 | run 9 fails; position 1's background `[20, 30, 0, 0]`; `made_up_setting` 1, named in `unknown` | 2: `[None, 8, 9]`, `[None, 8, None]` | angle 2; `left` positions 1 and 3; `dropped` `("made_up_setting",)` |
 
 ### B3 — the cause of a failure under normalization
@@ -470,7 +509,9 @@ interpreter, the window made as the tests make it and its delayed trigger ended:
 model given the row's recipe by K7's harness (`table_truth.window_row(row, walk, "failures-row-%02d")`),
 the walk given K2's `reduce_recipe` as the leg's own call, as K8's leg does. `n` is the row's count of runs,
 `k` is `number % n + 1`, the made-up run is 1. A failure names the manifest row, the step and what failed,
-never an experiment, a sequence or a run.
+never an experiment, a sequence or a run. **The harness's recipes hold `RBnum` (V15): where the leg writes a
+run, 1 or None, it writes it in the recipe's runs and in its settings' `RBnum`, and shows first that the two
+are equal.**
 
 1. **A run the library cannot reduce.** Shown first: no file stands where the harness names run 1's
    (`path_of(1)`), and the row holds no run 1. The model is given (`set_recipe`) the row's recipe with
@@ -519,6 +560,8 @@ never an experiment, a sequence or a run.
   truth value alone).
 - An error: K2's with a run, K2's without, another `Exception`, an interrupt: a row of B2's table each.
 - `limit`: a number, or None.
+- A recipe's settings: without `RBnum` (a user's sequence), with it as a list or a tuple equal to the runs
+  (the gate's), with it of another shape or value (refused by the adapter as it was given).
 
 ### What this work item does not claim
 
@@ -533,6 +576,9 @@ never an experiment, a sequence or a run.
 - What a setting the library does not know would have done.
 - A mark in the table or in the panel for an angle that is left out (D-8).
 - Saving a sequence of which an angle is left out: K6's.
+- A run changed in K7's table on a recipe whose settings hold `RBnum`: K7's rule changes the run and not
+  `RBnum`, and the adapter then refuses the recipe in its own words. A sequence a user opens holds none
+  (V15).
 
 ## 4. Files to change
 
@@ -556,6 +602,7 @@ never an experiment, a sequence or a run.
 | every angle fails | edge | no curve; one sentence that names each run and its reason; at most one call for each run |
 | the first angle is left out under scaling or normalization | edge | said in the sentence of the others |
 | the failing run stands at two positions | edge | the sequence's failure, as before K12 |
+| the recipe's settings hold the runs as well (`RBnum`) | edge | a run left out is None in both places; one that is not the runs is refused as it was given |
 | a failure that names no run (the joining, the figure) | edge | the sequence's failure; under normalization, asked once more, and the cause said where it is the mean |
 | the library's configuration cannot be asked | edge | the sequence's failure, kept and said; `reduce` not called |
 | the call without normalization fails as well | edge | no cause; the first error stands |
@@ -584,7 +631,8 @@ K8's window fixture and stand-ins are imported from K8's test module, not copied
 - Step 0, before building.
 - The gate, with the new leg; its seconds are written. `magref` green with no baseline recorded.
 - **G1, reported in the request** (no path, no experiment, no run): the set `liqref-refused-geometry`. Its
-  stored file opened by "Load Extraction"; each of its runs looked at and drawn. Reported: for each
+  stored file opened by "Load Extraction"; each of its runs looked at and drawn (step 0 found that both of
+  its angles fail: the sentence expected is the one of every angle failing, naming both runs). Reported: for each
   position, whether it has a curve or is left out; the library's error type and words; whether the
   sentence names each run that failed; that no dialog was asked for and nothing was raised; the seconds of
   the first drawing, to the whole second.
@@ -620,6 +668,8 @@ Each mutation is made once, alone, and the test named goes red.
 | M2j | B2 | T2 | `left` in the order found | position 3's band, then run 7: positions 1, 3 |
 | M2k | B2 | T2 | an interrupt is kept as an error | it passes through |
 | M2l | B2 | T2 | the reason is the error's whole text | `Left(2, 8, "ValueError: made up: the library refused run 8")` |
+| M2m | B2 | T2 | the settings' `RBnum` is left as it was | run 8 fails, `RBnum` `[7, 8, 9]`: angles 1 and 3 |
+| M2n | B2 | T2 | an `RBnum` that is not the runs is made the runs | `RBnum` `[7]`: 1 call, the refusal |
 | M3a | B3 | T3 | a mean of 0 is not a cause | `(0.012, 0.0)` |
 | M3b | B3 | T3 | the mean of every point | `first` `[-2.0, -1.0, 4.0]`: `(0.012, -1.5)` |
 | M3c | B3 | T3 | asked where `Normalize` is 1 | 1 call |
@@ -688,7 +738,9 @@ dialog. For M4d, T4 holds one more value than B4's table: a `cause` of `(0.012, 
   sequence.** The review's failure matrix asks for it ("report the keys, drop them, reduce"). It stays, so
   that a file written from the sequence still holds what a newer library wrote.
 - **D-4. A one-band background that does not reach beyond the peak on both sides leaves its angle out.**
-  The library would reduce it, and the curve would be the signal with itself subtracted (V5, run). A curve
+  The library would reduce it, and the curve would be the signal with itself subtracted (V5, run). On the
+  reference's rows, with one band beside the peak, the library reduces every row; on 39 of 45 the angle's
+  mean is below a tenth of what it was, and on all 45 the angle holds a value below 0 (step 0). A curve
   that looks like a measurement and is not one is worse than no curve. The reason says the band and the
   peak, so the user can type a second band or two bounds around the peak in K7's table, or switch the
   subtraction off. **The maintainer can overrule it in the request:** the other way is to reduce as the
@@ -714,7 +766,7 @@ dialog. For M4d, T4 holds one more value than B4's table: a `cause` of `(0.012, 
 | Clause | Tests | Mutations |
 |---|---|---|
 | B1 | T1 | M1a, M1b, M1c, M1d, M1e, M1f, M1g |
-| B2 | T2 | M2a, M2b, M2c, M2d, M2e, M2f, M2g, M2h, M2i, M2j, M2k, M2l |
+| B2 | T2 | M2a, M2b, M2c, M2d, M2e, M2f, M2g, M2h, M2i, M2j, M2k, M2l, M2m, M2n |
 | B3 | T3 | M3a, M3b, M3c, M3d, M3e, M3f, M3g |
 | B4 | T4 | M4a, M4b, M4c, M4d, M4e, M4f, M4g, M4h, M4i, M4j, M4k |
 | B5 | T5 | M5a, M5b, M5c |
@@ -735,3 +787,17 @@ dialog. For M4d, T4 holds one more value than B4's table: a `cause` of `(0.012, 
   dispatch:** K7's writer of a curve takes any sentence for "no points", and K12's results with points say
   something, so the leg writes by the block writer (V14); the value for which call's error is kept could
   not tell the two calls apart, and the stand-in now numbers its calls.
+- **Amended at the build — 2026-12-10 (A-155), not an attempt:** on the Developer's stop at step 0.
+  **Where the dispatched text fell short:** B2 made a left-out run None in the copy's runs. A recipe's
+  settings may hold the runs as well, as `RBnum`, and K2's adapter refuses a recipe in which the two differ.
+  This seat read the adapter's rule (it is quoted in V4) and did not set it beside its own step, and it
+  took a recipe to be what a user opens, which holds no `RBnum`; the gate's recipes hold it, and B8 is built
+  on them. Step 0 as written changed the runs alone and so gave 0 of 45 and 0 of 35. **What changes:** B2's
+  steps 3 and 5 make the run None in both places; four rows of B2's table and two wrong builds hold it; the
+  stand-in refuses as the adapter does; B8 writes a run in both places and shows first that they are
+  equal. Step 0's premises hold on recipes as K4's reader makes them (the record's second run, set out
+  above) and are not run again. D-4 takes step 0's counts on the reference's rows. **Type domain of the
+  changed step:** a recipe's settings without `RBnum`, with it equal to the runs (a list, a tuple), with it
+  of another shape or value. **What the miss teaches this seat:** a rule that changes one field of a thing
+  is set beside every check the next reader of the thing makes of that field; the prototype ran on recipes
+  of one form, and the forms a recipe takes are a type domain like any other.
