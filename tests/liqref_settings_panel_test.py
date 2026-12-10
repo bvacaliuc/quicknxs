@@ -274,3 +274,377 @@ def test_the_models_doors():
         assert _model(_but(Normalize=True), Reducer(first=first)).curve(7).said is None, first
     for given in (_p(), _but(Normalize=1)):
         assert _model(given, Reducer(first=[np.nan, np.nan])).curve(7).said is None
+
+
+# ------------------------------------------------------------------------------------------------ the window
+import logging  # noqa: E402 -- the window's part of the file
+import os  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+from unittest.mock import patch  # noqa: E402
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MAGREF_FILE = os.path.join(REPO, "tests", "test1_histo.nxs")
+STATE = os.path.join(os.path.expanduser("~/.quicknxs"), "run_state.dat")
+CHANNEL = "x"
+NOT_TAKEN = "Not shown: the sequence's settings hold no value the window takes here."
+NINE = ("angles", "normalize", "limit", "autoscale", "qbin", "resolution", "width", "wavelength", "timebin")
+
+
+def _lr(run):
+    import numpy as np
+
+    from quicknxs.qreduce import LRDataset
+
+    dataset = LRDataset()
+    dataset.number = run
+    dataset.origin = ("/made/up/REF_L_%d.nxs.h5" % run, "x")
+    dataset.read_options = {"made_up": True}
+    data = np.ones((304, 256, 5)) + np.arange(304)[:, None, None] % 7
+    dataset.data = data
+    dataset.xydata, dataset.xtofdata = data.sum(axis=2).transpose(), data.sum(axis=1)
+    dataset.tof_edges = np.linspace(12500.0, 22500.0, 6)
+    dataset.proton_charge, dataset.total_counts = 1.0, float(data.sum())
+    return dataset
+
+
+class Container(object):
+    def __init__(self, dataset):
+        self.dataset, self.number = dataset, dataset.number
+        self.lambda_center, self.origin = dataset.lambda_center, dataset.origin
+
+    def __getitem__(self, key):
+        if isinstance(key, (int, slice)):
+            return [self.dataset][key]
+        if key == CHANNEL:
+            return self.dataset
+        raise KeyError(key)
+
+    def __len__(self):
+        return 1
+
+    def keys(self):
+        return [CHANNEL]
+
+
+def _active(gui, dataset):
+    gui.channels, gui.active_channel, gui.active_data = [CHANNEL], CHANNEL, Container(dataset)
+    gui.calcReflParams()
+    gui._applyRoleRegion()
+
+
+class Said(logging.Handler):
+    def __init__(self):
+        logging.Handler.__init__(self, level=logging.INFO)
+        self.messages = []
+
+    def emit(self, record):
+        self.messages.append(record.getMessage())
+
+
+def _make_window(monkeypatch):
+    from qtpy.QtWidgets import QApplication, QFileDialog, QMessageBox
+
+    from quicknxs import results
+    from quicknxs.main_gui import MainGUI
+
+    app = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(results, "_held", {})
+    if os.path.exists(STATE):
+        os.remove(STATE)
+    with patch.object(QMessageBox, "warning", return_value=QMessageBox.No):
+        gui = MainGUI([])
+    gui.trigger.stay_alive = False
+    gui.trigger.wait()
+    asked = []
+    for name, answer in (("warning", QMessageBox.Ok), ("critical", QMessageBox.Ok), ("question", QMessageBox.No),
+                         ("information", QMessageBox.Ok), ("exec_", 0)):
+        monkeypatch.setattr(QMessageBox, name, lambda *a, _n=name, _r=answer, **k: asked.append(_n) or _r)
+    for name in ("getSaveFileName", "getOpenFileName", "getOpenFileNames", "getExistingDirectory"):
+        monkeypatch.setattr(QFileDialog, name, lambda *a, _n=name, **k: asked.append(_n) or ("", ""))
+    return app, gui, asked
+
+
+@pytest.fixture
+def window(monkeypatch):
+    """The window as K7's tests make it: its delayed trigger answered at once and recorded (a drawing reduces through
+    calc_refl where the model is pending), the dialogs stood in, the model holding P with B4's stand-in reduction."""
+    from quicknxs import results
+
+    app, gui, asked = _make_window(monkeypatch)
+    drawings, answer = [], [True]
+
+    def trigger(action, *args):
+        drawings.append(action)
+        if action == "initiateReflectivityPlot" and answer[0]:
+            gui.calc_refl()
+
+    gui.trigger = trigger
+    gui.liqref = _model()
+    results.use(gui.liqref)
+    said = Said()
+    logger = logging.getLogger()
+    level = logger.level
+    logger.setLevel(logging.INFO)
+    logger.addHandler(said)
+    try:
+        yield SimpleNamespace(gui=gui, asked=asked, said=said.messages, drawings=drawings, answer=answer)
+    finally:
+        logger.removeHandler(said)
+        logger.setLevel(level)
+        gui.close()
+        app.processEvents()
+        if os.path.exists(STATE):
+            os.remove(STATE)
+
+
+def _new(win, given=None, looked=8, reduce=None):
+    from quicknxs import results
+
+    win.gui.liqref = _model(given, reduce)
+    results.use(win.gui.liqref)
+    _active(win.gui, _lr(looked))
+    del win.said[:]
+    del win.drawings[:]
+    return win.gui.liqref
+
+
+def _shown(panel, member):
+    widget = getattr(panel, member)
+    if member in ("angles", "resolution"):
+        return widget.currentText() if widget.currentIndex() >= 0 else None
+    if member in ("normalize", "autoscale"):
+        return widget.isChecked()
+    return widget.text()
+
+
+def _type(widget, text):
+    widget.setText(text)
+    widget.setModified(True)
+    widget.editingFinished.emit()
+
+
+# ------------------------------------------------------------------------------------------------ T5
+@pytest.mark.timeout(300)
+def test_the_dock(window, monkeypatch):
+    """T5 (B5): a window made with no saved state: the dock hidden, its title and name; the menu's last entry; shown
+    and hidden by it; the window's saved state; made before readSettings. The window's state is kept by its own
+    closeEvent in the program's configuration: the test starts from none, and hides each dock before a window closes,
+    so that no run leaves a shown dock to the next."""
+    from quicknxs.config import gui as gui_config
+    from quicknxs.main_gui import MainGUI
+
+    window.gui.liqrefSettingsDock.hide()
+    gui_config.state = None  # a home holding no saved state
+    _app, gui, _asked = _make_window(monkeypatch)
+    dock = gui.liqrefSettingsDock
+    assert dock.isHidden() and dock.windowTitle() == "LIQREF sequence settings"
+    assert dock.objectName() == "liqrefSettingsDock"
+    actions = gui.ui.menuReduction.actions()
+    assert gui.ui.actionRemove in actions and gui.ui.actionClear in actions
+    entry = actions[-1]
+    assert entry is dock.toggleViewAction() and entry.text() == "LIQREF sequence settings"
+    assert entry.isCheckable() and not entry.isChecked()
+    entry.trigger()
+    assert not dock.isHidden()
+    entry.trigger()
+    assert dock.isHidden()
+    entry.trigger()
+    state = gui.saveState()
+    entry.trigger()
+    assert dock.isHidden()
+    gui.restoreState(state)
+    assert not dock.isHidden()
+    dock.hide()
+    held = []
+    monkeypatch.setattr(MainGUI, "readSettings", lambda self: held.append(hasattr(self, "liqrefSettingsDock")))
+    _app, other, _asked = _make_window(monkeypatch)
+    assert held == [True]
+    # the base's closeEvent removes the state file, which the windows share: it is put there for each close
+    for made in (other, gui):
+        made.liqrefSettingsDock.hide()
+        open(STATE, "w").close()
+        made.close()
+    open(STATE, "w").close()
+
+
+# ------------------------------------------------------------------------------------------------ T6
+@pytest.mark.timeout(300)
+def test_the_panel_filled(window, monkeypatch):
+    """T6 (B6): each row of the panel's table; the labels, the placeholder and the two combo boxes' entries."""
+    gui = window.gui
+    panel = gui.liqrefSettings
+    first = {"angles": "off", "normalize": False, "limit": "0.012", "autoscale": True, "qbin": "0.024",
+             "resolution": "gaussian", "width": "0.7", "wavelength": "3.0 to 8.0", "timebin": "40"}
+
+    def holds(expected, blank=(), disabled=()):
+        for member in NINE:
+            widget = getattr(panel, member)
+            if member in blank:
+                assert not widget.isEnabled() and widget.toolTip() == NOT_TAKEN, member
+                assert _shown(panel, member) in (None, False, ""), member
+            else:
+                assert _shown(panel, member) == expected[member], (member, _shown(panel, member))
+                assert widget.isEnabled() and widget.toolTip() != NOT_TAKEN, member
+
+    for looked in (8, 100):
+        _new(window, looked=looked)
+        assert panel.state.text() == "LIQREF sequence of 3 angles." and panel.factors.text() == ""
+        holds(first)
+    _new(window, _but(DetResFn="none", LambdaMax=None))
+    holds(first, blank=("resolution", "wavelength"))
+    _new(window, _but(Normalize=1, tof_bin=0))
+    holds(first, blank=("normalize", "timebin"))
+    _new(window, _but(LambdaMin=[3.0, 3.5, 3.0, 4.5]))
+    assert panel.wavelength.text() == "by angle" and panel.wavelength.isEnabled()
+    _new(window, _but(LambdaMin=None, LambdaMax=None))
+    assert panel.wavelength.text() == "" and panel.wavelength.isEnabled()
+    gui.fileOpen(MAGREF_FILE, do_plot=False)
+    gui.calcReflParams()
+    assert panel.state.text() == "No LIQREF sequence is shown."
+    for member in NINE:
+        assert not getattr(panel, member).isEnabled() and _shown(panel, member) in (None, False, ""), member
+    fills = []
+    real = panel.fill
+    monkeypatch.setattr(panel, "fill", lambda *args: fills.append(args) or real(*args))
+    for _ in range(4):
+        gui.calcReflParams()
+    assert fills == []
+    monkeypatch.setattr(panel, "fill", real)
+    gui.liqref.set_recipe(None)
+    _active(gui, _lr(8))
+    assert panel.state.text() == "No LIQREF sequence is shown." and not panel.qbin.isEnabled()
+    model = _new(window)
+    calls = []
+    real_set = model.set_sequence_setting
+    monkeypatch.setattr(model, "set_sequence_setting", lambda *args: calls.append(args) or real_set(*args))
+    panel.width.setText("0.9")
+    panel.width.setModified(True)
+    gui._band_mode()
+    assert panel.width.text() == "0.9" and panel.qbin.text() == "0.024"
+    panel.width.editingFinished.emit()
+    assert model.recipe.settings["DetSigma"] == 0.9
+    model = _new(window)
+    calls = []
+    real_set = model.set_sequence_setting
+    monkeypatch.setattr(model, "set_sequence_setting", lambda *args: calls.append(args) or real_set(*args))
+    panel.width.editingFinished.emit()
+    assert calls == []
+    panel.fill(model.sequence_settings()._replace(normalize=True), None, 3)
+    assert panel.normalize.isChecked() and calls == []
+    labels = {member: panel.labels[member].text() for member in panel.labels}
+    assert labels == {"angles": "Calculated angles", "normalize": "Normalize the first angle",
+                      "limit": "at and below Q",
+                      "autoscale": "Scale each angle to the one before", "factors": "Factors used", "qbin": "Q bin",
+                      "resolution": "Detector resolution", "width": "Width", "wavelength": "Wavelength limits",
+                      "timebin": "Time bin"}
+    assert panel.wavelength.placeholderText() == "left to the library"
+    assert [panel.angles.itemText(i) for i in range(panel.angles.count())] == ["off", "detector_angle", "sample_angle"]
+    assert [panel.resolution.itemText(i) for i in range(panel.resolution.count())] == ["rectangular", "gaussian"]
+
+
+# ------------------------------------------------------------------------------------------------ T7
+@pytest.mark.timeout(300)
+def test_a_setting_changed(window):
+    """T7 (B7): each row of the table; after each refusal the model equals a copy kept before."""
+    from quicknxs.liqref.model import _same as same_recipe
+
+    gui, said = window.gui, window.said
+    panel = gui.liqrefSettings
+
+    def changed(sentence, reduced_before=None):
+        assert said.count(sentence) == 2 and gui.ui.statusbar.currentMessage() == sentence, said
+        assert window.drawings.count("initiateReflectivityPlot") == 1
+
+    model = _new(window)
+    before = model.reductions
+    _type(panel.qbin, "0.016")
+    assert model.recipe.settings["dqbin"] == 0.016 and panel.qbin.text() == "0.016"
+    changed("LIQREF sequence of 3 angles: Q bin 0.024 -> 0.016.")
+    assert model.reductions == before + 1
+    model = _new(window)
+    before = model.reductions
+    _type(panel.qbin, " 0.024 ")
+    assert said == [] and window.drawings == [] and model.reductions == before and panel.qbin.text() == "0.024"
+    for text, refusal in (("fine", "'fine' is not a number"),
+                          ("0.0001", "a Q bin of 0.0001 would make 52987 points of Q (at most 50000)")):
+        model = _new(window)
+        kept = model.recipe
+        _type(panel.qbin, text)
+        assert said[-1] == "LIQREF: Q bin is not changed: %s" % refusal and panel.qbin.text() == "0.024"
+        assert same_recipe(model.recipe, kept) and window.drawings == []
+    model = _new(window)
+    panel.angles.setCurrentIndex(panel.angles.findText("detector_angle"))
+    panel.angles.activated.emit(panel.angles.currentIndex())
+    assert model.recipe.settings["useCalcTheta"] == "detector_angle"
+    changed("LIQREF sequence of 3 angles: calculated angles off -> detector_angle.")
+    model = _new(window)
+    panel.normalize.click()
+    assert model.recipe.settings["Normalize"] is True
+    changed("LIQREF sequence of 3 angles: normalization off -> on.")
+    rows = [(lambda: panel.autoscale.click(), "AutoScale", False, "scaling between angles on -> off"),
+            (lambda: _type(panel.limit, "0.02"), "Qnorm", 0.02, "normalization limit 0.012 -> 0.02"),
+            (lambda: (panel.resolution.setCurrentIndex(panel.resolution.findText("rectangular")),
+                      panel.resolution.activated.emit(panel.resolution.currentIndex())), "DetResFn", "rectangular",
+             "detector resolution gaussian -> rectangular"),
+            (lambda: _type(panel.width, "1"), "DetSigma", 1, "detector resolution width 0.7 -> 1"),
+            (lambda: _type(panel.timebin, "80"), "tof_bin", 80, "time bin 40 -> 80")]
+    for gesture, name, value, words in rows:
+        model = _new(window)
+        gesture()
+        held = model.recipe.settings[name]
+        assert held == value and type(held) is type(value), (name, held)
+        changed("LIQREF sequence of 3 angles: %s." % words)
+    model = _new(window)
+    _type(panel.wavelength, "3.5 to 7.5")
+    assert model.recipe.settings["LambdaMin"] == [3.5, 3.5, 3.5, 4.5]
+    changed("LIQREF sequence of 3 angles: wavelength limits 3.0 to 8.0 -> 3.5 to 7.5.")
+    model = _new(window)
+    _type(panel.wavelength, "")
+    assert model.recipe.settings["LambdaMin"] is None and model.recipe.settings["LambdaMax"] is None
+    changed("LIQREF sequence of 3 angles: wavelength limits 3.0 to 8.0 -> left to the library.")
+    model = _new(window)
+    _type(panel.wavelength, "3.5, 7.5")
+    assert said[-1] == ("LIQREF: wavelength limits is not changed: '3.5, 7.5' is not two numbers with the word to "
+                        "between them, as 3 to 8") and panel.wavelength.text() == "3.0 to 8.0"
+    model = _new(window, looked=100)
+    before = model.reductions
+    _type(panel.qbin, "0.016")
+    assert model.recipe.settings["dqbin"] == 0.016 and model.reductions == before
+    assert said.count("LIQREF sequence of 3 angles: Q bin 0.024 -> 0.016.") == 1
+    assert window.drawings.count("initiateReflectivityPlot") == 1
+    model = _new(window)
+    kept = model.recipe
+    gui.fileOpen(MAGREF_FILE, do_plot=False)
+    gui.calcReflParams()
+    del said[:], window.drawings[:]
+    panel.asked.emit("qbin", "0.016")
+    assert same_recipe(model.recipe, kept) and not [text for text in said if text.startswith("LIQREF")]
+    assert window.drawings == [] and panel.state.text() == "No LIQREF sequence is shown."
+
+
+# ------------------------------------------------------------------------------------------------ T8
+@pytest.mark.timeout(300)
+def test_the_factors_the_library_used(window):
+    """T8 (B8): the factors' text and tooltip; in the window, after a reduction, after a change, and the sentence of a
+    normalization that found no point at the drawing."""
+    import numpy as np
+
+    from quicknxs.liqref import settings_panel
+
+    assert settings_panel.factors_text((1.0, 0.5, 0.25)) == "1, 0.5, 0.25"
+    assert settings_panel.factors_text((1.0, 0.123456789, None)) == "1, 0.1235, ?"
+    gui = window.gui
+    panel = gui.liqrefSettings
+    assert panel.factors.toolTip() == "The scale factor the library used for each angle at the last reduction."
+    window.answer[0] = False  # the delayed trigger recorded and not answered
+    _new(window)
+    gui.calc_refl()
+    assert panel.factors.text() == "1, 0.5, 0.25"
+    _type(panel.qbin, "0.016")
+    assert panel.factors.text() == ""
+    gui.calc_refl()
+    assert panel.factors.text() == "1, 0.5, 0.25"
+    _new(window, _but(Normalize=True), looked=7, reduce=Reducer(first=[np.nan, np.nan]))
+    gui.plot_refl()
+    assert window.said[-1] == ("normalization found no point at or below the normalization limit: the first angle's "
+                               "curve is not a number"), window.said[-3:]
