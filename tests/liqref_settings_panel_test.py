@@ -266,8 +266,8 @@ def test_the_models_doors():
         held = _model(reduce=Reducer(factors=factors))
         held.result()
         assert held.factors_used() == expected, factors
-    sentence = ("normalization found no point at or below the normalization limit: the first angle's curve is not a "
-                "number")
+    sentence = ("with normalization on, the first angle's curve is not a number: the normalization limit is 0.012 and "
+                "the angle's lowest Q is 0.01 (normalization divides by the mean of the points at and below the limit)")
     nan = _model(_but(Normalize=True), Reducer(first=[np.nan, np.nan]))
     assert nan.curve(7).said == sentence and nan.curve(8).said is None
     for first in ([np.nan, 1.0], []):
@@ -646,8 +646,9 @@ def test_the_factors_the_library_used(window):
     assert panel.factors.text() == "1, 0.5, 0.25"
     _new(window, _but(Normalize=True), looked=7, reduce=Reducer(first=[np.nan, np.nan]))
     gui.plot_refl()
-    assert window.said[-1] == ("normalization found no point at or below the normalization limit: the first angle's "
-                               "curve is not a number"), window.said[-3:]
+    assert window.said[-1] == ("with normalization on, the first angle's curve is not a number: the normalization "
+                               "limit is 0.012 and the angle's lowest Q is 0.01 (normalization divides by the mean of "
+                               "the points at and below the limit)"), window.said[-3:]
 
 
 # ------------------------------------------------------------------------------------------------ T9

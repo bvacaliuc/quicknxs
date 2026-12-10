@@ -8,7 +8,7 @@ import copy
 
 import pytest
 
-from tests.liqref_settings_panel_test import Reducer
+from tests.liqref_settings_panel_test import Reducer, window  # noqa: F401 -- K8's window fixture, imported
 
 RUNS = [7, 8, 9]
 _MISSING = object()
@@ -339,3 +339,188 @@ def test_the_sentences():
         "with normalization on, the first angle's curve is not a number: the normalization limit is not a number above "
         "0 and the angle's lowest Q is 0.01235 (normalization divides by the mean of the points at and below the "
         "limit)")
+
+
+# ------------------------------------------------------------------------------------------------ T5
+import os  # noqa: E402 -- the parts of the file that start an interpreter or a window
+import subprocess  # noqa: E402
+import sys  # noqa: E402
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _new_interpreter(code, home):
+    """``code`` run in a new interpreter from the repository's root, ``home`` its HOME; what it prints."""
+    env = dict(os.environ, HOME=str(home), QT_QPA_PLATFORM="offscreen")
+    done = subprocess.run([sys.executable, "-c", "import sys; sys.path.insert(0, %r)\n%s" % (REPO, code)], cwd=REPO,
+                          env=env, capture_output=True, text=True, timeout=240)
+    assert done.returncode == 0, done.stderr[-2000:]
+    return done.stdout.strip().splitlines()[-1]
+
+
+@pytest.mark.timeout(300)
+def test_what_the_library_does_not_know(tmp_path):
+    """T5 (B5): B5's values; in a new interpreter, after the call, the class that reduces is not loaded; the adapter
+    refuses the same name."""
+    from quicknxs.liqref.adapter import LiqrefError, reduce_recipe, unknown_settings
+
+    assert unknown_settings(_f()) == ()
+    assert unknown_settings(_f(made_up_setting=1)) == ("made_up_setting",)
+    assert unknown_settings({"b_made_up": 1, "Qnorm": 0.01, "a_made_up": 2}) == ("b_made_up", "a_made_up")
+    for settings in ({"Spath": "x"}, {"RBnum": [1]}, None, {}):
+        assert unknown_settings(settings) == (), settings
+    assert _new_interpreter(
+        "from quicknxs.liqref.adapter import unknown_settings\n"
+        "assert unknown_settings({'made_up_setting': 1}) == ('made_up_setting',)\n"
+        "print(sorted(name for name in sys.modules if name.startswith('lr_reduction')))", tmp_path) == \
+        "['lr_reduction', 'lr_reduction.nr_reduction_config']"
+    with pytest.raises(LiqrefError) as refused:
+        reduce_recipe(_recipe(_f(made_up_setting=1)))
+    assert str(refused.value) == "made_up_setting is not a setting of the library's configuration"
+
+
+# ------------------------------------------------------------------------------------------------ T6
+def _model(settings=None, reduce=None, runs=None):
+    from tests.liqref_settings_panel_test import _model as k8_model
+
+    return k8_model(_f() if settings is None else settings, reduce or Library(), runs)
+
+
+NOT_A_NUMBER = ("with normalization on, the first angle's curve is not a number: the normalization limit is %s and the "
+                "angle's lowest Q is 0.01 (normalization divides by the mean of the points at and below the limit)")
+
+
+@pytest.mark.timeout(60)
+def test_the_model(monkeypatch):
+    """T6 (B6): each row of B6's first table."""
+    import numpy as np
+
+    from quicknxs.liqref import adapter
+    from quicknxs.liqref.failures import Left
+    from quicknxs.liqref.model import Model
+
+    model = _model(reduce=Library(fail=(8,)))
+    curve = model.curve(7)
+    assert len(curve.Q) == 2 and curve.said == "left out of the reduction: position 2 (run 8): " + _refused(8)
+    assert model.reductions == 2
+    curve = model.curve(8)
+    assert len(curve.Q) == 0 and curve.said == "run 8 (position 2 of 3) is left out of the reduction: " + _refused(8)
+    assert model.reductions == 2
+    assert model.left_out() == (Left(2, 8, _refused(8)),) and model.dropped() == ()
+    assert [curve.options["number"] for curve in model.curves()] == ["7", "9"] and model.recipe.runs == RUNS
+    model.forget()
+    assert model.left_out() == ()
+    model.curve(7)
+    assert model.reductions == 4
+    model.set_sequence_setting("qbin", 0.016)
+    assert model.pending and model.left_out() == ()
+    assert (Model().left_out(), Model().dropped()) == ((), ())
+
+    model = _model(reduce=Library(fail=(7, 8, 9)))
+    every = ("the reduction of the sequence failed: LiqrefError: run 9: " + _refused(9) + "; left out before it: "
+             "position 1 (run 7): " + _refused(7) + "; position 2 (run 8): " + _refused(8))
+    assert [model.curve(run).said for run in RUNS] == [every] * 3
+    assert model.reductions == 3 and model.curves() == []
+
+    library = Library()
+    model = _model(_f(made_up_setting=1), library)
+    curve = model.curve(8)
+    assert len(curve.Q) == 2 and curve.said == \
+        "the setting made_up_setting is not a setting of this library and was not given to it"
+    assert model.dropped() == ("made_up_setting",) and "made_up_setting" not in library.given.settings
+    assert model.recipe.settings["made_up_setting"] == 1 and model.reductions == 1
+
+    model = _model(_f(Normalize=True), Library(negative=True, first=[-2.0, -1.0, 4.0]))
+    assert model.curve(7).said == (
+        "the reduction of the sequence failed: with normalization on, the mean of the first angle at and below the "
+        "normalization limit 0.012 is -1.5, not above 0, and normalization divides by it (the library's message: "
+        "LiqrefError: ValueError: 'yerr' must not contain negative values)")
+    assert model.reductions == 2
+
+    model = _model(_f(Normalize=True), Library(first=[np.nan, np.nan]))
+    assert model.curve(7).said == NOT_A_NUMBER % "0.012" and model.curve(8).said is None
+    model = _model(_f(Normalize=True, Qnorm=0), Library(first=[np.nan, np.nan]))
+    assert model.curve(7).said == NOT_A_NUMBER % "not a number above 0"
+
+    def not_there(settings):
+        raise RuntimeError("made up: the library is not there")
+
+    monkeypatch.setattr(adapter, "unknown_settings", not_there)
+    model = _model()
+    assert model.curve(7).said == \
+        "the reduction of the sequence failed: RuntimeError: made up: the library is not there"
+    assert model.reductions == 0
+    monkeypatch.undo()
+
+    model = _model(reduce=Library(raises=KeyboardInterrupt()))
+    for _ in range(2):
+        with pytest.raises(KeyboardInterrupt):
+            model.curve(7)
+    assert model.reductions == 2 and model.pending and model.left_out() == ()
+
+
+# ------------------------------------------------------------------------------------------------ T7
+@pytest.mark.timeout(300)
+def test_the_window_and_the_panels_lists(window, tmp_path):  # noqa: F811 -- K8's fixture, by its name
+    """T7 (B6, B7): each row of B6's window table (K8's fixture, P, the stand-in told to fail run 8; nothing of
+    main_gui.py changed); B7's values; in a new interpreter, the window made as the tests make it: no module of the
+    library loaded."""
+    from quicknxs.liqref import settings
+    from quicknxs.liqref.settings_panel import SettingsPanel
+    from tests.liqref_settings_panel_test import _active, _lr, _new, _p, _type
+
+    gui, panel = window.gui, window.gui.liqrefSettings
+    first = "left out of the reduction: position 2 (run 8): " + _refused(8) + "; scaling between angles skips what " \
+        "is left out"
+    library = Library(fail=(8,))
+    _new(window, looked=7, reduce=library)
+    gui.calc_refl()
+    gui.plot_refl()
+    assert len(gui.refl.Q) == 2 and window.said.count(first) == 1, window.said
+    assert library.calls == 2 and panel.factors.text() == "1, 0.5, 0.25" and window.asked == []
+    del window.said[:]
+    _active(gui, _lr(8))
+    gui.calc_refl()
+    gui.plot_refl()
+    assert len(gui.refl.Q) == 0 and window.asked == []
+    assert window.said.count("run 8 (position 2 of 3) is left out of the reduction: " + _refused(8)) == 1, window.said
+    _active(gui, _lr(7))
+    del window.said[:]
+    del window.drawings[:]
+    _type(panel.qbin, "0.016")
+    gui.plot_refl()
+    change = "LIQREF sequence of 3 angles: Q bin 0.024 -> 0.016."
+    assert window.said == [change, change, first], window.said
+    assert window.drawings == ["initiateReflectivityPlot"] and window.asked == []
+    library = Library()
+    _new(window, dict(_p(), made_up_setting=1), looked=8, reduce=library)
+    gui.calc_refl()
+    gui.plot_refl()
+    assert window.said.count("the setting made_up_setting is not a setting of this library and was not given to "
+                             "it") == 1, window.said
+    assert library.calls == 1 and "made_up_setting" not in library.given.settings
+    assert gui.liqref.recipe.settings["made_up_setting"] == 1 and window.asked == []
+
+    made = SettingsPanel()
+    assert (made.angles.count(), made.resolution.count()) == (0, 0)
+    read = settings.read(RUNS, _p())
+
+    def entries(widget):
+        return [widget.itemText(index) for index in range(widget.count())]
+
+    made.fill(read, None, 3)
+    assert entries(made.angles) == ["off", "detector_angle", "sample_angle"]
+    assert entries(made.resolution) == ["rectangular", "gaussian"]
+    made.fill(read, None, 3)
+    made.fill(None, None, 0)
+    assert (made.angles.count(), made.resolution.count()) == (3, 2)
+    assert (made.angles.currentIndex(), made.resolution.currentIndex()) == (-1, -1)
+    made.deleteLater()
+    assert _new_interpreter(
+        "import pytest\n"
+        "from tests.liqref_settings_panel_test import _make_window\n"
+        "app, gui, asked = _make_window(pytest.MonkeyPatch())\n"
+        "print(sorted(name for name in sys.modules if name == 'lr_reduction' or name.startswith('lr_reduction.')))\n"
+        "import os\n"
+        "sys.stdout.flush()\n"
+        "os._exit(0)", tmp_path) == "[]"
