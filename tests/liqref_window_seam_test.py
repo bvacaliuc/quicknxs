@@ -364,6 +364,10 @@ def _each_row_with_liqref(gui, lr, called, asked):
 
             expected = bands.said(lr.number, gui.liqref.position(lr.number), len(gui.liqref.recipe.runs),
                                   gui.liqref.bands(lr.number))
+        if function == "addRefList" and gui.liqref.position(lr.number) is not None:
+            # a LIQREF run looked at, its LIQREF result, a sequence open that holds it: K7's refusal (K7, B8)
+            expected = "LIQREF: run %d is not added: run %d is already position %d of the sequence" % (
+                lr.number, lr.number, gui.liqref.position(lr.number))
         assert gui.ui.statusbar.currentMessage() == expected, function
         assert asked == [] and gui.reduction_list == [] and gui.ref_norm == {}, (function, asked)
         if function != "automaticExtraction":
@@ -424,7 +428,8 @@ def test_what_is_not_available_says_so(window, monkeypatch):
 @pytest.mark.timeout(600)
 def test_what_is_not_available_says_so_v2(window, monkeypatch):
     """T5's values added in v2: automaticExtraction with the window's own fileOpen and the repository's LIQREF sample
-    (the sentence is what the status bar holds when it returns; the table empty); plot_gisans for the MAGREF file
+    (the sentence is what the status bar holds when it returns; MAGREF's list empty, and the table the sequence's
+    that the model holds, K7's D-3); plot_gisans for the MAGREF file
     with a direct beam, opened after a LIQREF result with the GISANS tab active (started once, with the MAGREF file's
     own options; no sentence); "the caller returns at once" where going on would do harm: a made-up LIQREF dataset and
     a MAGREF direct beam that matches it (cutPoints keeps the range; plot_xtof and plot_overview draw the dataset's own
@@ -439,7 +444,10 @@ def test_what_is_not_available_says_so_v2(window, monkeypatch):
                         lambda data, options: started.append(dict(options)) or MagicMock())
     gui.automaticExtraction([LIQREF_SAMPLE])
     assert gui.ui.statusbar.currentMessage() == NOT_AVAILABLE["automatic extraction"]
-    assert gui.reduction_list == [] and gui.ui.reductionTable.rowCount() == 0
+    table = gui.ui.reductionTable  # K7 (the scope's item 6): the table is the sequence's, its runs as given
+    assert gui.reduction_list == [] and (table.columnCount(), table.rowCount()) == (15, 3)
+    assert [table.item(row, 1).text() for row in range(3)] == [str(run) for run in RUNS]
+    assert list(gui.liqref.recipe.runs) == RUNS
     gui.fileOpen(MAGREF_FILE, do_plot=False)
     gui.calc_refl()
     gui.setNorm(do_plot=False, do_remove=False)
