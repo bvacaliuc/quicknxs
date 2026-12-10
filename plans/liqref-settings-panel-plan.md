@@ -4,7 +4,9 @@
 **Status:** dispatched 2026-12-10, attempt 1 of 3. Staged 2026-12-09 against K7's build as it stood at
 `bb0c0fb`; sealed against the tip K7 passed with, `ce332c1`. **Amended at the build 2026-12-10 on the
 Developer's stop at step 0 (not an attempt):** the leg clicks the normalization on and off again and does
-not reduce a normalized sequence (step 0, B9's step 2, V4).
+not reduce a normalized sequence (step 0, B9's step 2, V4). **Passed at its first attempt 2026-12-10**
+(the built tip `6419601`; its draft request stacked on K7's). **After the pass, not an attempt:** the list of
+the settings G1 sets takes the normalization's limit, which this text had left out (revision history).
 **Base:** `feature/liqref-sequence-table` at `ce332c1` (K7's passing tip; it holds K9's line, K11's, K10's, K20's, K25's and K24's) ·
 **PR:** draft; stacked on K7's request; only the human merges ·
 **Requirement:** R4 · **Review domains:** ui (block), design (advise) ·
@@ -663,9 +665,11 @@ LIQREF dataset is an `LRDataset` made in the test.
 - **G1, reported in the request** (no path, no experiment, no run, no value of a setting): the set
   `liqref-by-hand-settings`. Its stored file opened by "Load Extraction"; the dock shown by its entry; the
   settings the reductions made by hand differ in, set by the window's own handlers: the calculated angles,
-  normalization, scaling between angles, the Q bin, the detector resolution and its width and the wavelength
-  limits in the panel, the method of every angle in K7's table, the low-resolution range in K9's field. The
-  values are the reference's (its first document's table of the settings made by hand) and stand in the
+  normalization **and its limit** (the limit typed before the switch is clicked on; added after the pass,
+  see the revision history), scaling between angles, the Q bin, the detector resolution and its width and
+  the wavelength limits in the panel, the method of every angle in K7's table, the low-resolution range in
+  K9's field. The values are the reference's (its table of every setting in which the reductions made by
+  hand differ from the automated ones, not the shorter table of its first document) and stand in the
   ledger's script, never in the subject. Reported: the names of the settings in which the recipe then
   differs from the row's, and that it differs in no other; for each angle, that the reduction gave points
   and no error was said (**where the reduction fails with normalization on, V4's case: G1 says so, with the
@@ -827,3 +831,15 @@ Each is this seat's, made for this work order, and is named in the draft request
   once more with that change; G1 says what it does where normalization fails on its set; "does not claim"
   and the failure matrix name the case. Nothing of B1 to B8 changes. **Type domain of the changed step:**
   a row with normalization off and one with it on (the click gives the other truth value, and back).
+- **After the pass — 2026-12-10 (A-152), not an attempt:** found by this seat at its checks of the delivery.
+  **Where the text fell short:** G1's list of the settings made by hand named normalization and left out its
+  limit. This seat took the list from the reference's first document, whose table shows some of the settings
+  that differ; the reference's full table holds the limit too, and by hand it is not the value the opened
+  file holds. G1 was run as the list says, by the Developer and by the Integrator: normalization was clicked
+  on at the file's limit, the first angle had no point at or below it, and the request says that the
+  reduction fails with normalization on. That sentence is about a limit no reduction made by hand had.
+  **What changes:** the list reads "normalization and its limit", the limit typed first; G1 is run once
+  more with it (a script of the ledger; the built tip stands), and the request's paragraph on G1 says what
+  that run gave. Nothing of B1 to B9, of the tests or of the wrong builds changes. **What the miss teaches
+  this seat:** a list of values for a run on the facility is taken from the reference's full record, and
+  the count of what the record holds is set beside the count of what the list names.
