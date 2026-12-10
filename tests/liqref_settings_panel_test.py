@@ -648,3 +648,73 @@ def test_the_factors_the_library_used(window):
     gui.plot_refl()
     assert window.said[-1] == ("normalization found no point at or below the normalization limit: the first angle's "
                                "curve is not a number"), window.said[-3:]
+
+
+# ------------------------------------------------------------------------------------------------ T9
+@pytest.mark.timeout(300)
+def test_the_leg(window, tmp_path, monkeypatch):
+    """T9 (B9): the leg is found, named and ordered (37: after 36, before 40); the walk of one row
+    (``settings_truth.walk``) with the window's reduction stood in and a made-up recipe of three runs: it holds; a
+    stand-in window whose qbin shows another text: step 1 fails, naming the row, the step and the member; a stand-in
+    reduction for the window that ignores dqbin: step 3 fails; a panel whose timebin typed back writes a decimal: step
+    4 fails."""
+    import dataclasses
+    import re
+
+    import numpy as np
+
+    from gate import runner, settings_truth
+    from quicknxs import results
+    from quicknxs.liqref import settings as program_settings
+
+    legs = {leg.NAME: leg for leg in runner.discover()}
+    assert not any(isinstance(leg, runner.LoadFailure) for leg in legs.values())
+    assert legs["ground-truth-window-settings"].ORDER == 37
+    assert (legs["ground-truth-window-table"].ORDER, legs["reference-leak"].ORDER) == (36, 40)
+    gui = window.gui
+    paths = {"/made/up/REF_L_%d.nxs.h5" % run: run for run in RUNS}
+    monkeypatch.setattr(gui, "fileOpen", lambda path, do_plot=True: _active(gui, _lr(paths[path])))
+
+    def follows(recipe):
+        """A stand-in reduction whose curves follow dqbin: each angle's R times 1 + dqbin."""
+        got = Reducer()(recipe)
+        factor = 1 + recipe.settings["dqbin"]
+        return dataclasses.replace(got, angles=tuple(dataclasses.replace(angle, R=angle.R * factor)
+                                                     for angle in got.angles))
+
+    reference = follows(_model().recipe)
+
+    def compare(position, path):
+        return np.allclose(np.loadtxt(path)[:, 1], reference.angles[position - 1].R)
+
+    def walk(scratch, window_reduce=follows):
+        gui.liqref = _model(reduce=window_reduce)
+        results.use(gui.liqref)
+        gui.trigger = lambda action, *args: None  # the leg's recorder: no drawing made
+        os.makedirs(str(tmp_path / scratch))
+        return settings_truth.walk(gui, 7, gui.liqref.recipe, list(enumerate(RUNS, 1)),
+                                   lambda run: "/made/up/REF_L_%d.nxs.h5" % run, follows, compare,
+                                   str(tmp_path / scratch))
+
+    assert walk("holds") == []
+    assert gui.liqref.reductions == 2
+    fill = gui.liqrefSettings.fill
+
+    def other_text(read, factors, angles):
+        fill(read, factors, angles)
+        if read is not None:
+            gui.liqrefSettings.qbin.setText("0.098")
+
+    monkeypatch.setattr(gui.liqrefSettings, "fill", other_text)
+    problems = walk("other-text")
+    assert problems and "manifest row 7, step 1, qbin" in problems[0], problems
+    monkeypatch.setattr(gui.liqrefSettings, "fill", fill)
+    problems = walk("ignores", window_reduce=lambda recipe: Reducer()(recipe))
+    assert any("step 3" in problem for problem in problems), problems
+    typed = program_settings.typed
+    monkeypatch.setattr(program_settings, "typed", lambda member, cell: float(typed(member, cell))
+                        if member == "timebin" and cell.strip() == "40" else typed(member, cell))
+    problems = walk("decimal")
+    assert any("step 4" in problem for problem in problems), problems
+    for detail in problems + [settings_truth.failing(7, 1, "qbin", "made up")]:
+        assert "manifest row 7" in detail and not re.search(r"\d{4,}", detail), detail
