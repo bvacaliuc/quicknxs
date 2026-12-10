@@ -555,3 +555,78 @@ def test_the_window_and_the_panels_lists(window, tmp_path):  # noqa: F811 -- K8'
         "import os\n"
         "sys.stdout.flush()\n"
         "os._exit(0)", tmp_path) == "[]"
+
+
+# ------------------------------------------------------------------------------------------------ T8
+@pytest.mark.timeout(300)
+def test_the_leg(window, tmp_path, monkeypatch):  # noqa: F811 -- K8's fixture, by its name
+    """T8 (B8): the leg is found, named and ordered (38: after 37, before 40); the walk of one row
+    (``failures_truth.walk``) with a made-up recipe of three runs, its settings holding RBnum as the harness's do, the
+    window's reduction and the leg's own call stood in (the stand-in fails run 1, as the library fails a run without a
+    file): it holds; with a reduction for the window that fails the run of the position after k instead: step 1 fails,
+    naming the row and the step; with failures.background_refusal stood in to give None: step 2 fails; with
+    adapter.unknown_settings stood in to give (): step 3 fails; with a model that takes the setting out of its recipe
+    when it reduces: step 3 fails; a made-up recipe of one run: it holds."""
+    import re
+
+    import numpy as np
+
+    from gate import failures_truth, runner
+    from quicknxs import results
+    from quicknxs.liqref import adapter, failures
+    from tests.liqref_settings_panel_test import _active, _lr
+
+    legs = {leg.NAME: leg for leg in runner.discover()}
+    assert not any(isinstance(leg, runner.LoadFailure) for leg in legs.values())
+    assert legs["ground-truth-window-failures"].ORDER == 38
+    assert (legs["ground-truth-window-settings"].ORDER, legs["reference-leak"].ORDER) == (37, 40)
+    gui = window.gui
+    paths = {"/made/up/REF_L_%d.nxs.h5" % run: run for run in RUNS}
+    monkeypatch.setattr(gui, "fileOpen", lambda path, do_plot=True: _active(gui, _lr(paths[path])))
+    scratches = iter(range(1, 100))
+
+    def walk(runs=RUNS, window_reduce=None):
+        settings = _f(RBnum=list(runs))
+        reference = Library()(_recipe(copy.deepcopy(settings), runs))
+
+        def compare(position, path):
+            angle = next(angle for angle in reference.angles if angle.position == position)
+            return np.allclose(np.loadtxt(path, ndmin=2)[:, 1], angle.R)
+
+        gui.liqref = _model(settings, window_reduce or Library(fail=(1,)), runs)
+        results.use(gui.liqref)
+        gui.trigger = lambda action, *args: None  # the leg's recorder: no drawing made
+        scratch = tmp_path / ("walk-%d" % next(scratches))
+        os.makedirs(str(scratch))
+        return failures_truth.walk(gui, 7, gui.liqref.recipe, list(enumerate(runs, 1)),
+                                   lambda run: "/made/up/REF_L_%d.nxs.h5" % run, Library(fail=(1,)), compare,
+                                   str(scratch))
+
+    assert walk() == []
+    assert gui.liqref.reductions == 4  # step 1 twice, steps 2 and 3 once each
+    problems = walk(window_reduce=Library(fail=(9,)))
+    assert any(problem.startswith("manifest row 7, step 1, ") for problem in problems), problems
+    every = list(problems)
+    with monkeypatch.context() as patched:
+        patched.setattr(failures, "background_refusal", lambda settings, position: None)
+        problems = walk()
+    assert any(problem.startswith("manifest row 7, step 2, ") for problem in problems), problems
+    every += problems
+    with monkeypatch.context() as patched:
+        patched.setattr(adapter, "unknown_settings", lambda settings: ())
+        problems = walk()
+    assert any(problem.startswith("manifest row 7, step 3, ") for problem in problems), problems
+    every += problems
+    library = Library(fail=(1,))
+
+    def takes_it_out(recipe):
+        gui.liqref._recipe.settings.pop("made_up_setting", None)  # a model that takes the setting out as it reduces
+        return library(recipe)
+
+    problems = walk(window_reduce=takes_it_out)
+    assert any(problem.startswith("manifest row 7, step 3, the recipe") for problem in problems), problems
+    every += problems
+    assert walk(runs=[7]) == []
+    assert gui.liqref.reductions == 2  # step 1 once, step 2 not at all, step 3 once
+    for detail in every:
+        assert detail.startswith("manifest row 7, step ") and not re.search(r"\d{4,}", detail), detail
