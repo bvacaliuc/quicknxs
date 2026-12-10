@@ -6,9 +6,10 @@ message that names nothing), or two zeros and one band that does not reach beyon
 would put the peak's two ends where the zeros are and take the peak's own pixels as background).
 
 B2. ``reduce_what_reduces(reduce, recipe, unknown=(), limit=None)``: an ``Outcome``. The names of ``unknown`` the
-settings hold are taken out of a copy of the recipe; each position B1 refuses is left out; ``reduce`` is called on a
-copy, and where it fails with K2's error naming a run that stands at exactly one position of more than one, that
-position is left out and ``reduce`` called again. Nothing reads an error's words.
+settings hold are taken out of a copy of the recipe; each position B1 refuses is left out (its run None in the runs and
+in the settings' RBnum, where they hold it); ``reduce`` is called on a copy, and where it fails with K2's error naming
+a run that stands at exactly one position of more than one, that position is left out and ``reduce`` called again.
+Nothing reads an error's words.
 
 B3. After a failure that names no run, with ``Normalize`` the truth value True, position 1 held and ``limit`` a number:
 ``reduce`` once more without normalization; where the first angle's mean R at and below ``limit`` is not above 0, the
@@ -60,6 +61,18 @@ def background_refusal(settings, position):
                                                                      sequence.text(low), sequence.text(high)))
 
 
+def _leave_out(work, position):
+    """None at ``position`` in the copy: in its runs, and in its settings' RBnum where they hold it as a list or a tuple
+    with an entry there (the entry made None, a tuple made a list); an RBnum of another shape is left as it is (the
+    amendment at the build, A-155: K2's adapter refuses a recipe whose RBnum is not its runs)."""
+    work.runs[position - 1] = None
+    held = work.settings.get("RBnum") if isinstance(work.settings, dict) else None
+    if isinstance(held, (list, tuple)) and len(held) >= position:
+        held = list(held)
+        held[position - 1] = None
+        work.settings["RBnum"] = held
+
+
 def _held(runs):
     return [run for run in runs if run is not None]
 
@@ -79,7 +92,7 @@ def reduce_what_reduces(reduce, recipe, unknown=(), limit=None):
         reason = background_refusal(settings, position)
         if reason is not None:
             left.append(Left(position, run, reason))
-            work.runs[position - 1] = None
+            _leave_out(work, position)
     result, error = None, None
     if left and not _held(work.runs):
         error = LiqrefError("no angle is left to reduce")
@@ -93,7 +106,7 @@ def reduce_what_reduces(reduce, recipe, unknown=(), limit=None):
                              if failure_run(failure) is not None and run == failure_run(failure)]
                 if len(positions) == 1 and len(_held(work.runs)) > 1:
                     left.append(Left(positions[0], work.runs[positions[0] - 1], failure.message))
-                    work.runs[positions[0] - 1] = None
+                    _leave_out(work, positions[0])
                     continue
                 error = failure
                 break
