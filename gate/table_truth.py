@@ -47,7 +47,7 @@ def failing(number, position, column, what):
     return "manifest row %d, position %d, column %s: %s" % (number, position, column, what)
 
 
-def _text(value):
+def text(value):
     """A number's text as the table shows it: a whole number by str, a decimal by repr."""
     return repr(value) if isinstance(value, float) else str(value)
 
@@ -71,14 +71,14 @@ def reading(recipe, position):
 
     background = entry("BkgROI") or [None] * 4
     method = entry("method_per_run")
-    cells = [str(position), _text(recipe.runs[position - 1]), entry("DBname"), entry("RB_Ymin"), entry("RB_Ymax")]
+    cells = [str(position), text(recipe.runs[position - 1]), entry("DBname"), entry("RB_Ymin"), entry("RB_Ymax")]
     cells += list(background) + [bool(entry("useBS"))]
     cells += [entry("tof_min"), entry("tof_max"), method.lower() if isinstance(method, str) else None]
     cells += [entry("ThetaShift"), entry("ScaleFactor")]
     for column in (3, 4, 5, 6, 7, 8):  # the bands as K9 shows them: whole pixels
         cells[column] = None if cells[column] is None else str(int(cells[column]))
     for column in (10, 11, 13, 14):
-        cells[column] = None if cells[column] is None else _text(cells[column])
+        cells[column] = None if cells[column] is None else text(cells[column])
     return cells
 
 
@@ -154,7 +154,7 @@ def walk(gui, number, given, positions, path_of, compare, scratch):
 
     factor = model.angles()[0].scale
     held = table.item(0, HEADERS.index("Scale")).text()
-    table.item(0, HEADERS.index("Scale")).setText(_text(factor * 2))
+    table.item(0, HEADERS.index("Scale")).setText(text(factor * 2))
     doubled = copy.deepcopy(given.settings)
     doubled["ScaleFactor"][0] = factor * 2
     if not _equal(model.recipe.settings, doubled) or list(model.recipe.runs) != list(given.runs):
@@ -197,6 +197,14 @@ def walk(gui, number, given, positions, path_of, compare, scratch):
 
 def table_row(row):
     """One manifest row (a ``rows.Row``) through the window's table; (outcome, detail)."""
+    return window_row(row, walk, "table-row-%02d")
+
+
+def window_row(row, walk, name):
+    """K7's harness of one manifest row, given the walk (K8, D-11): the row's direct-beam copies held to the recipe's
+    hashes; the window made with its dialogs stood in and its delayed trigger a recorder; the model given the row's
+    recipe; ``walk(gui, number, given, positions, path_of, compare, scratch)``, ``scratch`` named ``name % number``;
+    the curves the walk wrote, ``angle-<position>.dat``, held to the reference's hashes. (outcome, detail)."""
     with open(row.recipe, encoding="utf-8") as handle:
         reference = json.load(handle)
     beams = os.path.join(row.cache, "direct-beam", reference["ipts"])
@@ -208,7 +216,7 @@ def table_row(row):
     cannot = window_truth._window_process(row.scratch)
     if cannot:
         return "cannot", "manifest row %d: %s" % (row.number, cannot)
-    out = os.path.join(row.scratch, "table-row-%02d" % row.number)
+    out = os.path.join(row.scratch, name % row.number)
     os.makedirs(out)
     asked, raised, drawings = [], [], []
     window_truth._stand_in_the_dialogs(asked)

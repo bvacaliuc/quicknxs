@@ -24,6 +24,8 @@ from .liqref import bands as liqref_bands
 from .liqref.adapter import LiqrefError
 from .liqref.model import NOT_AVAILABLE, LiqrefReflectivity, Model as LiqrefModel
 from .liqref import sequence as liqref_sequence
+from .liqref import settings as liqref_settings
+from .liqref.settings_panel import SettingsPanel as LiqrefSettingsPanel
 from .activity_status import ActivityIndicator
 from .advanced_background import BackgroundDialog
 from .compare_plots import CompareDialog
@@ -248,6 +250,17 @@ class MainGUI(QtWidgets.QMainWindow):
     for action, step in ((self.actionMoveAngleUp, -1), (self.actionMoveAngleDown, 1)):
       action.setVisible(False)
       action.triggered.connect(lambda checked=False, step=step: self._move_angle(step))
+    # K8: a LIQREF sequence's own settings in a panel of a dock, hidden, its entry the last of the "Reduction" menu;
+    # made before readSettings, so that the window's saved state carries it (B5)
+    self.liqrefSettings=LiqrefSettingsPanel(self)
+    self.liqrefSettingsDock=QtWidgets.QDockWidget(u'LIQREF sequence settings', self)
+    self.liqrefSettingsDock.setObjectName('liqrefSettingsDock')
+    self.liqrefSettingsDock.setWidget(self.liqrefSettings)
+    self.addDockWidget(QtCore.Qt.RightDockWidgetArea, self.liqrefSettingsDock)
+    self.liqrefSettingsDock.hide()
+    ui.menuReduction.addAction(self.liqrefSettingsDock.toggleViewAction())
+    self._settings_blank=True
+    self.liqrefSettings.asked.connect(self._sequence_setting_asked)
     self.setWindowTitle(u'QuickNXS   %s'%str_version)
     self._updateInstrumentLabels()
 
@@ -1192,6 +1205,7 @@ class MainGUI(QtWidgets.QMainWindow):
     Otherwise the mode is left, where it was the sequence's.
     '''
     self._table_mode()
+    self._fill_settings_panel()
     data=self.active_data[0] if self.active_data is not None and len(self.active_data)>0 else None
     liqref=results.is_liqref(data)
     self._form_texts(liqref)
@@ -1207,6 +1221,44 @@ class MainGUI(QtWidgets.QMainWindow):
     self._show_bands(shown)
     self._say_bands(run)
     return True
+
+  def _fill_settings_panel(self):
+    '''
+    The settings panel (K8, B6): the sequence's where K7's table is the sequence's (the model's settings, the factors
+    the library used and the count of angles); blank otherwise, and nothing done where it is blank already.
+    '''
+    if self._table_sequence:
+      self.liqrefSettings.fill(self.liqref.sequence_settings(), self.liqref.factors_used(), len(self.liqref.angles()))
+      self._settings_blank=False
+    elif not self._settings_blank:
+      self.liqrefSettings.fill(None, None, 0)
+      self._settings_blank=True
+
+  def _sequence_setting_asked(self, member, value):
+    '''
+    A setting of the panel changed by the user (K8, B7): where the panel is not the sequence's, it is filled (blank) and
+    nothing else is done; a field's text read through ``settings.typed``; ``Model.set_sequence_setting``; refused: the
+    refusal said, the panel filled, nothing drawn; equal: the panel filled; changed: the panel filled, the sentence said
+    through ``_say_change`` and the drawing asked for.
+    '''
+    if not self._table_sequence:
+      self._fill_settings_panel()
+      return
+    before=self.liqref.sequence_settings()
+    try:
+      if member in ('limit', 'qbin', 'width', 'timebin', 'wavelength'):
+        value=liqref_settings.typed(member, value)
+      after=self.liqref.set_sequence_setting(member, value)
+    except LiqrefError as error:
+      self._say_liqref(u'LIQREF: %s is not changed: %s'%(liqref_settings.WORDS.get(member, member), error))
+      self._fill_settings_panel()
+      return
+    self._fill_settings_panel()
+    if getattr(after, member)==getattr(before, member):
+      return
+    self._say_change(liqref_settings.said(list(self.liqref.recipe.runs), member, getattr(before, member),
+                                          getattr(after, member)))
+    self.trigger('initiateReflectivityPlot', False)
 
   def _table_mode(self):
     '''
@@ -1728,6 +1780,7 @@ class MainGUI(QtWidgets.QMainWindow):
         self.refl=results.reflectivity(data)
       self.ui.datasetAi.setText(u'-')
       self.ui.datasetROI.setText(u'-')
+      self._fill_settings_panel()
       return True
     if self.ui.directPixelOverwrite.value()>=0:
       dpix=self.ui.directPixelOverwrite.value()
