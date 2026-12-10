@@ -295,6 +295,40 @@ class Model(object):
             recipe.runs, recipe.settings = runs, settings
         return wrote
 
+    def sequence_settings(self):
+        """The sequence's own settings, ``settings.read`` of the kept recipe; None with no recipe. It reduces nothing
+        (K8, B4)."""
+        from quicknxs.liqref import settings
+
+        if self._recipe is None:
+            return None
+        return settings.read(list(self._recipe.runs), self._recipe.settings)
+
+    def set_sequence_setting(self, member, value):
+        """One of the sequence's own settings changed (``settings.changed``), written into the kept recipe as
+        ``set_bands`` writes: refused or equal, the model is what it was; nothing is reduced, and after a change the
+        model is ``pending``. Gives ``sequence_settings()`` as it then is (K8, B4)."""
+        from quicknxs.liqref import settings
+
+        recipe = self._sequence()
+        written, wrote = settings.changed(list(recipe.runs), recipe.settings, member, value)
+        if wrote:
+            recipe.settings = written
+        return self.sequence_settings()
+
+    def factors_used(self):
+        """The factors the library used at the last reduction, one for each position: the kept result's ScaleFactor
+        entry where it is a number, else None; None where no result is kept for the recipe as it is. It reduces
+        nothing (K8, B4)."""
+        from quicknxs.liqref import sequence
+
+        if self._recipe is None or self.pending or isinstance(self._kept[1], Exception):
+            return None
+        factors = getattr(self._kept[1], "settings", None)
+        factors = factors.get("ScaleFactor") if isinstance(factors, dict) else None
+        return tuple(factors[i] if isinstance(factors, (list, tuple)) and len(factors) > i and
+                     sequence.number(factors[i]) else None for i in range(len(self._recipe.runs)))
+
     @property
     def recipe(self):
         return copy.deepcopy(self._recipe)
@@ -412,4 +446,8 @@ class Model(object):
         names = self._recipe.settings.get("DBname")
         name = names[position - 1] if isinstance(names, list) and len(names) >= position else None
         return LiqrefReflectivity(angle.Q, angle.R, angle.dR, angle.dQ,
-                                  _options(run, name if isinstance(name, str) and name else "none"))
+                                  _options(run, name if isinstance(name, str) and name else "none"),
+                                  "normalization found no point at or below the normalization limit: the first angle's "
+                                  "curve is not a number" if self._recipe.settings.get("Normalize") is True and
+                                  position == 1 and len(angle.R) and not any(
+                                      value == value and abs(value) != float("inf") for value in angle.R) else None)
