@@ -2,7 +2,9 @@
 
 **Campaign:** `liqref` · **Leaf:** `liqref-settings-panel` (K8; refs `triage/liqref-settings-panel`, `feature/liqref-settings-panel`, `qa/liqref-settings-panel`) ·
 **Status:** dispatched 2026-12-10, attempt 1 of 3. Staged 2026-12-09 against K7's build as it stood at
-`bb0c0fb`; sealed against the tip K7 passed with, `ce332c1`.
+`bb0c0fb`; sealed against the tip K7 passed with, `ce332c1`. **Amended at the build 2026-12-10 on the
+Developer's stop at step 0 (not an attempt):** the leg clicks the normalization on and off again and does
+not reduce a normalized sequence (step 0, B9's step 2, V4).
 **Base:** `feature/liqref-sequence-table` at `ce332c1` (K7's passing tip; it holds K9's line, K11's, K10's, K20's, K25's and K24's) ·
 **PR:** draft; stacked on K7's request; only the human merges ·
 **Requirement:** R4 · **Review domains:** ui (block), design (advise) ·
@@ -107,7 +109,12 @@ below of `main_gui.py` and `model.py` holds at both.
   divides by `DetSigma`.
 - **V4 (read and run).** `Normalize` acts on the run of index 0 alone: its `r` and `dr` are divided by the
   mean of `r` where `q <= Qnorm`. Run with numpy: the mean of an empty selection is `nan` (a warning, no
-  error), and an array divided by it is `nan` throughout.
+  error), and an array divided by it is `nan` throughout. **Added at the build (read and run):** `dr` is
+  divided by the same mean, so where that mean is below 0 every error of the first angle is below 0; and
+  the library always draws one last figure of the angles with their errors. Run with matplotlib: `errorbar`
+  with an error below 0 raises `ValueError: 'yerr' must not contain negative values`. So a sequence whose
+  first angle has a mean at and below the limit that is not above 0 does not reduce with normalization on:
+  the library fails at its own figure, with that message.
 - **V5 (read).** `LambdaMin`, `LambdaMax`: `None`, or a list at least as long as the runs, read by the run's
   index; with `None` the library takes the chopper's range. The limits it used are kept in the configuration
   as one number each, the last run's: not a record of every angle.
@@ -180,6 +187,13 @@ B9 names.
 common (each change made alone on those rows), and whether a curve holds a value that is not a number. The
 leg is then not built; the rest of the work order does not depend on it, and this seat amends the leg's
 changes.
+
+**Amended at the build.** The first run stopped at both counts, and what the rows that failed had in common
+was normalization turned on (the record is in the ledger). The cause is V4's: a first angle whose mean at
+and below the limit is not above 0. That is a matter of a sequence's data, which no rule of the leg can
+read from a recipe, so the leg no longer reduces with normalization on (B9's step 2 as it reads now). Step
+0 is run once more, (a) and (b), with the recipe changed as the leg now changes it, and the counts are
+written beside the first. **Expected: 45 of 45, each.** The leg is built where both are 45.
 
 **For the record, not a premise** (the counts go to the same file): each of the nine changes made alone:
 the rows that reduce, and the rows whose combined curve differs from the unchanged recipe's;
@@ -516,7 +530,9 @@ its model given the row's recipe **by K7's leg's own function** (the scope's ite
    the leg's own reading of the recipe** (the settings read by the leg, not through
    `quicknxs/liqref/settings.py`; a number's text by K7's leg's function); `state` holds the runs' count. A row with a setting the window does not take fails, and says which.
 2. Each setting changed through its widget, as B7's values type, choose and click:
-   `angles` to `detector_angle` where it shows `off`, else to `off`; `normalize` and `autoscale` clicked;
+   `angles` to `detector_angle` where it shows `off`, else to `off`; `autoscale` clicked; **`normalize`
+   clicked, the model's recipe then holding `Normalize` as the other truth value, and clicked again** (as
+   amended at the build: the switch is held to the model both ways, and no normalized sequence is reduced);
    `limit`, `qbin`, `width` and `timebin` typed with the text of twice the number each holds; `resolution`
    to its other entry; `wavelength`, **only where it shows one pair whose second number is more than 1
    above its first**, typed `<min + 0.25> to <max - 0.25>`. Then the model's recipe is the leg's own changed
@@ -526,8 +542,8 @@ its model given the row's recipe **by K7's leg's own function** (the scope's ite
    window's result, written as K7's leg writes a curve, is the same bytes as that position's angle of what
    K2's `reduce_recipe` gives, called by the leg on its changed copy and written the same way; `factors`
    shows that call's `ScaleFactor` entries of the positions by B8's rule; the model reduced once.
-4. Each setting put back through its widget to what step 1 read: the recipe is the one given (types
-   included); then for each position `fileOpen`, `calc_refl()`, the curve written and held to the
+4. Each setting put back through its widget to what step 1 read (`normalize` is that already): the recipe
+   is the one given (types included); then for each position `fileOpen`, `calc_refl()`, the curve written and held to the
    reference's hashes by K1's comparison; the model reduced twice in all.
 5. No dialog was asked for, nothing was raised in a slot, and no sentence of a failed reduction was said.
 
@@ -581,6 +597,10 @@ give a run's path, reduce a recipe and compare a curve, so that a test can run i
 - Whether a setting's value suits the data is the library's to say: a reduction that fails says so in K10's
   sentence, and the settings stay as typed. The two counts of B2 keep a slip of the keyboard from asking for
   arrays without a bound; they are not a judgment of a bin.
+- **Normalization of a sequence whose first angle has a mean at and below the limit that is not above 0**
+  (V4): the library fails at its own figure, with its own message, which does not name the cause. K10's
+  sentence says that message; the settings stay as typed, and the switch clicked off reduces again. A
+  sentence that names the cause is not K8's: it is put to the work item of the failures that are said (K12).
 - The dock is not shown by the program. Whether it should come up by itself when a sequence is opened is
   named for the human (D-6).
 - Units are not written on the labels: this text has not verified them.
@@ -615,6 +635,7 @@ give a run's path, reduce a recipe and compare a curve, so that a test can run i
 | pathological: a bin so small that the arrays have no bound | refused with the count it would make | B2 |
 | pathological: a value in the file that the window does not take | that widget empty and not usable, with the tooltip; the others work | B6 |
 | pathological: normalization finds no point | the first angle's result says so at its drawing | B4 |
+| pathological: normalization where the first angle's mean is not above 0 | the library fails at its own figure; K10's sentence says its message; the settings stay as typed | K10; V4 |
 | pathological: the reduction fails after a change | K10's sentence of the failed reduction; the settings stay as typed; `factors` empty | K10, B8 |
 | pathological: a state saved by a window without the dock | the dock stays hidden | B5 |
 
@@ -647,7 +668,9 @@ LIQREF dataset is an `LRDataset` made in the test.
   values are the reference's (its first document's table of the settings made by hand) and stand in the
   ledger's script, never in the subject. Reported: the names of the settings in which the recipe then
   differs from the row's, and that it differs in no other; for each angle, that the reduction gave points
-  and no error was said; what `factors` holds, as a count of numbers; how often the sequence was reduced;
+  and no error was said (**where the reduction fails with normalization on, V4's case: G1 says so, with the
+  library's message and no value, clicks the switch off through the panel, and reports the rest with it
+  off**); what `factors` holds, as a count of numbers; how often the sequence was reduced;
   the seconds one reduction took in the window, to the whole second. Then the file opened again, and each
   angle's curve held to the reference by K1's comparison.
 
@@ -752,7 +775,9 @@ Each is this seat's, made for this work order, and is named in the draft request
   is written only when the user changes it.
 - **D-9. The leg changes every setting it can put back, on every row, and holds the window to the library
   called directly;** the wavelength limits only where one pair is held. From "left to the library" to a
-  pair, and from pairs by angle, are tests and G1.
+  pair, and from pairs by angle, are tests and G1. **The normalization's switch is clicked on and off there
+  and reduced with in the tests and in G1** (amended at the build): whether a sequence can be normalized is
+  a matter of its data (V4).
 - **D-10. A result whose normalization found no point says so.** The library gives a curve that is not a
   number and no error (V4).
 - **D-11. K7's leg's harness is made a function and used, not written a third time.** K7's was K9's written
@@ -792,3 +817,13 @@ Each is this seat's, made for this work order, and is named in the draft request
   shares K7's harness instead of copying it** (the scope's item 5, V14, D-11), after that review's design
   advisory. Three wordings tightened before the seal: a change asked while the panel is not the sequence's
   leaves it blank; the normalization's sentence reads the recipe's own `Normalize`; twelve names.
+- **Amended at the build — 2026-12-10 (A-149), not an attempt:** on the Developer's stop at step 0. **Where
+  the dispatched text fell short:** the leg turned normalization on for every row and reduced, on the
+  premise that the changed recipe reduces everywhere. This seat cannot run a reduction, so the premise went
+  into step 0, which is what a step 0 is for; it did not hold. The cause was read and run after the stop
+  (V4): the mean that normalization divides by can be below 0, the errors then are below 0, and the
+  library's last figure refuses them. **What changes:** the leg clicks the switch on and off and holds the
+  model to it both ways, and reduces with normalization as the row holds it; step 0's two counts are run
+  once more with that change; G1 says what it does where normalization fails on its set; "does not claim"
+  and the failure matrix name the case. Nothing of B1 to B8 changes. **Type domain of the changed step:**
+  a row with normalization off and one with it on (the click gives the other truth value, and back).
