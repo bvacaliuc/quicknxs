@@ -138,6 +138,20 @@ def default_directories(experiment):
                           type(error).__name__) from error
 
 
+def unknown_settings(settings):
+    """The names of ``settings`` that are no attribute of a new configuration of the library's class and none of
+    ``PATH_PROPERTIES``, in the settings' order; ``()`` for None or no settings (K12, B5). Only the configuration's
+    class is asked, through K1's copy; the class that reduces is not loaded."""
+    if not settings:
+        return ()
+    import quicknxs.liqref_engine  # noqa: F401 -- K1's copy, as `lr_reduction`
+
+    from lr_reduction.nr_reduction_config import NRReductionConfig
+
+    known = vars(NRReductionConfig())
+    return tuple(name for name in settings if name not in known and name not in PATH_PROPERTIES)
+
+
 def raw_file(raw_directory, run):
     """The path under which the library reads ``run`` (a whole number) in ``raw_directory`` (K11, B2; V7)."""
     return os.path.join(os.fspath(raw_directory), "REF_L_%d.nxs.h5" % run)

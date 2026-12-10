@@ -170,6 +170,7 @@ class Model(object):
 
     def __init__(self, reduce=None, directories=None):
         self._reduce, self._recipe, self._kept, self.reductions = reduce, None, None, 0
+        self._outcome = None  # K12: beside what is kept, what was left out and dropped (failures.Outcome)
         self.opened_curve, self.opened_said = None, None
         self._directories = directories  # a function of the experiment: (raw runs, direct beams); None: the library's
 
@@ -329,6 +330,20 @@ class Model(object):
         return tuple(factors[i] if isinstance(factors, (list, tuple)) and len(factors) > i and
                      sequence.number(factors[i]) else None for i in range(len(self._recipe.runs)))
 
+    def left_out(self):
+        """The positions left out of the last reduction, with their runs and reasons (K12, B6): ``()`` with no recipe
+        and while the model is pending. It reduces nothing."""
+        if self._recipe is None or self.pending or self._outcome is None:
+            return ()
+        return self._outcome.left
+
+    def dropped(self):
+        """The settings not given to the library at the last reduction (K12, B6): ``()`` with no recipe and while the
+        model is pending. It reduces nothing."""
+        if self._recipe is None or self.pending or self._outcome is None:
+            return ()
+        return self._outcome.dropped
+
     @property
     def recipe(self):
         return copy.deepcopy(self._recipe)
@@ -414,15 +429,25 @@ class Model(object):
         if self._recipe is None:
             raise LiqrefError("no sequence is open in the model")
         if self._kept is None or not _same(self._kept[0], self._recipe):
+            from quicknxs.liqref import adapter, failures
+
             reduce = self._reduce
             if reduce is None:
-                from quicknxs.liqref.adapter import reduce_recipe as reduce
-            self.reductions += 1
+                reduce = adapter.reduce_recipe
+
+            def counted(recipe):
+                self.reductions += 1
+                return reduce(recipe)
+
             try:
-                got = reduce(copy.deepcopy(self._recipe))
-            except Exception as error:  # noqa: BLE001 -- K2's error or another: kept (D-6); an interrupt passes
-                got = error
-            self._kept = (copy.deepcopy(self._recipe), got)
+                unknown = adapter.unknown_settings(self._recipe.settings)
+                limit = self.sequence_settings().limit if self._recipe.settings.get("Normalize") is True else None
+            except Exception as error:  # noqa: BLE001 -- the sequence's failure: kept and said; nothing reduced
+                outcome = failures.Outcome(None, error, (), (), None)
+            else:
+                outcome = failures.reduce_what_reduces(counted, self._recipe, unknown, limit)
+            self._kept = (copy.deepcopy(self._recipe), outcome.error if outcome.error is not None else outcome.result)
+            self._outcome = outcome
         if isinstance(self._kept[1], Exception):
             raise self._kept[1]
         return self._kept[1]
@@ -436,18 +461,22 @@ class Model(object):
         position = self._position(run)
         if position is None:
             return _empty(run, "run %s is not in the model's sequence" % run)
+        from quicknxs.liqref import failures
+
         try:
             result = self.result()
-        except Exception as error:  # noqa: BLE001 -- a kept error, of whichever type: no points and its sentence
-            return _empty(run, "the reduction of the sequence failed: %s: %s" % (type(error).__name__, error))
+        except Exception:  # noqa: BLE001 -- a kept error, of whichever type: no points and its sentence (K12, B4)
+            return _empty(run, failures.said_failed(self._outcome))
+        if any(one.position == position for one in self._outcome.left):
+            return _empty(run, failures.said_left_out(self._outcome, position, len(self._recipe.runs)))
         angle = next((angle for angle in result.angles if angle.position == position), None)
         if angle is None:
             return _empty(run, "the reduction gave no curve for run %s" % run)
         names = self._recipe.settings.get("DBname")
         name = names[position - 1] if isinstance(names, list) and len(names) >= position else None
+        not_a_number = (self.sequence_settings().limit, min(float(q) for q in angle.Q)) if \
+            self._recipe.settings.get("Normalize") is True and position == 1 and len(angle.R) and not any(
+                value == value and abs(value) != float("inf") for value in angle.R) else None
         return LiqrefReflectivity(angle.Q, angle.R, angle.dR, angle.dQ,
                                   _options(run, name if isinstance(name, str) and name else "none"),
-                                  "normalization found no point at or below the normalization limit: the first angle's "
-                                  "curve is not a number" if self._recipe.settings.get("Normalize") is True and
-                                  position == 1 and len(angle.R) and not any(
-                                      value == value and abs(value) != float("inf") for value in angle.R) else None)
+                                  failures.said_reduced(self._outcome, self._recipe.settings, not_a_number))
