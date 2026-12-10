@@ -239,3 +239,13 @@ def walk(gui, number, given, positions, path_of, reduce, compare, scratch):
     if not isinstance(gui.refl, LiqrefReflectivity):
         problems.append(failing(number, 4, "the result", "the window's result is not a LIQREF result"))
     return problems
+
+
+def settings_row(row):
+    """One manifest row through the window's settings panel, made by K7's harness (``table_truth.window_row``) and
+    walked by K8's walk with K2's reduction as the leg's own call; (outcome, detail). A function of this module, so that
+    K1's rows machinery can send it to its workers."""
+    from quicknxs.liqref.adapter import reduce_recipe
+
+    return table_truth.window_row(row, lambda gui, number, given, positions, path_of, compare, scratch: walk(
+        gui, number, given, positions, path_of, reduce_recipe, compare, scratch), "settings-row-%02d")

@@ -698,17 +698,13 @@ def test_the_leg(window, tmp_path, monkeypatch):
 
     assert walk("holds") == []
     assert gui.liqref.reductions == 2
-    fill = gui.liqrefSettings.fill
-
-    def other_text(read, factors, angles):
-        fill(read, factors, angles)
-        if read is not None:
-            gui.liqrefSettings.qbin.setText("0.098")
-
-    monkeypatch.setattr(gui.liqrefSettings, "fill", other_text)
+    text = program_settings.text  # the program's own module made to give another text, which a leg reading the panel
+    # through that module would not see
+    monkeypatch.setattr(program_settings, "text", lambda member, value: "0.098" if member == "qbin" else
+                        text(member, value))
     problems = walk("other-text")
     assert problems and "manifest row 7, step 1, qbin" in problems[0], problems
-    monkeypatch.setattr(gui.liqrefSettings, "fill", fill)
+    monkeypatch.setattr(program_settings, "text", text)
     problems = walk("ignores", window_reduce=lambda recipe: Reducer()(recipe))
     assert any("step 3" in problem for problem in problems), problems
     typed = program_settings.typed
